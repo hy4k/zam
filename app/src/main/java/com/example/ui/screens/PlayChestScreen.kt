@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -78,6 +79,7 @@ import com.example.ui.components.FamilyMemberAvatar
 import com.example.ui.components.Text3D
 import com.example.ui.game.ArcadeAudioEngine
 import com.example.ui.game.SkyHopArcadeGame
+import com.example.ui.game.SnapRopeGame
 import com.example.ui.theme.ClayAqua
 import com.example.ui.theme.ClayAquaDeep
 import com.example.ui.theme.ClayCoral
@@ -94,10 +96,11 @@ import com.example.ui.theme.ClayVanilla
 import com.example.ui.theme.ClayVanillaLight
 import com.example.ui.theme.EmeraldAccept
 import com.example.ui.theme.LocalKinNestAccessibility
+import com.example.ui.theme.VibrantViolet
 import com.example.ui.theme.claymorphic
 import com.example.ui.theme.liquidGlass
 
-private enum class PlayTabGame { SKY_CATCH, XOXO }
+private enum class PlayTabGame { SKY_CATCH, XOXO, SNAP_ROPE }
 
 /**
  * Page 4 — Family Play Hub (NO top page title!).
@@ -136,12 +139,12 @@ fun PlayChestScreen(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Compact 2-Game Switcher Clay-Glass Pill (NO top page name!)
+        // Compact 3-Game Switcher Clay-Glass Pill (NO top page name!)
         Row(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(horizontal = 14.dp, vertical = 4.dp)
                 .liquidGlass(
                     shape = RoundedCornerShape(24.dp),
                     surfaceAlpha = 0.88f,
@@ -149,10 +152,10 @@ fun PlayChestScreen(
                     cornerRadius = 24.dp
                 )
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             PlayGameSwitcherPill(
-                label = "Sky Catch ★",
+                label = "Sky Catch",
                 icon = Icons.Rounded.SportsEsports,
                 selected = activeGame == PlayTabGame.SKY_CATCH,
                 activeColor = ClayCoral,
@@ -164,15 +167,27 @@ fun PlayChestScreen(
                 }
             )
             PlayGameSwitcherPill(
-                label = "XOXO 2-of-3",
+                label = "XOXO",
                 icon = Icons.Rounded.GridView,
                 selected = activeGame == PlayTabGame.XOXO,
                 activeColor = ClayAqua,
                 testTag = "play_switch_xoxo",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(0.85f),
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     activeGame = PlayTabGame.XOXO
+                }
+            )
+            PlayGameSwitcherPill(
+                label = "Snap Rope",
+                icon = Icons.Rounded.AutoAwesome,
+                selected = activeGame == PlayTabGame.SNAP_ROPE,
+                activeColor = VibrantViolet,
+                testTag = "play_switch_snap_rope",
+                modifier = Modifier.weight(1.05f),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    activeGame = PlayTabGame.SNAP_ROPE
                 }
             )
         }
@@ -187,6 +202,18 @@ fun PlayChestScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+            return@Column
+        }
+
+        if (activeGame == PlayTabGame.SNAP_ROPE) {
+            // 3rd Game: Interactive Magnetic Tabletop Game ("Snap Rope!") + Kid-Friendly Rulebook
+            SnapRopeGame(
+                profiles = profiles,
+                reducedMotion = a11y.reducedMotion,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             )
             return@Column
         }
@@ -614,35 +641,43 @@ private fun PlayGameSwitcherPill(
                 }
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 8.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (selected) ClayTextCream else ClayDeepTealInk,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
             if (selected) {
                 Text3D(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp
+                    ),
                     extrudeColor = Color(0x502A170C),
                     depthDp = 1.dp,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else {
                 ClayTextOnLight(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    ),
                     textColor = ClayDeepTealInk,
                     depthDp = 0.6.dp,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

@@ -71,10 +71,10 @@ import com.example.ui.theme.KinNestTheme
 
 class MainActivity : FragmentActivity() {
 
-    private var pendingWidgetAction: String? = null
-    private var pendingIncomingCaller: String? = null
-    private var pendingIncomingThreeWay: Boolean = false
-    private var pendingIncomingVideoEnabled: Boolean = true
+    private var pendingWidgetAction by mutableStateOf<String?>(null)
+    private var pendingIncomingCaller by mutableStateOf<String?>(null)
+    private var pendingIncomingThreeWay by mutableStateOf(false)
+    private var pendingIncomingVideoEnabled by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,6 +100,10 @@ class MainActivity : FragmentActivity() {
                 onConsumeLaunchIntent = {
                     pendingWidgetAction = null
                     pendingIncomingCaller = null
+                    intent?.removeExtra(FamilyTelecomManager.EXTRA_ACTION)
+                    intent?.removeExtra(FamilyTelecomManager.EXTRA_CALLER_ID)
+                    intent?.removeExtra(FamilyTelecomManager.EXTRA_THREE_WAY)
+                    intent?.removeExtra(FamilyTelecomManager.EXTRA_VIDEO_ENABLED)
                 }
             )
         }
@@ -112,10 +116,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun captureIntentExtras(intent: Intent?) {
-        pendingWidgetAction = intent?.getStringExtra(FamilyTelecomManager.EXTRA_ACTION)
-        pendingIncomingCaller = intent?.getStringExtra(FamilyTelecomManager.EXTRA_CALLER_ID)
-        pendingIncomingThreeWay = intent?.getBooleanExtra(FamilyTelecomManager.EXTRA_THREE_WAY, false) ?: false
-        pendingIncomingVideoEnabled = intent?.getBooleanExtra(FamilyTelecomManager.EXTRA_VIDEO_ENABLED, true) ?: true
+        val action = intent?.getStringExtra(FamilyTelecomManager.EXTRA_ACTION) ?: return
+        pendingWidgetAction = action
+        pendingIncomingCaller = intent.getStringExtra(FamilyTelecomManager.EXTRA_CALLER_ID)
+        pendingIncomingThreeWay = intent.getBooleanExtra(FamilyTelecomManager.EXTRA_THREE_WAY, false)
+        pendingIncomingVideoEnabled = intent.getBooleanExtra(FamilyTelecomManager.EXTRA_VIDEO_ENABLED, true)
     }
 }
 
@@ -139,7 +144,6 @@ private fun KinNestAppRoot(
     val isWalkieRecording by viewModel.isWalkieRecording.collectAsStateWithLifecycle()
     val memberPresence by viewModel.memberPresence.collectAsStateWithLifecycle()
     val xoxoState by viewModel.xoxoState.collectAsStateWithLifecycle()
-    val webRtcEglBaseContext = remember { viewModel.webRtcEglBaseContext }
     val isLiveStreamActive by viewModel.isLiveStreamActive.collectAsStateWithLifecycle()
     val videoTracksByMember by viewModel.videoTracksByMember.collectAsStateWithLifecycle()
     val connectedLiveMembers by viewModel.connectedLiveMembers.collectAsStateWithLifecycle()
@@ -171,10 +175,12 @@ private fun KinNestAppRoot(
     LaunchedEffect(initialAction) {
         when (initialAction) {
             FamilyTelecomManager.ACTION_INCOMING_CALL -> {
-                val caller = runCatching {
-                    FamilyMemberId.valueOf(initialCaller ?: FamilyMemberId.MAFITHA.name)
-                }.getOrDefault(FamilyMemberId.MAFITHA)
-                viewModel.simulateIncomingCall(caller, initialThreeWay, initialVideoEnabled)
+                val caller = initialCaller?.let { raw ->
+                    runCatching { FamilyMemberId.valueOf(raw) }.getOrNull()
+                }
+                if (caller != null && callState.phase is CallPhase.Idle) {
+                    viewModel.simulateIncomingCall(caller, initialThreeWay, initialVideoEnabled)
+                }
                 onConsumeLaunchIntent()
             }
             FamilyTelecomManager.ACTION_QUICK_CALL -> {
@@ -192,24 +198,40 @@ private fun KinNestAppRoot(
 
     // Keep Active Call & Incoming Call overlay synchronized with CallPhase priority
     LaunchedEffect(callState.phase) {
-        val currentRoute = navController.currentDestination?.route
+        val currentRoute = navController.currentDestination?.route ?: return@LaunchedEffect
         when (callState.phase) {
             is CallPhase.RingingIncoming -> {
-                navController.navigate(KinNestRoute.IncomingCall) { launchSingleTop = true }
+                if (!currentRoute.contains("IncomingCall")) {
+                    navController.navigate(KinNestRoute.IncomingCall) { launchSingleTop = true }
+                }
             }
             is CallPhase.DialingOutgoing,
             is CallPhase.Active,
             is CallPhase.Reconnecting -> {
-                if (currentRoute?.contains("ActiveCall") != true) {
-                    navController.navigate(KinNestRoute.ActiveCall) { launchSingleTop = true }
+                if (!currentRoute.contains("ActiveCall")) {
+                    navController.navigate(KinNestRoute.ActiveCall) {
+                        // Always pop IncomingCall off the backstack when accepting/entering a call
+                        // so ending the call never pops back onto a stale IncomingCall screen.
+                        if (currentRoute.contains("IncomingCall")) {
+                            popUpTo<KinNestRoute.IncomingCall> { inclusive = true }
+                        }
+                        launchSingleTop = true
+                    }
                 }
             }
             is CallPhase.Idle,
             is CallPhase.Ended -> {
-                if (currentRoute?.contains("ActiveCall") == true ||
-                    currentRoute?.contains("IncomingCall") == true
-                ) {
-                    navController.popBackStack()
+                // Pop all call overlays (both ActiveCall and any leftover IncomingCall) cleanly
+                if (currentRoute.contains("ActiveCall") || currentRoute.contains("IncomingCall")) {
+                    runCatching { navController.popBackStack<KinNestRoute.ActiveCall>(inclusive = true) }
+                    runCatching { navController.popBackStack<KinNestRoute.IncomingCall>(inclusive = true) }
+                    while (
+                        navController.currentDestination?.route?.let {
+                            it.contains("ActiveCall") || it.contains("IncomingCall")
+                        } == true
+                    ) {
+                        if (!navController.popBackStack()) break
+                    }
                 }
             }
         }
@@ -487,6 +509,9 @@ private fun KinNestAppRoot(
                     }
 
                     composable<KinNestRoute.ActiveCall> {
+                        val webRtcEglBaseContext = remember {
+                            runCatching { viewModel.webRtcEglBaseContext }.getOrNull()
+                        }
                         ActiveVideoCallScreen(
                             selfMember = session.activeMember ?: FamilyMemberId.MITHUN,
                             callState = callState,
@@ -513,15 +538,25 @@ private fun KinNestAppRoot(
 
                     composable<KinNestRoute.IncomingCall> {
                         val ringing = callState.phase as? CallPhase.RingingIncoming
-                        IncomingCallOverlayScreen(
-                            caller = ringing?.caller ?: FamilyMemberId.MAFITHA,
-                            isThreeWay = ringing?.isThreeWay ?: true,
-                            videoEnabled = ringing?.videoEnabled ?: !callState.isVoiceCallMode,
-                            profiles = profiles,
-                            onAccept = { viewModel.acceptIncomingCall() },
-                            onAcceptVoiceOnly = { viewModel.acceptIncomingCall(joinWithVideo = false) },
-                            onDecline = viewModel::declineIncomingCall
-                        )
+                        if (ringing == null) {
+                            LaunchedEffect(Unit) {
+                                navController.popBackStack<KinNestRoute.IncomingCall>(inclusive = true)
+                            }
+                            Box(modifier = Modifier.fillMaxSize())
+                        } else {
+                            IncomingCallOverlayScreen(
+                                caller = ringing.caller,
+                                isThreeWay = ringing.isThreeWay,
+                                videoEnabled = ringing.videoEnabled,
+                                profiles = profiles,
+                                onAccept = { viewModel.acceptIncomingCall() },
+                                onAcceptVoiceOnly = { viewModel.acceptIncomingCall(joinWithVideo = false) },
+                                onDecline = {
+                                    viewModel.declineIncomingCall()
+                                    navController.popBackStack<KinNestRoute.IncomingCall>(inclusive = true)
+                                }
+                            )
+                        }
                     }
 
                     composable<KinNestRoute.ParentalSettings> {

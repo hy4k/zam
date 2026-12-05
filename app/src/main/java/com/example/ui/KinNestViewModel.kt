@@ -227,6 +227,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private var callTimerJob: Job? = null
     private var presenceLoopJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastEndedRoomName: String? = null
+    private var lastEndedAtMs: Long = 0L
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -760,7 +762,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     SupabaseRealtimeSignaling.KIND_CALL_INVITE -> {
                         val targets = signal.targetIdsCsv.split(",").map { it.trim() }
                         val isForMe = self == null || targets.contains(self.name)
-                        if (isForMe && _callState.value.phase is CallPhase.Idle) {
+                        val normalizedRoom = signal.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM }
+                        val isStaleInvite = signal.timestampMs > 0L && (nowMs - signal.timestampMs) > 25_000L
+                        val justEndedSameRoom = normalizedRoom == lastEndedRoomName && (nowMs - lastEndedAtMs) < 5_000L
+                        if (isForMe && !isStaleInvite && !justEndedSameRoom && _callState.value.phase is CallPhase.Idle) {
                             telecomManager.postLockScreenIncomingCallNotification(
                                 caller = sender,
                                 isThreeWay = signal.isThreeWay,
@@ -769,13 +774,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                             )
                             _callState.update {
                                 it.copy(
-                                    roomName = signal.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM },
+                                    roomName = normalizedRoom,
                                     isVoiceCallMode = !signal.videoEnabled,
                                     isLocalCameraOn = signal.videoEnabled,
                                     phase = CallPhase.RingingIncoming(
                                         caller = sender,
                                         isThreeWay = signal.isThreeWay,
-                                        roomName = signal.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM },
+                                        roomName = normalizedRoom,
                                         videoEnabled = signal.videoEnabled
                                     )
                                 )
@@ -1814,6 +1819,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         }
 
         callTimerJob?.cancel()
+        lastEndedRoomName = snapshot.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM }
+        lastEndedAtMs = System.currentTimeMillis()
+        telecomManager.cancelIncomingCallNotification()
         telecomManager.endManagedCall()
         webRtcEngine.disconnect()
         CallForegroundService.stop(appContext)

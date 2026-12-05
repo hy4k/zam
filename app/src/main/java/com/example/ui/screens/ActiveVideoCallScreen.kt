@@ -113,7 +113,7 @@ fun ActiveVideoCallScreen(
     selfMember: FamilyMemberId,
     callState: CallState,
     profiles: List<UserProfileEntity>,
-    eglBaseContext: EglBase.Context,
+    eglBaseContext: EglBase.Context?,
     isLiveStreamActive: Boolean,
     videoTracksByMember: Map<FamilyMemberId, VideoTrack>,
     connectedLiveMembers: Set<FamilyMemberId>,
@@ -768,7 +768,7 @@ private fun VideoParticipantTile(
     participant: CallParticipantState,
     profile: UserProfileEntity?,
     isLocalSelf: Boolean,
-    eglBaseContext: EglBase.Context,
+    eglBaseContext: EglBase.Context?,
     liveVideoTrack: VideoTrack?,
     isLiveStreamActive: Boolean,
     isMemberJoinedLive: Boolean,
@@ -793,7 +793,7 @@ private fun VideoParticipantTile(
             )
     ) {
         // Native WebRTC TextureView video surface for both local & remote 3-way mesh tracks
-        if (liveVideoTrack != null && (if (isLocalSelf) isCameraOn else true)) {
+        if (eglBaseContext != null && liveVideoTrack != null && (if (isLocalSelf) isCameraOn else true)) {
             NativeWebRtcVideoView(
                 eglBaseContext = eglBaseContext,
                 videoTrack = liveVideoTrack,
