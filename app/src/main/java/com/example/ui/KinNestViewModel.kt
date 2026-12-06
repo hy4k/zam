@@ -31,17 +31,36 @@ import com.example.data.model.CallState
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.EmojiBurstEvent
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.LivePlayHubState
 import com.example.data.model.LiveStroke
 import com.example.data.model.MemberPresenceStatus
 import com.example.data.model.MessageType
 import com.example.data.model.MomentCategory
 import com.example.data.model.OfflineSyncState
+import com.example.data.model.PlayTabGame
 import com.example.data.model.PresenceAvailability
+import com.example.data.model.SkyCatchLivePhase
+import com.example.data.model.SkyCatchLiveState
+import com.example.data.model.SkyCatchRocketUpdate
+import com.example.data.model.SnapRopeAimUpdate
 import com.example.data.model.UserSessionState
 import com.example.data.model.VoiceLanguage
 import com.example.data.model.XoxoGameState
 import com.example.data.model.XoxoMark
 import com.example.data.model.XoxoPlayMode
+import com.example.ui.game.MIN_ROPE_RADIUS_NORM
+import com.example.ui.game.MagnetStoneType
+import com.example.ui.game.PlacedMagnetStone
+import com.example.ui.game.ROPE_RADIUS_NORM
+import com.example.ui.game.SnapRewardEvent
+import com.example.ui.game.SnapRopeGameState
+import com.example.ui.game.SnapRopeTurnPhase
+import com.example.ui.game.buildPlayersForMembers
+import com.example.ui.game.clampInsideRope
+import com.example.ui.game.firstAvailableStoneType
+import com.example.ui.game.nextPlayerWithStonesIndex
+import com.example.ui.game.shrinkRopeAndCompressStones
+import com.example.ui.game.stepMagneticPhysics
 import com.example.media.StopRecordingResult
 import com.example.media.VoiceAndMediaCapture
 import com.example.media.WebRtcCallEngine
@@ -216,8 +235,23 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     )
     val memberPresence: StateFlow<Map<FamilyMemberId, MemberPresenceStatus>> = _memberPresence.asStateFlow()
 
-    private val _xoxoState = MutableStateFlow(defaultXoxoStateFor(initialDeviceOwner))
+    private val _playHubState = MutableStateFlow(LivePlayHubState())
+    val playHubState: StateFlow<LivePlayHubState> = _playHubState.asStateFlow()
+
+    private val _xoxoState = MutableStateFlow(defaultCanonicalXoxoState())
     val xoxoState: StateFlow<XoxoGameState> = _xoxoState.asStateFlow()
+
+    private val _snapRopeState = MutableStateFlow(SnapRopeGameState())
+    val snapRopeState: StateFlow<SnapRopeGameState> = _snapRopeState.asStateFlow()
+
+    private val _remoteSnapRopeAim = MutableStateFlow<SnapRopeAimUpdate?>(null)
+    val remoteSnapRopeAim: StateFlow<SnapRopeAimUpdate?> = _remoteSnapRopeAim.asStateFlow()
+
+    private val _skyCatchState = MutableStateFlow(SkyCatchLiveState())
+    val skyCatchState: StateFlow<SkyCatchLiveState> = _skyCatchState.asStateFlow()
+
+    private val _skyCatchRemoteRockets = MutableStateFlow<Map<FamilyMemberId, Float>>(emptyMap())
+    val skyCatchRemoteRockets: StateFlow<Map<FamilyMemberId, Float>> = _skyCatchRemoteRockets.asStateFlow()
 
     private val _uiFeedback = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val uiFeedback = _uiFeedback.asSharedFlow()
@@ -226,6 +260,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private val lastUserInteractionMs = AtomicLong(System.currentTimeMillis())
     private var callTimerJob: Job? = null
     private var presenceLoopJob: Job? = null
+    private var snapRopeSimJob: Job? = null
+    private var lastSnapAimSentAtMs: Long = 0L
+    private var lastSkyRocketSentAtMs: Long = 0L
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastEndedRoomName: String? = null
     private var lastEndedAtMs: Long = 0L
@@ -324,10 +361,30 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             )
         }
 
-        // 3. Hydrate Live 2-of-3 XOXO Game Board & Scoreboard
+        // 3. Hydrate Live Shared Games (XOXO, Play Hub Active Game, Snap Rope, Sky Catch)
         val remoteXoxo = syncRepo.fetchXoxoGame()
         if (remoteXoxo != null && remoteXoxo.lastUpdatedMs > _xoxoState.value.lastUpdatedMs) {
             _xoxoState.value = remoteXoxo
+        }
+
+        val liveSnapshots = syncRepo.fetchLiveGameSnapshots()
+        liveSnapshots[KinNestSyncRepository.LIVE_KEY_PLAY_HUB]?.let { (payload, _) ->
+            val decoded = runCatching { json.decodeFromString<LivePlayHubState>(payload) }.getOrNull()
+            if (decoded != null && decoded.updatedAtMs > _playHubState.value.updatedAtMs) {
+                _playHubState.value = decoded
+            }
+        }
+        liveSnapshots[KinNestSyncRepository.LIVE_KEY_SNAP_ROPE]?.let { (payload, _) ->
+            val decoded = runCatching { json.decodeFromString<SnapRopeGameState>(payload) }.getOrNull()
+            if (decoded != null && decoded.lastUpdatedMs > _snapRopeState.value.lastUpdatedMs) {
+                _snapRopeState.value = decoded.copy(liveMode = true)
+            }
+        }
+        liveSnapshots[KinNestSyncRepository.LIVE_KEY_SKY_CATCH]?.let { (payload, _) ->
+            val decoded = runCatching { json.decodeFromString<SkyCatchLiveState>(payload) }.getOrNull()
+            if (decoded != null && decoded.lastUpdatedMs > _skyCatchState.value.lastUpdatedMs) {
+                _skyCatchState.value = decoded
+            }
         }
 
         // 4. Hydrate Family Online / Last-Seen Presence (do not overwrite fresher Realtime Presence Away/Busy!)
@@ -915,6 +972,105 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                             _xoxoState.value = incoming.copy(playMode = XoxoPlayMode.LIVE_TWO_PHONES)
                         }
                     }
+                    SupabaseRealtimeSignaling.KIND_PLAY_HUB_STATE -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<LivePlayHubState>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        if (incoming.updatedAtMs >= _playHubState.value.updatedAtMs) {
+                            _playHubState.value = incoming
+                        }
+                    }
+                    SupabaseRealtimeSignaling.KIND_PLAY_HUB_SYNC_REQ -> {
+                        val self = _session.value.deviceOwner ?: _session.value.activeMember ?: FamilyMemberId.MITHUN
+                        if (sender == self) return@collect
+                        respondToPlayHubSyncRequest(self)
+                    }
+                    SupabaseRealtimeSignaling.KIND_SNAP_ROPE_STATE -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<SnapRopeGameState>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        val current = _snapRopeState.value
+                        if (incoming.lastUpdatedMs >= current.lastUpdatedMs) {
+                            snapRopeSimJob?.cancel()
+                            _snapRopeState.value = incoming.copy(liveMode = true)
+                            if (incoming.phase != SnapRopeTurnPhase.AIMING) {
+                                _remoteSnapRopeAim.value = null
+                            }
+                        }
+                    }
+                    SupabaseRealtimeSignaling.KIND_SNAP_ROPE_AIM -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<SnapRopeAimUpdate>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        val self = _session.value.deviceOwner ?: _session.value.activeMember
+                        if (incoming.member != self) {
+                            _remoteSnapRopeAim.value = if (incoming.x == null || incoming.y == null) null else incoming
+                        }
+                    }
+                    SupabaseRealtimeSignaling.KIND_SKY_CATCH_STATE -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<SkyCatchLiveState>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        val current = _skyCatchState.value
+                        if (incoming.matchId > current.matchId) {
+                            _skyCatchRemoteRockets.value = emptyMap()
+                            _skyCatchState.value = incoming
+                        } else if (incoming.matchId == current.matchId) {
+                            val mergedScores = (current.scoreByMember.keys + incoming.scoreByMember.keys)
+                                .associateWith { key ->
+                                    maxOf(current.scoreByMember[key] ?: 0, incoming.scoreByMember[key] ?: 0)
+                                }
+                            val total = mergedScores.values.sum()
+                            val incomingNewer = incoming.lastUpdatedMs >= current.lastUpdatedMs
+                            val anyGameOver = current.phase == SkyCatchLivePhase.GAME_OVER ||
+                                incoming.phase == SkyCatchLivePhase.GAME_OVER
+                            val resolvedLives = when {
+                                anyGameOver -> 0
+                                incomingNewer -> incoming.lives
+                                else -> current.lives
+                            }
+                            val resolvedPhase = when {
+                                anyGameOver -> SkyCatchLivePhase.GAME_OVER
+                                incomingNewer -> incoming.phase
+                                else -> current.phase
+                            }
+                            _skyCatchState.value = current.copy(
+                                phase = resolvedPhase,
+                                scoreByMember = mergedScores,
+                                bestFamilyScore = maxOf(current.bestFamilyScore, incoming.bestFamilyScore, total),
+                                lives = resolvedLives,
+                                level = (1 + total / 140).coerceAtMost(10),
+                                starsCaught = maxOf(current.starsCaught, incoming.starsCaught),
+                                maxCombo = maxOf(current.maxCombo, incoming.maxCombo),
+                                lastUpdatedMs = maxOf(current.lastUpdatedMs, incoming.lastUpdatedMs)
+                            )
+                        }
+                    }
+                    SupabaseRealtimeSignaling.KIND_SKY_CATCH_POS -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<SkyCatchRocketUpdate>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        val self = _session.value.deviceOwner ?: _session.value.activeMember
+                        if (incoming.member != self && incoming.matchId == _skyCatchState.value.matchId) {
+                            _skyCatchRemoteRockets.update { it + (incoming.member to incoming.rocketX.coerceIn(0.11f, 0.89f)) }
+                            if (incoming.score > (_skyCatchState.value.scoreByMember[incoming.member.name] ?: 0)) {
+                                _skyCatchState.update { prev ->
+                                    val nextScores = prev.scoreByMember + (incoming.member.name to incoming.score)
+                                    val total = nextScores.values.sum()
+                                    prev.copy(
+                                        scoreByMember = nextScores,
+                                        bestFamilyScore = maxOf(prev.bestFamilyScore, total),
+                                        level = (1 + total / 140).coerceAtMost(10)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1115,6 +1271,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 statusNote = note,
                 sendHello = owner != null
             )
+            if (owner != null) {
+                realtimeSignaling.broadcastPlayHubSyncRequest(owner)
+            }
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching {
                     if (owner != null) {
@@ -2397,17 +2556,730 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // --- Unified Shared Live Play Hub (1 Common Game Across Every Family Phone!) ---
+
+    private fun currentSelfMember(): FamilyMemberId =
+        _session.value.deviceOwner ?: _session.value.activeMember ?: FamilyMemberId.MITHUN
+
+    fun selectActivePlayGame(game: PlayTabGame, announce: Boolean = true) {
+        val self = currentSelfMember()
+        val now = System.currentTimeMillis()
+        val updated = LivePlayHubState(
+            activeGame = game,
+            startedBy = self,
+            updatedAtMs = now
+        )
+        _playHubState.value = updated
+        publishLiveGameSnapshot(
+            key = KinNestSyncRepository.LIVE_KEY_PLAY_HUB,
+            sender = self,
+            encoded = runCatching { json.encodeToString(updated) }.getOrNull(),
+            updatedAtMs = now
+        ) { encoded ->
+            realtimeSignaling.broadcastPlayHubState(sender = self, stateJson = encoded)
+        }
+        if (announce) {
+            requestLiveGamesSync()
+        }
+    }
+
+    fun requestLiveGamesSync() {
+        val self = currentSelfMember()
+        realtimeSignaling.broadcastPlayHubSyncRequest(self)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!checkCurrentConnectivity()) return@launch
+            runCatching {
+                val remoteXoxo = syncRepo.fetchXoxoGame()
+                if (remoteXoxo != null && remoteXoxo.lastUpdatedMs > _xoxoState.value.lastUpdatedMs) {
+                    _xoxoState.value = remoteXoxo
+                }
+                val liveSnapshots = syncRepo.fetchLiveGameSnapshots()
+                liveSnapshots[KinNestSyncRepository.LIVE_KEY_PLAY_HUB]?.let { (payload, _) ->
+                    val decoded = runCatching { json.decodeFromString<LivePlayHubState>(payload) }.getOrNull()
+                    if (decoded != null && decoded.updatedAtMs > _playHubState.value.updatedAtMs) {
+                        _playHubState.value = decoded
+                    }
+                }
+                liveSnapshots[KinNestSyncRepository.LIVE_KEY_SNAP_ROPE]?.let { (payload, _) ->
+                    val decoded = runCatching { json.decodeFromString<SnapRopeGameState>(payload) }.getOrNull()
+                    if (decoded != null && decoded.lastUpdatedMs > _snapRopeState.value.lastUpdatedMs) {
+                        _snapRopeState.value = decoded.copy(liveMode = true)
+                    }
+                }
+                liveSnapshots[KinNestSyncRepository.LIVE_KEY_SKY_CATCH]?.let { (payload, _) ->
+                    val decoded = runCatching { json.decodeFromString<SkyCatchLiveState>(payload) }.getOrNull()
+                    if (decoded != null && decoded.lastUpdatedMs > _skyCatchState.value.lastUpdatedMs) {
+                        _skyCatchState.value = decoded
+                    }
+                }
+            }
+        }
+    }
+
+    private fun respondToPlayHubSyncRequest(self: FamilyMemberId) {
+        val hub = _playHubState.value
+        if (hub.updatedAtMs > 0L) {
+            runCatching { json.encodeToString(hub) }.getOrNull()?.let {
+                realtimeSignaling.broadcastPlayHubState(self, it)
+            }
+        }
+        val xoxo = _xoxoState.value
+        if (xoxo.lastUpdatedMs > 0L) {
+            runCatching { json.encodeToString(xoxo) }.getOrNull()?.let {
+                realtimeSignaling.broadcastXoxoState(self, it)
+            }
+        }
+        val snap = _snapRopeState.value
+        if (snap.lastUpdatedMs > 0L) {
+            runCatching { json.encodeToString(snap) }.getOrNull()?.let {
+                realtimeSignaling.broadcastSnapRopeState(self, it)
+            }
+        }
+        val sky = _skyCatchState.value
+        if (sky.lastUpdatedMs > 0L) {
+            runCatching { json.encodeToString(sky) }.getOrNull()?.let {
+                realtimeSignaling.broadcastSkyCatchState(self, it)
+            }
+        }
+    }
+
+    private fun ensureActivePlayHubGame(game: PlayTabGame) {
+        val current = _playHubState.value
+        if (current.activeGame != game || current.updatedAtMs == 0L) {
+            selectActivePlayGame(game, announce = false)
+        }
+    }
+
+    private fun publishLiveGameSnapshot(
+        key: String,
+        sender: FamilyMemberId,
+        encoded: String?,
+        updatedAtMs: Long,
+        persistToCloud: Boolean = true,
+        broadcast: (String) -> Unit
+    ) {
+        if (encoded.isNullOrBlank()) return
+        broadcast(encoded)
+        if (persistToCloud) {
+            viewModelScope.launch(Dispatchers.IO) {
+                if (checkCurrentConnectivity()) {
+                    syncRepo.upsertLiveGameSnapshot(
+                        key = key,
+                        sender = sender,
+                        stateJson = encoded,
+                        updatedAtMs = updatedAtMs
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Live Shared Snap Rope! Infinity Stones Magnetic Tabletop Engine (2–3 Players) ---
+
+    fun setSnapRopePlayers(members: List<FamilyMemberId>) {
+        val freshPlayers = buildPlayersForMembers(members)
+        snapRopeSimJob?.cancel()
+        _remoteSnapRopeAim.value = null
+        val now = System.currentTimeMillis()
+        val updated = SnapRopeGameState(
+            players = freshPlayers,
+            activePlayerIndex = 0,
+            selectedStoneType = MagnetStoneType.NORMAL,
+            boardStones = emptyList(),
+            nextStoneId = 1,
+            phase = SnapRopeTurnPhase.AIMING,
+            lastEventBanner = "${freshPlayers.first().member.displayName} starts! Place an Infinity Stone inside the rope.",
+            lastEventPositive = true,
+            snappedStoneIds = emptySet(),
+            activeReward = null,
+            ropeRadiusNorm = ROPE_RADIUS_NORM,
+            safeTurnsSinceShrink = 0,
+            ropeShrinkCount = 0,
+            lastShrinkEventId = 0L,
+            pulseWaveId = 0L,
+            turnNumber = 1,
+            winnerMember = null,
+            isTieGame = false,
+            liveMode = true,
+            roundId = now,
+            lastUpdatedMs = now
+        )
+        _snapRopeState.value = updated
+        ensureActivePlayHubGame(PlayTabGame.SNAP_ROPE)
+        broadcastSnapRopeState(updated, persist = true)
+    }
+
+    fun selectSnapRopeStone(stoneType: MagnetStoneType) {
+        val state = _snapRopeState.value
+        if (state.phase != SnapRopeTurnPhase.AIMING) return
+        val self = currentSelfMember()
+        // Strict multiplayer ownership: only the logged-in user whose turn it is can select their own stones
+        if (state.currentPlayer.member != self) return
+        val remaining = state.currentPlayer.pouch[stoneType] ?: 0
+        if (remaining <= 0) return
+        val updated = state.copy(
+            selectedStoneType = stoneType,
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        _snapRopeState.value = updated
+        broadcastSnapRopeState(updated, persist = false)
+    }
+
+    fun broadcastSnapRopeAimPoint(x: Float?, y: Float?) {
+        val state = _snapRopeState.value
+        if (state.phase != SnapRopeTurnPhase.AIMING) return
+        val self = currentSelfMember()
+        if (state.currentPlayer.member != self) return
+        val now = System.currentTimeMillis()
+        if (x != null && y != null && now - lastSnapAimSentAtMs < 95L) return
+        lastSnapAimSentAtMs = now
+        val payload = SnapRopeAimUpdate(
+            member = self,
+            stoneTypeName = state.selectedStoneType.name,
+            x = x,
+            y = y,
+            timestampMs = now
+        )
+        runCatching { json.encodeToString(payload) }.getOrNull()?.let {
+            realtimeSignaling.broadcastSnapRopeAim(self, it)
+        }
+    }
+
+    /**
+     * One-per-player-per-match "Magnetic Pulse" power!
+     * Sends a high-energy magnetic surge wave across the arena, pulling stones closer
+     * and triggering chain snaps so gameplay never stalls.
+     */
+    fun triggerSnapRopeMagneticPulse(reducedMotion: Boolean = false) {
+        val state = _snapRopeState.value
+        if (state.phase != SnapRopeTurnPhase.AIMING) return
+        val self = currentSelfMember()
+        if (state.currentPlayer.member != self) return
+        val player = state.currentPlayer
+        if (!player.hasMagneticPulse || state.boardStones.size < 2) return
+
+        val pulseNow = System.currentTimeMillis()
+        val updatedPlayers = state.players.mapIndexed { idx, p ->
+            if (idx == state.activePlayerIndex) p.copy(hasMagneticPulse = false) else p
+        }
+        val pulseStartState = state.copy(
+            players = updatedPlayers,
+            phase = SnapRopeTurnPhase.SIMULATING,
+            pulseWaveId = pulseNow,
+            lastEventBanner = "${player.member.displayName} unleashed a Magnetic Pulse!",
+            lastEventPositive = true,
+            snappedStoneIds = emptySet(),
+            activeReward = null,
+            lastUpdatedMs = pulseNow
+        )
+
+        _remoteSnapRopeAim.value = null
+        broadcastSnapRopeAimPoint(null, null)
+        _snapRopeState.value = pulseStartState
+        ensureActivePlayHubGame(PlayTabGame.SNAP_ROPE)
+        broadcastSnapRopeState(pulseStartState, persist = false)
+
+        snapRopeSimJob?.cancel()
+        snapRopeSimJob = viewModelScope.launch {
+            val (finalStones, snappedIds) = runSnapRopePhysicsLoop(
+                initialStones = pulseStartState.boardStones,
+                ropeRadiusNorm = pulseStartState.ropeRadiusNorm,
+                reducedMotion = reducedMotion,
+                surgeMode = true,
+                maxDurationSec = 1.35f
+            )
+
+            if (snappedIds.isNotEmpty()) {
+                handleSnapRopeClusterCollected(
+                    finalStones = finalStones,
+                    snappedIds = snappedIds,
+                    reducedMotion = reducedMotion
+                )
+            } else {
+                // Stones glided much closer! Keep the active player's turn so they can drop a stone next.
+                val settledBoard = finalStones.map { it.copy(tugIntensity = 0f, vx = 0f, vy = 0f, isSnapped = false) }
+                val latest = _snapRopeState.value
+                val resumeState = latest.copy(
+                    boardStones = settledBoard,
+                    snappedStoneIds = emptySet(),
+                    activeReward = null,
+                    phase = SnapRopeTurnPhase.AIMING,
+                    lastEventBanner = "Magnetic Pulse pulled stones closer! Now drop your Infinity Stone!",
+                    lastEventPositive = true,
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                _snapRopeState.value = resumeState
+                broadcastSnapRopeState(resumeState, persist = true)
+            }
+        }
+    }
+
+    fun dropSnapRopeStone(normX: Float, normY: Float, reducedMotion: Boolean = false) {
+        val state = _snapRopeState.value
+        if (state.phase != SnapRopeTurnPhase.AIMING) return
+        val self = currentSelfMember()
+        // Strict multiplayer permission: only the active logged-in player may drop their own stone
+        if (state.currentPlayer.member != self) return
+
+        val player = state.currentPlayer
+        val stoneType = state.selectedStoneType
+        val count = player.pouch[stoneType] ?: 0
+        if (count <= 0) return
+
+        val (cx, cy) = clampInsideRope(normX, normY, stoneType.stoneRadiusNorm, state.ropeRadiusNorm)
+        val newStone = PlacedMagnetStone(
+            id = state.nextStoneId,
+            type = stoneType,
+            owner = player.member,
+            x = cx,
+            y = cy
+        )
+
+        val updatedPouch = player.pouch.toMutableMap().apply {
+            put(stoneType, (count - 1).coerceAtLeast(0))
+        }
+        val updatedPlayers = state.players.mapIndexed { idx, p ->
+            if (idx == state.activePlayerIndex) p.copy(pouch = updatedPouch) else p
+        }
+
+        val dropNow = System.currentTimeMillis()
+        val dropState = state.copy(
+            players = updatedPlayers,
+            boardStones = state.boardStones + newStone,
+            nextStoneId = state.nextStoneId + 1,
+            phase = SnapRopeTurnPhase.SIMULATING,
+            lastEventBanner = "${player.member.displayName} placed a ${stoneType.displayName}…",
+            lastEventPositive = true,
+            snappedStoneIds = emptySet(),
+            activeReward = null,
+            lastUpdatedMs = dropNow
+        )
+
+        _remoteSnapRopeAim.value = null
+        broadcastSnapRopeAimPoint(null, null)
+        _snapRopeState.value = dropState
+        ensureActivePlayHubGame(PlayTabGame.SNAP_ROPE)
+        broadcastSnapRopeState(dropState, persist = false)
+
+        snapRopeSimJob?.cancel()
+        snapRopeSimJob = viewModelScope.launch {
+            val (afterDropStones, dropSnappedIds) = runSnapRopePhysicsLoop(
+                initialStones = dropState.boardStones,
+                ropeRadiusNorm = dropState.ropeRadiusNorm,
+                reducedMotion = reducedMotion,
+                surgeMode = false,
+                maxDurationSec = 1.85f
+            )
+
+            if (dropSnappedIds.isNotEmpty()) {
+                handleSnapRopeClusterCollected(
+                    finalStones = afterDropStones,
+                    snappedIds = dropSnappedIds,
+                    reducedMotion = reducedMotion
+                )
+                return@launch
+            }
+
+            // SAFE DROP: Check if a full round completed with no snap -> tighten/shrink the braided rope loop!
+            var workingBoard = afterDropStones.map { it.copy(tugIntensity = 0f, vx = 0f, vy = 0f, isSnapped = false) }
+            val latestBeforeShrink = _snapRopeState.value
+            val quietTurns = latestBeforeShrink.safeTurnsSinceShrink + 1
+            val fullRoundThreshold = latestBeforeShrink.players.size.coerceAtLeast(2)
+            var nextRopeRadius = latestBeforeShrink.ropeRadiusNorm
+            var nextSafeTurns = quietTurns
+            var didTightenRope = false
+
+            if (quietTurns >= fullRoundThreshold &&
+                latestBeforeShrink.ropeRadiusNorm > MIN_ROPE_RADIUS_NORM + 0.005f &&
+                workingBoard.isNotEmpty()
+            ) {
+                val (shrunkRadius, compressedStones) = shrinkRopeAndCompressStones(
+                    stones = workingBoard,
+                    currentRopeRadius = latestBeforeShrink.ropeRadiusNorm
+                )
+                nextRopeRadius = shrunkRadius
+                nextSafeTurns = 0
+                didTightenRope = true
+
+                val shrinkNow = System.currentTimeMillis()
+                val tighteningState = latestBeforeShrink.copy(
+                    boardStones = compressedStones,
+                    ropeRadiusNorm = shrunkRadius,
+                    safeTurnsSinceShrink = 0,
+                    ropeShrinkCount = latestBeforeShrink.ropeShrinkCount + 1,
+                    lastShrinkEventId = shrinkNow,
+                    lastEventBanner = "Rope tightened! Outer Infinity Stones pulled closer!",
+                    lastEventPositive = true,
+                    lastUpdatedMs = shrinkNow
+                )
+                _snapRopeState.value = tighteningState
+                broadcastSnapRopeState(tighteningState, persist = false)
+
+                delay(if (reducedMotion) 120L else 280L)
+
+                // Re-simulate magnetic pull right after the rope squeezes outer stones inward!
+                val (afterShrinkStones, shrinkSnappedIds) = runSnapRopePhysicsLoop(
+                    initialStones = compressedStones,
+                    ropeRadiusNorm = shrunkRadius,
+                    reducedMotion = reducedMotion,
+                    surgeMode = false,
+                    maxDurationSec = 1.45f
+                )
+                if (shrinkSnappedIds.isNotEmpty()) {
+                    handleSnapRopeClusterCollected(
+                        finalStones = afterShrinkStones,
+                        snappedIds = shrinkSnappedIds,
+                        reducedMotion = reducedMotion
+                    )
+                    return@launch
+                }
+                workingBoard = afterShrinkStones.map { it.copy(tugIntensity = 0f, vx = 0f, vy = 0f, isSnapped = false) }
+            }
+
+            // Advance turn or finish match if all Infinity Stones have been placed
+            val latest = _snapRopeState.value
+            val currentIdx = latest.activePlayerIndex
+            val nextIdx = nextPlayerWithStonesIndex(latest.players, currentIdx)
+
+            if (nextIdx == null) {
+                val topScore = latest.players.maxOf { it.score }
+                val topPlayers = latest.players.filter { it.score == topScore }
+                val isTie = topPlayers.size > 1
+                val winner = if (isTie) null else topPlayers.first().member
+                val finishBanner = if (isTie) {
+                    "All Infinity Stones placed! Friendly tie at $topScore pts!"
+                } else {
+                    "All Infinity Stones placed! ${winner!!.displayName} wins with $topScore pts!"
+                }
+                val gameOverState = latest.copy(
+                    boardStones = workingBoard,
+                    ropeRadiusNorm = nextRopeRadius,
+                    safeTurnsSinceShrink = nextSafeTurns,
+                    snappedStoneIds = emptySet(),
+                    activeReward = null,
+                    phase = SnapRopeTurnPhase.GAME_OVER,
+                    winnerMember = winner,
+                    isTieGame = isTie,
+                    lastEventBanner = finishBanner,
+                    lastEventPositive = true,
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                _snapRopeState.value = gameOverState
+                broadcastSnapRopeState(gameOverState, persist = true)
+            } else {
+                val nextPlayer = latest.players[nextIdx]
+                val nextBanner = if (didTightenRope) {
+                    "Rope tightened inward! ${nextPlayer.member.displayName}'s turn!"
+                } else {
+                    "Safe drop! ${nextPlayer.member.displayName}'s turn!"
+                }
+                val nextTurnState = latest.copy(
+                    activePlayerIndex = nextIdx,
+                    selectedStoneType = firstAvailableStoneType(nextPlayer.pouch),
+                    boardStones = workingBoard,
+                    ropeRadiusNorm = nextRopeRadius,
+                    safeTurnsSinceShrink = nextSafeTurns,
+                    snappedStoneIds = emptySet(),
+                    activeReward = null,
+                    phase = SnapRopeTurnPhase.AIMING,
+                    turnNumber = latest.turnNumber + 1,
+                    lastEventBanner = nextBanner,
+                    lastEventPositive = true,
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                _snapRopeState.value = nextTurnState
+                broadcastSnapRopeState(nextTurnState, persist = true)
+            }
+        }
+    }
+
+    private suspend fun runSnapRopePhysicsLoop(
+        initialStones: List<PlacedMagnetStone>,
+        ropeRadiusNorm: Float,
+        reducedMotion: Boolean,
+        surgeMode: Boolean,
+        maxDurationSec: Float
+    ): Pair<List<PlacedMagnetStone>, Set<Int>> {
+        var currentStones = initialStones
+        var elapsedSec = 0f
+        var snappedIds: Set<Int> = emptySet()
+        var lastSyncMs = System.currentTimeMillis()
+
+        while (elapsedSec < maxDurationSec) {
+            delay(16L)
+            val dt = 0.016f
+            elapsedSec += dt
+            val isWobbleWindow = !reducedMotion && !surgeMode && elapsedSec < 0.18f
+            val result = stepMagneticPhysics(
+                stones = currentStones,
+                dt = dt,
+                ropeRadiusNorm = ropeRadiusNorm,
+                wobblePhase = isWobbleWindow,
+                surgeMode = surgeMode
+            )
+            currentStones = result.stones
+            val stepNow = System.currentTimeMillis()
+            val stepState = _snapRopeState.value.copy(
+                boardStones = currentStones,
+                lastUpdatedMs = stepNow
+            )
+            _snapRopeState.value = stepState
+
+            if (stepNow - lastSyncMs >= 90L) {
+                lastSyncMs = stepNow
+                broadcastSnapRopeState(stepState, persist = false)
+            }
+
+            if (result.snappedIds.isNotEmpty()) {
+                snappedIds = result.snappedIds
+                break
+            }
+            if (result.isSettled && elapsedSec > 0.34f) {
+                break
+            }
+        }
+        return currentStones to snappedIds
+    }
+
+    private suspend fun handleSnapRopeClusterCollected(
+        finalStones: List<PlacedMagnetStone>,
+        snappedIds: Set<Int>,
+        reducedMotion: Boolean
+    ) {
+        val latest = _snapRopeState.value
+        val currentIdx = latest.activePlayerIndex
+        val activePlayer = latest.players[currentIdx]
+
+        val snappedList = finalStones.filter { it.id in snappedIds }
+        val pointsEarned = snappedList.sumOf { it.type.points }
+        val collisionX = snappedList.map { it.x }.average().toFloat()
+        val collisionY = snappedList.map { it.y }.average().toFloat()
+        val rewardNow = System.currentTimeMillis()
+
+        val scoredPlayers = latest.players.mapIndexed { idx, p ->
+            if (idx == currentIdx) {
+                p.copy(
+                    score = p.score + pointsEarned,
+                    collectedCount = p.collectedCount + snappedList.size
+                )
+            } else p
+        }
+        val rewardEvent = SnapRewardEvent(
+            eventId = rewardNow,
+            collectorMember = activePlayer.member,
+            pointsEarned = pointsEarned,
+            collisionX = collisionX,
+            collisionY = collisionY,
+            collectedStones = snappedList
+        )
+
+        val snapFeedbackState = latest.copy(
+            players = scoredPlayers,
+            boardStones = finalStones,
+            snappedStoneIds = snappedIds,
+            activeReward = rewardEvent,
+            safeTurnsSinceShrink = 0,
+            phase = SnapRopeTurnPhase.SNAP_FEEDBACK,
+            lastEventBanner = "SNAP! ${activePlayer.member.displayName} collected ${snappedList.size} Infinity Stones for +$pointsEarned pts!",
+            lastEventPositive = true,
+            lastUpdatedMs = rewardNow
+        )
+        _snapRopeState.value = snapFeedbackState
+        broadcastSnapRopeState(snapFeedbackState, persist = false)
+
+        delay(if (reducedMotion) 480L else 1250L)
+
+        val remainingBoard = finalStones
+            .filterNot { it.id in snappedIds }
+            .map { it.copy(tugIntensity = 0f, vx = 0f, vy = 0f, isSnapped = false) }
+        val nextIdx = nextPlayerWithStonesIndex(scoredPlayers, currentIdx)
+
+        if (nextIdx == null) {
+            val topScore = scoredPlayers.maxOf { it.score }
+            val topPlayers = scoredPlayers.filter { it.score == topScore }
+            val isTie = topPlayers.size > 1
+            val winner = if (isTie) null else topPlayers.first().member
+            val finishBanner = if (isTie) {
+                "All Infinity Stones played! Friendly tie at $topScore pts!"
+            } else {
+                "All Infinity Stones played! ${winner!!.displayName} wins with $topScore pts!"
+            }
+            val gameOverState = latest.copy(
+                players = scoredPlayers,
+                boardStones = remainingBoard,
+                snappedStoneIds = emptySet(),
+                activeReward = null,
+                safeTurnsSinceShrink = 0,
+                phase = SnapRopeTurnPhase.GAME_OVER,
+                winnerMember = winner,
+                isTieGame = isTie,
+                lastEventBanner = finishBanner,
+                lastEventPositive = true,
+                lastUpdatedMs = System.currentTimeMillis()
+            )
+            _snapRopeState.value = gameOverState
+            broadcastSnapRopeState(gameOverState, persist = true)
+        } else {
+            val nextPlayer = scoredPlayers[nextIdx]
+            val resolvedState = latest.copy(
+                players = scoredPlayers,
+                activePlayerIndex = nextIdx,
+                selectedStoneType = firstAvailableStoneType(nextPlayer.pouch),
+                boardStones = remainingBoard,
+                snappedStoneIds = emptySet(),
+                activeReward = null,
+                safeTurnsSinceShrink = 0,
+                phase = SnapRopeTurnPhase.AIMING,
+                turnNumber = latest.turnNumber + 1,
+                lastEventBanner = "${activePlayer.member.displayName} scored +$pointsEarned pts! Now ${nextPlayer.member.displayName}'s turn.",
+                lastEventPositive = true,
+                lastUpdatedMs = System.currentTimeMillis()
+            )
+            _snapRopeState.value = resolvedState
+            broadcastSnapRopeState(resolvedState, persist = true)
+        }
+    }
+
+    fun restartSnapRopeGame() {
+        setSnapRopePlayers(listOf(FamilyMemberId.ZAYN, FamilyMemberId.MAFITHA, FamilyMemberId.MITHUN))
+    }
+
+    private fun broadcastSnapRopeState(state: SnapRopeGameState, persist: Boolean) {
+        val sender = currentSelfMember()
+        val encoded = runCatching { json.encodeToString(state.copy(liveMode = true)) }.getOrNull() ?: return
+        publishLiveGameSnapshot(
+            key = KinNestSyncRepository.LIVE_KEY_SNAP_ROPE,
+            sender = sender,
+            encoded = encoded,
+            updatedAtMs = state.lastUpdatedMs,
+            persistToCloud = persist
+        ) { payload ->
+            realtimeSignaling.broadcastSnapRopeState(sender = sender, stateJson = payload)
+        }
+    }
+
+    // --- Live Shared Sky Catch! Family Co-Op Arcade Engine ---
+
+    fun startSkyCatchMatch() {
+        val self = currentSelfMember()
+        val now = System.currentTimeMillis()
+        val prevBest = _skyCatchState.value.bestFamilyScore
+        val fresh = SkyCatchLiveState(
+            matchId = now,
+            phase = SkyCatchLivePhase.PLAYING,
+            seed = now,
+            hostMember = self,
+            scoreByMember = mapOf(self.name to 0),
+            bestFamilyScore = prevBest,
+            lives = 3,
+            level = 1,
+            starsCaught = 0,
+            maxCombo = 0,
+            startedAtMs = now,
+            lastUpdatedMs = now
+        )
+        _skyCatchRemoteRockets.value = emptyMap()
+        _skyCatchState.value = fresh
+        ensureActivePlayHubGame(PlayTabGame.SKY_CATCH)
+        broadcastSkyCatchState(fresh, persist = true)
+    }
+
+    fun setSkyCatchPaused(paused: Boolean) {
+        val current = _skyCatchState.value
+        if (current.phase != SkyCatchLivePhase.PLAYING && current.phase != SkyCatchLivePhase.PAUSED) return
+        val updated = current.copy(
+            phase = if (paused) SkyCatchLivePhase.PAUSED else SkyCatchLivePhase.PLAYING,
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        _skyCatchState.value = updated
+        broadcastSkyCatchState(updated, persist = true)
+    }
+
+    fun reportSkyCatchCatch(pointsDelta: Int, combo: Int) {
+        val current = _skyCatchState.value
+        if (current.phase != SkyCatchLivePhase.PLAYING) return
+        val self = currentSelfMember()
+        val nextScores = current.scoreByMember.toMutableMap().apply {
+            put(self.name, (this[self.name] ?: 0) + pointsDelta)
+        }
+        val total = nextScores.values.sum()
+        val updated = current.copy(
+            scoreByMember = nextScores,
+            bestFamilyScore = maxOf(current.bestFamilyScore, total),
+            starsCaught = current.starsCaught + 1,
+            maxCombo = maxOf(current.maxCombo, combo),
+            level = (1 + total / 140).coerceAtMost(10),
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        _skyCatchState.value = updated
+        broadcastSkyCatchState(updated, persist = true)
+    }
+
+    fun reportSkyCatchHeartPickup() {
+        val current = _skyCatchState.value
+        if (current.phase != SkyCatchLivePhase.PLAYING) return
+        val updated = current.copy(
+            lives = (current.lives + 1).coerceAtMost(3),
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        _skyCatchState.value = updated
+        broadcastSkyCatchState(updated, persist = true)
+    }
+
+    fun reportSkyCatchHazardHit() {
+        val current = _skyCatchState.value
+        if (current.phase != SkyCatchLivePhase.PLAYING) return
+        val nextLives = (current.lives - 1).coerceAtLeast(0)
+        val updated = current.copy(
+            lives = nextLives,
+            phase = if (nextLives <= 0) SkyCatchLivePhase.GAME_OVER else SkyCatchLivePhase.PLAYING,
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        _skyCatchState.value = updated
+        broadcastSkyCatchState(updated, persist = true)
+    }
+
+    fun broadcastSkyCatchRocketPosition(rocketX: Float) {
+        val current = _skyCatchState.value
+        if (current.phase != SkyCatchLivePhase.PLAYING) return
+        val now = System.currentTimeMillis()
+        if (now - lastSkyRocketSentAtMs < 75L) return
+        lastSkyRocketSentAtMs = now
+        val self = currentSelfMember()
+        val update = SkyCatchRocketUpdate(
+            matchId = current.matchId,
+            member = self,
+            rocketX = rocketX.coerceIn(0.11f, 0.89f),
+            score = current.scoreByMember[self.name] ?: 0,
+            timestampMs = now
+        )
+        runCatching { json.encodeToString(update) }.getOrNull()?.let {
+            realtimeSignaling.broadcastSkyCatchPosition(self, it)
+        }
+    }
+
+    private fun broadcastSkyCatchState(state: SkyCatchLiveState, persist: Boolean) {
+        val sender = currentSelfMember()
+        val encoded = runCatching { json.encodeToString(state) }.getOrNull() ?: return
+        publishLiveGameSnapshot(
+            key = KinNestSyncRepository.LIVE_KEY_SKY_CATCH,
+            sender = sender,
+            encoded = encoded,
+            updatedAtMs = state.lastUpdatedMs,
+            persistToCloud = persist
+        ) { payload ->
+            realtimeSignaling.broadcastSkyCatchState(sender = sender, stateJson = payload)
+        }
+    }
+
     // --- Premium 2-of-3 Family XOXO Game Engine (Live 2-Phone + Pass & Play) ---
 
-    private fun defaultXoxoStateFor(owner: FamilyMemberId?): XoxoGameState {
-        val px = owner ?: FamilyMemberId.MITHUN
-        val po = when (px) {
-            FamilyMemberId.MITHUN -> FamilyMemberId.ZAYN
-            FamilyMemberId.MAFITHA -> FamilyMemberId.ZAYN
-            FamilyMemberId.ZAYN -> FamilyMemberId.MITHUN
-        }
-        return XoxoGameState(playerX = px, playerO = po)
-    }
+    private fun defaultCanonicalXoxoState(): XoxoGameState =
+        XoxoGameState(
+            playerX = FamilyMemberId.MITHUN,
+            playerO = FamilyMemberId.ZAYN,
+            playMode = XoxoPlayMode.LIVE_TWO_PHONES
+        )
 
     fun selectXoxoPlayers(playerX: FamilyMemberId, playerO: FamilyMemberId) {
         if (playerX == playerO) return
@@ -2429,6 +3301,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
+        ensureActivePlayHubGame(PlayTabGame.XOXO)
         broadcastXoxoIfLive(updated)
     }
 
@@ -2448,6 +3321,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
+        ensureActivePlayHubGame(PlayTabGame.XOXO)
         broadcastXoxoIfLive(updated)
     }
 
@@ -2458,6 +3332,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         )
         _xoxoState.value = updated
         if (mode == XoxoPlayMode.LIVE_TWO_PHONES) {
+            ensureActivePlayHubGame(PlayTabGame.XOXO)
             broadcastXoxoIfLive(updated)
         }
     }
@@ -2497,6 +3372,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
+        ensureActivePlayHubGame(PlayTabGame.XOXO)
         broadcastXoxoIfLive(updated)
     }
 
@@ -2514,6 +3390,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
+        ensureActivePlayHubGame(PlayTabGame.XOXO)
         broadcastXoxoIfLive(updated)
     }
 
@@ -2533,6 +3410,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
+        ensureActivePlayHubGame(PlayTabGame.XOXO)
         broadcastXoxoIfLive(updated)
     }
 
@@ -2564,6 +3442,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
+        snapRopeSimJob?.cancel()
         presenceLoopJob?.cancel()
         realtimeSignaling.disconnectGracefully(offlineMember = _session.value.deviceOwner)
         webRtcEngine.disconnect()

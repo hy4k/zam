@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -66,6 +67,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.FamilyMemberId
+import com.example.data.model.SkyCatchLivePhase
+import com.example.data.model.SkyCatchLiveState
 import com.example.ui.components.ClayActionButton
 import com.example.ui.components.ClayCircleButton
 import com.example.ui.components.ClayTextOnLight
@@ -90,6 +94,8 @@ import com.example.ui.theme.ClayTealShadow
 import com.example.ui.theme.ClayTextCream
 import com.example.ui.theme.ClayVanilla
 import com.example.ui.theme.ClayVanillaLight
+import com.example.ui.theme.EmeraldAccept
+import com.example.ui.theme.VibrantViolet
 import com.example.ui.theme.claymorphic
 import com.example.ui.theme.liquidGlass
 import kotlin.math.PI
@@ -98,7 +104,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private enum class ArcadePhase { TITLE, PLAYING, PAUSED, GAME_OVER }
 private enum class DropKind { STAR, SUPER_GEM, HEART, STORM_CLOUD, ZIGZAG_CLOUD }
 
 private class FallingObject(
@@ -135,31 +140,43 @@ private class ScorePopup(
 )
 
 /**
- * Full-Viewport 60fps Interactive Clay Arcade Game ("SKY CATCH"):
- * - Full Game Shell: Live Diorama Title Screen -> 60fps Playing -> Pause / Game Over Modal
- * - Low-Occlusion HUD (85%+ playfield completely clear, tabular-nums readouts)
- * - Clamped dt 60fps simulation with pooled particles, 45ms hitstop, decaying camera shake,
- *   squash-and-stretch clay rocket catcher, visible hazard windup telegraphs, star-magnet fever,
- *   and procedural synth audio with mute toggle!
+ * Full-Viewport 60fps Live Shared-Sky Interactive Clay Arcade Game ("SKY CATCH"):
+ * - One single common live match shared across every family member's mobile!
+ * - Deterministic seeded spawns so Mithun, Mafitha, and Zayn Adam see the exact same sky.
+ * - Live remote family rockets gliding alongside yours with shared family score & hearts!
  */
 @Composable
 fun SkyHopArcadeGame(
-    playerName: String,
+    selfMember: FamilyMemberId,
+    liveState: SkyCatchLiveState,
+    remoteRockets: Map<FamilyMemberId, Float>,
     reducedMotion: Boolean,
+    onStartMatch: () -> Unit,
+    onTogglePause: (Boolean) -> Unit,
+    onCatchPoints: (pointsDelta: Int, combo: Int) -> Unit,
+    onHeartPickup: () -> Unit,
+    onHazardHit: () -> Unit,
+    onRocketMoved: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val phase = liveState.phase
+    val familyScore = liveState.totalFamilyScore
+    val bestScore = liveState.bestFamilyScore
+    val lives = liveState.lives
+    val level = liveState.level
+    val starsCaught = liveState.starsCaught
 
-    // UI Shell State (only updated on discrete events — NEVER on every frame!)
-    var phase by remember { mutableStateOf(ArcadePhase.TITLE) }
-    var score by remember { mutableIntStateOf(0) }
-    var bestScore by remember { mutableIntStateOf(0) }
-    var lives by remember { mutableIntStateOf(3) }
-    var combo by remember { mutableIntStateOf(0) }
-    var maxCombo by remember { mutableIntStateOf(0) }
-    var starsCaught by remember { mutableIntStateOf(0) }
-    var level by remember { mutableIntStateOf(1) }
+    var combo by remember(liveState.matchId) { mutableIntStateOf(0) }
+    var localMaxCombo by remember(liveState.matchId) { mutableIntStateOf(0) }
     var isMuted by remember { mutableStateOf(ArcadeAudioEngine.isMuted) }
+
+    val currentLiveState by rememberUpdatedState(liveState)
+    val currentRemoteRockets by rememberUpdatedState(remoteRockets)
+    val currentOnCatchPoints by rememberUpdatedState(onCatchPoints)
+    val currentOnHeartPickup by rememberUpdatedState(onHeartPickup)
+    val currentOnHazardHit by rememberUpdatedState(onHazardHit)
+    val currentOnRocketMoved by rememberUpdatedState(onRocketMoved)
 
     // Isolated 60fps Simulation Mutable Engine State (zero Compose allocations per frame!)
     val engine = remember {
@@ -177,12 +194,15 @@ fun SkyHopArcadeGame(
             var spawnTimer = 0.45f
             var elapsedWorld = 0f
             var frameTick by mutableLongStateOf(0L)
+            var spawnRng: Random = Random(1L)
+            val smoothRemoteX = mutableMapOf<FamilyMemberId, Float>()
 
             val drops = Array(18) { FallingObject() }
             val particles = Array(54) { Particle() }
             val popups = Array(8) { ScorePopup() }
 
-            fun resetRun() {
+            fun resetRun(seed: Long) {
+                spawnRng = Random(if (seed == 0L) 1L else seed)
                 playerX = 0.5f
                 targetX = 0.5f
                 playerTilt = 0f
@@ -194,6 +214,7 @@ fun SkyHopArcadeGame(
                 shakeIntensity = 0f
                 hitFlashAlpha = 0f
                 spawnTimer = 0.35f
+                smoothRemoteX.clear()
                 drops.forEach { it.active = false }
                 particles.forEach { it.active = false }
                 popups.forEach { it.active = false }
@@ -236,29 +257,29 @@ fun SkyHopArcadeGame(
 
             fun spawnDrop(currentLevel: Int, currentLives: Int) {
                 val slot = drops.firstOrNull { !it.active } ?: return
-                val roll = Random.nextFloat()
+                val roll = spawnRng.nextFloat()
                 val hazardChance = (0.18f + (currentLevel - 1) * 0.045f).coerceAtMost(0.40f)
                 val kind = when {
                     currentLives < 3 && roll < 0.06f -> DropKind.HEART
                     roll < 0.14f -> DropKind.SUPER_GEM
                     roll < 0.14f + hazardChance -> {
-                        if (currentLevel >= 3 && Random.nextFloat() < 0.42f) DropKind.ZIGZAG_CLOUD
+                        if (currentLevel >= 3 && spawnRng.nextFloat() < 0.42f) DropKind.ZIGZAG_CLOUD
                         else DropKind.STORM_CLOUD
                     }
                     else -> DropKind.STAR
                 }
-                val laneX = 0.12f + Random.nextFloat() * 0.76f
+                val laneX = 0.12f + spawnRng.nextFloat() * 0.76f
                 val speedRamp = 1f + (currentLevel - 1) * 0.11f
 
                 slot.active = true
                 slot.kind = kind
                 slot.x = laneX
                 slot.baseX = laneX
-                slot.phase = Random.nextFloat() * 6.28f
+                slot.phase = spawnRng.nextFloat() * 6.28f
                 when (kind) {
                     DropKind.STAR -> {
                         slot.y = -0.05f
-                        slot.vy = (0.28f + Random.nextFloat() * 0.08f) * speedRamp
+                        slot.vy = (0.28f + spawnRng.nextFloat() * 0.08f) * speedRamp
                         slot.radius = 0.048f
                         slot.telegraphSec = 0f
                     }
@@ -276,7 +297,7 @@ fun SkyHopArcadeGame(
                     }
                     DropKind.STORM_CLOUD -> {
                         slot.y = 0.07f
-                        slot.vy = (0.27f + Random.nextFloat() * 0.07f) * speedRamp
+                        slot.vy = (0.27f + spawnRng.nextFloat() * 0.07f) * speedRamp
                         slot.radius = 0.054f
                         slot.telegraphSec = 0.62f // Visible windup telegraph!
                     }
@@ -291,23 +312,30 @@ fun SkyHopArcadeGame(
         }
     }
 
-    fun startNewGame() {
-        engine.resetRun()
-        score = 0
-        lives = 3
-        combo = 0
-        maxCombo = 0
-        starsCaught = 0
-        level = 1
-        phase = ArcadePhase.PLAYING
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        ArcadeAudioEngine.playSuperGem()
+    // Whenever ANY family phone starts or restarts a match, reset the shared seeded sky!
+    LaunchedEffect(liveState.matchId) {
+        if (liveState.matchId > 0L) {
+            engine.resetRun(liveState.seed)
+            combo = 0
+            localMaxCombo = 0
+            if (liveState.phase == SkyCatchLivePhase.PLAYING) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                ArcadeAudioEngine.playSuperGem()
+                currentOnRocketMoved(0.5f)
+            }
+        }
     }
 
-    // 60fps Frame Loop with Clamped dt (drives live title diorama AND real-time gameplay!)
     LaunchedEffect(phase) {
+        if (phase == SkyCatchLivePhase.GAME_OVER) {
+            ArcadeAudioEngine.playGameOver()
+        }
+    }
+
+    // 60fps Frame Loop with Clamped dt (drives live title diorama AND shared real-time gameplay!)
+    LaunchedEffect(phase, liveState.matchId) {
         var lastNanos = 0L
-        while (phase == ArcadePhase.TITLE || phase == ArcadePhase.PLAYING) {
+        while (phase == SkyCatchLivePhase.TITLE || phase == SkyCatchLivePhase.PLAYING) {
             withFrameNanos { now ->
                 if (lastNanos == 0L) {
                     lastNanos = now
@@ -318,12 +346,17 @@ fun SkyHopArcadeGame(
 
                 engine.elapsedWorld += dt
 
-                if (phase == ArcadePhase.TITLE) {
-                    // Calm animated diorama pan & hovering clay rocket catcher on Title Screen
+                if (phase == SkyCatchLivePhase.TITLE) {
                     engine.playerX = 0.5f + sin(engine.elapsedWorld * 1.4f) * 0.18f
                     engine.playerTilt = cos(engine.elapsedWorld * 1.4f) * 8f
                     engine.frameTick = now
                     return@withFrameNanos
+                }
+
+                // Smoothly glide remote family members' rockets in the same sky
+                currentRemoteRockets.forEach { (member, targetRx) ->
+                    val prev = engine.smoothRemoteX[member] ?: targetRx
+                    engine.smoothRemoteX[member] = prev + (targetRx - prev) * (dt * 12f).coerceAtMost(1f)
                 }
 
                 // Brief simulation hitstop on heavy impact/fever
@@ -348,12 +381,13 @@ fun SkyHopArcadeGame(
                     engine.shakeIntensity = (engine.shakeIntensity - dt * 28f).coerceAtLeast(0f)
                 }
 
-                // Spawn cadence ramps gently with level
+                val liveSnap = currentLiveState
+                // Deterministic spawn cadence ramps gently with shared family level
                 engine.spawnTimer -= dt
                 if (engine.spawnTimer <= 0f) {
-                    engine.spawnDrop(level, lives)
-                    val baseGap = (0.98f - (level - 1) * 0.075f).coerceAtLeast(0.46f)
-                    engine.spawnTimer = baseGap * (0.85f + Random.nextFloat() * 0.3f)
+                    engine.spawnDrop(liveSnap.level, liveSnap.lives)
+                    val baseGap = (0.98f - (liveSnap.level - 1) * 0.075f).coerceAtLeast(0.46f)
+                    engine.spawnTimer = baseGap * (0.85f + engine.spawnRng.nextFloat() * 0.3f)
                 }
 
                 val catcherY = 0.835f
@@ -392,27 +426,20 @@ fun SkyHopArcadeGame(
                         when (d.kind) {
                             DropKind.STAR -> {
                                 combo += 1
-                                if (combo > maxCombo) maxCombo = combo
-                                starsCaught += 1
+                                if (combo > localMaxCombo) localMaxCombo = combo
                                 val mult = (1 + combo / 5).coerceAtMost(4)
                                 val pts = 10 * mult
-                                score += pts
-                                if (score > bestScore) bestScore = score
-                                level = (1 + score / 140).coerceAtMost(10)
                                 engine.squashX = 1.24f
                                 engine.squashY = 0.80f
                                 engine.spawnParticles(d.x, d.y, 10, ClayHoney, ClayVanillaLight)
                                 engine.spawnPopup(d.x, d.y - 0.04f, if (mult > 1) "+$pts x$mult" else "+$pts", ClayHoney)
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 ArcadeAudioEngine.playStarCatch(combo)
+                                currentOnCatchPoints(pts, combo)
                             }
                             DropKind.SUPER_GEM -> {
                                 combo += 2
-                                if (combo > maxCombo) maxCombo = combo
-                                starsCaught += 1
-                                score += 30
-                                if (score > bestScore) bestScore = score
-                                level = (1 + score / 140).coerceAtMost(10)
+                                if (combo > localMaxCombo) localMaxCombo = combo
                                 engine.magnetSec = 4.5f
                                 engine.hitstopSec = if (reducedMotion) 0f else 0.04f
                                 engine.squashX = 1.32f
@@ -421,20 +448,20 @@ fun SkyHopArcadeGame(
                                 engine.spawnPopup(d.x, d.y - 0.04f, "MAGNET +30!", ClayAqua)
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 ArcadeAudioEngine.playSuperGem()
+                                currentOnCatchPoints(30, combo)
                             }
                             DropKind.HEART -> {
-                                lives = (lives + 1).coerceAtMost(3)
                                 engine.squashX = 1.22f
                                 engine.squashY = 0.82f
                                 engine.spawnParticles(d.x, d.y, 12, ClayCoralLight, ClayVanillaLight)
                                 engine.spawnPopup(d.x, d.y - 0.04f, "+1 HEART!", ClayCoral)
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 ArcadeAudioEngine.playHeartPickup()
+                                currentOnHeartPickup()
                             }
                             DropKind.STORM_CLOUD, DropKind.ZIGZAG_CLOUD -> {
                                 if (engine.invulnSec <= 0f) {
                                     combo = 0
-                                    lives -= 1
                                     engine.invulnSec = 1.15f
                                     engine.hitstopSec = if (reducedMotion) 0f else 0.055f
                                     engine.shakeIntensity = if (reducedMotion) 0f else 11f
@@ -444,12 +471,8 @@ fun SkyHopArcadeGame(
                                     engine.spawnParticles(d.x, d.y, 14, ClayCoral, ClayDeepTealInk)
                                     engine.spawnPopup(d.x, d.y - 0.04f, "ZAP!", ClayCoral)
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (lives <= 0) {
-                                        phase = ArcadePhase.GAME_OVER
-                                        ArcadeAudioEngine.playGameOver()
-                                    } else {
-                                        ArcadeAudioEngine.playHazardBump()
-                                    }
+                                    ArcadeAudioEngine.playHazardBump()
+                                    currentOnHazardHit()
                                 }
                             }
                         }
@@ -518,30 +541,35 @@ fun SkyHopArcadeGame(
                     translationY = shakeY
                 }
                 .pointerInput(phase) {
-                    if (phase != ArcadePhase.PLAYING) return@pointerInput
+                    if (phase != SkyCatchLivePhase.PLAYING) return@pointerInput
                     detectDragGestures(
                         onDragStart = { offset ->
-                            engine.targetX = (offset.x / size.width).coerceIn(0.11f, 0.89f)
+                            val nextX = (offset.x / size.width).coerceIn(0.11f, 0.89f)
+                            engine.targetX = nextX
+                            currentOnRocketMoved(nextX)
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            engine.targetX = (change.position.x / size.width).coerceIn(0.11f, 0.89f)
+                            val nextX = (change.position.x / size.width).coerceIn(0.11f, 0.89f)
+                            engine.targetX = nextX
+                            currentOnRocketMoved(nextX)
                         }
                     )
                 }
                 .pointerInput(phase) {
-                    if (phase != ArcadePhase.PLAYING) return@pointerInput
+                    if (phase != SkyCatchLivePhase.PLAYING) return@pointerInput
                     detectTapGestures { offset ->
-                        engine.targetX = (offset.x / size.width).coerceIn(0.11f, 0.89f)
+                        val nextX = (offset.x / size.width).coerceIn(0.11f, 0.89f)
+                        engine.targetX = nextX
+                        currentOnRocketMoved(nextX)
                     }
                 }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // Subscribe cleanly to 60fps ticker
                 val tick = engine.frameTick
                 val worldT = engine.elapsedWorld
 
-                // Warm Golden-Hour Atelier Sky Gradient (Honey-Oak Dusk -> Warm Oat Sand -> Cream Cloud Floor)
+                // Warm Golden-Hour Atelier Sky Gradient
                 drawRect(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
@@ -553,7 +581,7 @@ fun SkyHopArcadeGame(
                     )
                 )
 
-                // Parallax Drifting Fluffy Matte-Clay Clouds in the Background
+                // Parallax Drifting Fluffy Matte-Clay Clouds
                 drawClayCloud(
                     cx = ((worldT * 0.035f + 0.18f) % 1.3f - 0.15f) * size.width,
                     cy = size.height * 0.20f,
@@ -570,7 +598,7 @@ fun SkyHopArcadeGame(
                     scale = 0.64f
                 )
 
-                // Soft Clay Rolling Hills along the very bottom horizon
+                // Soft Clay Rolling Hills along bottom horizon
                 drawCircle(
                     color = Color(0xFFDDC7AA).copy(alpha = 0.75f),
                     radius = size.width * 0.52f,
@@ -583,7 +611,7 @@ fun SkyHopArcadeGame(
                 )
 
                 // Title Screen Ambient Orbiting Golden Clay Stars
-                if (phase == ArcadePhase.TITLE) {
+                if (phase == SkyCatchLivePhase.TITLE) {
                     for (i in 0 until 5) {
                         val sx = size.width * (0.16f + i * 0.17f)
                         val sy = size.height * (0.24f + sin(worldT * 2.1f + i * 1.3f) * 0.04f)
@@ -599,7 +627,6 @@ fun SkyHopArcadeGame(
                     val rPx = d.radius * size.minDimension
 
                     if (d.telegraphSec > 0f) {
-                        // Clear Visible Windup Telegraph Chevron at Top Edge!
                         val blink = ((sin(worldT * 24f) + 1f) * 0.5f)
                         val warnY = 66.dp.toPx()
                         drawCircle(
@@ -648,7 +675,25 @@ fun SkyHopArcadeGame(
                     }
                 }
 
-                // Player 3D Clay Rocket Basket Catcher (with Squash & Stretch + Magnet Aura + Mercy Blink!)
+                // Live Remote Family Rockets gliding in the exact same sky!
+                if (phase == SkyCatchLivePhase.PLAYING || phase == SkyCatchLivePhase.PAUSED) {
+                    engine.smoothRemoteX.forEach { (member, rx) ->
+                        val rcx = rx * size.width
+                        val rcy = size.height * 0.805f
+                        val hullColor = when (member) {
+                            FamilyMemberId.MITHUN -> ClayAqua
+                            FamilyMemberId.MAFITHA -> VibrantViolet
+                            FamilyMemberId.ZAYN -> ClayHoney
+                        }
+                        drawRemoteFamilyShip(
+                            center = Offset(rcx, rcy),
+                            hullColor = hullColor,
+                            flamePulse = (sin(worldT * 24f + member.ordinal) + 1f) * 0.5f
+                        )
+                    }
+                }
+
+                // Player 3D Clay Rocket Basket Catcher
                 val showPlayer = engine.invulnSec <= 0f || ((engine.invulnSec * 14f).toInt() % 2 == 0)
                 if (showPlayer) {
                     val cx = engine.playerX * size.width
@@ -692,17 +737,42 @@ fun SkyHopArcadeGame(
                     drawRect(color = ClayCoral.copy(alpha = engine.hitFlashAlpha))
                 }
 
-                // Prevent dead-read warning on tick
                 if (tick < 0L) drawCircle(Color.Transparent, 0f)
             }
 
-            // Floating Score Popups (container-scaled so popups align on every screen size)
-            if (phase == ArcadePhase.PLAYING) {
+            // Floating Score Popups + Live Remote Family Rocket Name Tags
+            if (phase == SkyCatchLivePhase.PLAYING) {
                 androidx.compose.foundation.layout.BoxWithConstraints(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     val containerW = maxWidth
                     val containerH = maxHeight
+                    // Live name badges over remote family rockets
+                    remoteRockets.forEach { (member, rx) ->
+                        val smoothX = engine.smoothRemoteX[member] ?: rx
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .graphicsLayer {
+                                    translationX = ((smoothX - 0.07f).coerceIn(0.02f, 0.78f) * containerW.toPx())
+                                    translationY = (0.745f * containerH.toPx())
+                                }
+                                .clip(CircleShape)
+                                .background(ClayVanillaLight.copy(alpha = 0.88f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            ClayTextOnLight(
+                                text = member.title,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp
+                                ),
+                                textColor = ClayDeepTealInk,
+                                depthDp = 0.dp
+                            )
+                        }
+                    }
+
                     engine.popups.forEach { pop ->
                         if (pop.active) {
                             val alpha = (pop.life / 0.72f).coerceIn(0f, 1f)
@@ -729,126 +799,170 @@ fun SkyHopArcadeGame(
             }
         }
 
-        // 2. LOW-OCCLUSION PERIMETER HUD (Playing / Paused — keeps >88% of viewport open!)
-        if (phase == ArcadePhase.PLAYING || phase == ArcadePhase.PAUSED) {
-            Row(
+        // 2. LOW-OCCLUSION PERIMETER HUD (Playing / Paused — keeps >85% of viewport open!)
+        if (phase == SkyCatchLivePhase.PLAYING || phase == SkyCatchLivePhase.PAUSED) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Top-Left: Score + Combo Cluster
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
+                    // Top-Left: Shared Live Family Score + Combo Cluster
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .claymorphic(
+                                    cornerRadius = 18.dp,
+                                    surfaceColor = ClayVanillaLight,
+                                    elevation = 6.dp,
+                                    ledgeDepth = 3.dp
+                                )
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(EmeraldAccept)
+                            )
+                            ClayTextOnLight(
+                                text = "★ $familyScore",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Black,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                textColor = ClayDeepTealInk,
+                                depthDp = 0.9.dp
+                            )
+                        }
+                        if (combo >= 3) {
+                            Box(
+                                modifier = Modifier
+                                    .claymorphic(
+                                        cornerRadius = 16.dp,
+                                        surfaceColor = ClayHoney,
+                                        elevation = 6.dp,
+                                        ledgeDepth = 2.5.dp
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text3D(
+                                    text = "x${(1 + combo / 5).coerceAtMost(4)}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                    depthDp = 1.dp
+                                )
+                            }
+                        }
+                    }
+
+                    // Top-Center: Shared Family Hearts + Level
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         modifier = Modifier
                             .claymorphic(
                                 cornerRadius = 18.dp,
-                                surfaceColor = ClayVanillaLight,
+                                surfaceColor = ClayPeach,
                                 elevation = 6.dp,
                                 ledgeDepth = 3.dp
                             )
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
                     ) {
+                        for (h in 1..3) {
+                            Icon(
+                                imageVector = if (h <= lives) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Life $h",
+                                tint = if (h <= lives) ClayCoral else ClayMutedInk.copy(alpha = 0.5f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
                         ClayTextOnLight(
-                            text = "★ $score",
-                            style = MaterialTheme.typography.titleMedium.copy(
+                            text = "L$level",
+                            style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Black,
                                 fontFeatureSettings = "tnum"
                             ),
                             textColor = ClayDeepTealInk,
-                            depthDp = 0.9.dp
+                            depthDp = 0.6.dp
                         )
                     }
-                    if (combo >= 3) {
-                        Box(
-                            modifier = Modifier
-                                .claymorphic(
-                                    cornerRadius = 16.dp,
-                                    surfaceColor = ClayHoney,
-                                    elevation = 6.dp,
-                                    ledgeDepth = 2.5.dp
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text3D(
-                                text = "x${(1 + combo / 5).coerceAtMost(4)}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                depthDp = 1.dp
-                            )
-                        }
+
+                    // Top-Right: Mute + Pause Clay Discs
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ClayCircleButton(
+                            icon = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = if (isMuted) "Unmute game sound" else "Mute game sound",
+                            clayColor = ClayVanillaLight,
+                            iconTint = ClayDeepTealInk,
+                            size = 38.dp,
+                            testTag = "sky_catch_mute_button",
+                            onClick = {
+                                isMuted = !isMuted
+                                ArcadeAudioEngine.isMuted = isMuted
+                            }
+                        )
+                        ClayCircleButton(
+                            icon = if (phase == SkyCatchLivePhase.PAUSED) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = "Pause game",
+                            clayColor = ClayAqua,
+                            iconTint = ClayTextCream,
+                            size = 38.dp,
+                            testTag = "sky_catch_pause_button",
+                            onClick = {
+                                onTogglePause(phase == SkyCatchLivePhase.PLAYING)
+                            }
+                        )
                     }
                 }
 
-                // Top-Center: Hearts + Level
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier
-                        .claymorphic(
-                            cornerRadius = 18.dp,
-                            surfaceColor = ClayPeach,
-                            elevation = 6.dp,
-                            ledgeDepth = 3.dp
-                        )
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                ) {
-                    for (h in 1..3) {
-                        Icon(
-                            imageVector = if (h <= lives) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Life $h",
-                            tint = if (h <= lives) ClayCoral else ClayMutedInk.copy(alpha = 0.5f),
-                            modifier = Modifier.size(18.dp)
-                        )
+                // Live Co-Op Member Score Strip (shows each family member scoring in the shared sky!)
+                if (liveState.scoreByMember.size > 1 || remoteRockets.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FamilyMemberId.entries.forEach { member ->
+                            val memberScore = liveState.scoreByMember[member.name]
+                            val isActive = member == selfMember || member in remoteRockets || memberScore != null
+                            if (isActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(ClayVanillaLight.copy(alpha = 0.85f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    ClayTextOnLight(
+                                        text = "${member.title} ${memberScore ?: 0}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 10.sp
+                                        ),
+                                        textColor = ClayDeepTealInk,
+                                        depthDp = 0.dp
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    ClayTextOnLight(
-                        text = "L$level",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Black,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        textColor = ClayDeepTealInk,
-                        depthDp = 0.6.dp
-                    )
-                }
-
-                // Top-Right: Mute + Pause Clay Discs
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ClayCircleButton(
-                        icon = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                        contentDescription = if (isMuted) "Unmute game sound" else "Mute game sound",
-                        clayColor = ClayVanillaLight,
-                        iconTint = ClayDeepTealInk,
-                        size = 38.dp,
-                        testTag = "sky_catch_mute_button",
-                        onClick = {
-                            isMuted = !isMuted
-                            ArcadeAudioEngine.isMuted = isMuted
-                        }
-                    )
-                    ClayCircleButton(
-                        icon = if (phase == ArcadePhase.PAUSED) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = "Pause game",
-                        clayColor = ClayAqua,
-                        iconTint = ClayTextCream,
-                        size = 38.dp,
-                        testTag = "sky_catch_pause_button",
-                        onClick = {
-                            phase = if (phase == ArcadePhase.PLAYING) ArcadePhase.PAUSED else ArcadePhase.PLAYING
-                        }
-                    )
                 }
             }
         }
 
-        // 3. TITLE SCREEN OVERLAY (Clean Negative Space over Live Clay-Sky Diorama!)
+        // 3. TITLE SCREEN OVERLAY
         AnimatedVisibility(
-            visible = phase == ArcadePhase.TITLE,
+            visible = phase == SkyCatchLivePhase.TITLE,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -858,7 +972,6 @@ fun SkyHopArcadeGame(
                     .fillMaxSize()
                     .padding(horizontal = 22.dp, vertical = 20.dp)
             ) {
-                // Mute disc in top-right on Title screen
                 ClayCircleButton(
                     icon = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                     contentDescription = "Toggle game audio",
@@ -873,7 +986,6 @@ fun SkyHopArcadeGame(
                     }
                 )
 
-                // Bespoke 3D Molded Title Lockup + Primary CTA + Single Flat Control-Hint Line
                 Column(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -882,6 +994,31 @@ fun SkyHopArcadeGame(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(ClayVanillaLight.copy(alpha = 0.90f))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldAccept)
+                        )
+                        ClayTextOnLight(
+                            text = "LIVE SHARED FAMILY SKY",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp
+                            ),
+                            textColor = ClayDeepTealInk,
+                            depthDp = 0.dp
+                        )
+                    }
+
                     Text3D(
                         text = "SKY CATCH",
                         style = MaterialTheme.typography.displayMedium.copy(
@@ -907,7 +1044,7 @@ fun SkyHopArcadeGame(
                                 .padding(horizontal = 14.dp, vertical = 5.dp)
                         ) {
                             ClayTextOnLight(
-                                text = "BEST SCORE • $bestScore",
+                                text = "FAMILY BEST • $bestScore",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontFeatureSettings = "tnum"
@@ -921,13 +1058,13 @@ fun SkyHopArcadeGame(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     ClayActionButton(
-                        text = "PLAY NOW",
+                        text = "START LIVE MATCH",
                         containerColor = ClayCoral,
                         icon = Icons.Rounded.PlayArrow,
                         testTag = "sky_catch_start_button",
                         minHeight = 58.dp,
-                        modifier = Modifier.fillMaxWidth(0.78f),
-                        onClick = { startNewGame() }
+                        modifier = Modifier.fillMaxWidth(0.84f),
+                        onClick = { onStartMatch() }
                     )
 
                     Box(
@@ -941,7 +1078,7 @@ fun SkyHopArcadeGame(
                             .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         ClayTextOnLight(
-                            text = "Slide to glide • Catch ★ Stars • Dodge Clouds",
+                            text = "Starts on all family phones • Catch ★ Stars together!",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
@@ -957,7 +1094,7 @@ fun SkyHopArcadeGame(
 
         // 4. PAUSE MODAL
         AnimatedVisibility(
-            visible = phase == ArcadePhase.PAUSED,
+            visible = phase == SkyCatchLivePhase.PAUSED,
             enter = fadeIn() + scaleIn(initialScale = 0.92f),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -983,26 +1120,26 @@ fun SkyHopArcadeGame(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ClayTextOnLight(
-                        text = "PAUSED",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
+                        text = "LIVE MATCH PAUSED",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
                         textColor = ClayDeepTealInk,
-                        depthDp = 1.6.dp
+                        depthDp = 1.4.dp
                     )
                     ClayActionButton(
-                        text = "Resume",
+                        text = "Resume for Everyone",
                         containerColor = ClaySage,
                         icon = Icons.Rounded.PlayArrow,
                         testTag = "sky_catch_resume_button",
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { phase = ArcadePhase.PLAYING }
+                        onClick = { onTogglePause(false) }
                     )
                     ClayActionButton(
-                        text = "Restart",
+                        text = "Restart Match",
                         containerColor = ClayHoney,
                         icon = Icons.Rounded.Refresh,
                         testTag = "sky_catch_pause_restart_button",
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { startNewGame() }
+                        onClick = { onStartMatch() }
                     )
                 }
             }
@@ -1010,7 +1147,7 @@ fun SkyHopArcadeGame(
 
         // 5. GAME OVER / VICTORY CELEBRATION MODAL
         AnimatedVisibility(
-            visible = phase == ArcadePhase.GAME_OVER,
+            visible = phase == SkyCatchLivePhase.GAME_OVER,
             enter = fadeIn() + scaleIn(initialScale = 0.9f),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -1052,7 +1189,7 @@ fun SkyHopArcadeGame(
                     }
 
                     ClayTextOnLight(
-                        text = "Awesome Run, $playerName!",
+                        text = "Awesome Family Run!",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
                         textColor = ClayDeepTealInk,
                         textAlign = TextAlign.Center,
@@ -1071,20 +1208,20 @@ fun SkyHopArcadeGame(
                             .padding(vertical = 12.dp, horizontal = 10.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        StatChip(label = "SCORE", value = "$score")
+                        StatChip(label = "FAMILY", value = "$familyScore")
                         StatChip(label = "BEST", value = "$bestScore")
                         StatChip(label = "STARS", value = "$starsCaught")
-                        StatChip(label = "STREAK", value = "${maxCombo}x")
+                        StatChip(label = "STREAK", value = "${maxOf(localMaxCombo, liveState.maxCombo)}x")
                     }
 
                     ClayActionButton(
-                        text = "Play Again",
+                        text = "Play Again Live",
                         containerColor = ClayCoral,
                         icon = Icons.Rounded.Refresh,
                         testTag = "sky_catch_play_again_button",
                         modifier = Modifier.fillMaxWidth(),
                         minHeight = 54.dp,
-                        onClick = { startNewGame() }
+                        onClick = { onStartMatch() }
                     )
                 }
             }
@@ -1298,3 +1435,39 @@ private fun DrawScope.drawClayCatcherShip(
         )
     }
 }
+
+private fun DrawScope.drawRemoteFamilyShip(
+    center: Offset,
+    hullColor: Color,
+    flamePulse: Float
+) {
+    val w = 64.dp.toPx()
+    val h = 30.dp.toPx()
+    val alpha = 0.84f
+
+    val flameH = 9.dp.toPx() + flamePulse * 6.dp.toPx()
+    drawOval(
+        brush = Brush.verticalGradient(listOf(ClayHoneyLight.copy(alpha = alpha), hullColor.copy(alpha = 0.7f), Color.Transparent)),
+        topLeft = Offset(center.x - w * 0.16f, center.y + h * 0.36f),
+        size = Size(w * 0.32f, flameH)
+    )
+    drawRoundRect(
+        color = ClayVanillaLight.copy(alpha = 0.78f),
+        topLeft = Offset(center.x - w * 0.56f, center.y - h * 0.08f),
+        size = Size(w * 1.12f, h * 0.38f),
+        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+    )
+    drawRoundRect(
+        color = hullColor.copy(alpha = alpha),
+        topLeft = Offset(center.x - w * 0.48f, center.y - h * 0.40f),
+        size = Size(w * 0.96f, h),
+        cornerRadius = CornerRadius(h * 0.5f, h * 0.5f)
+    )
+    drawRoundRect(
+        color = ClayVanillaLight.copy(alpha = 0.90f),
+        topLeft = Offset(center.x - w * 0.32f, center.y - h * 0.30f),
+        size = Size(w * 0.64f, h * 0.32f),
+        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+    )
+}
+

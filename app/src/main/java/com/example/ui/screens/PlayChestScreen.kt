@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GridView
@@ -46,7 +48,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +69,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.LivePlayHubState
 import com.example.data.model.MemberPresenceStatus
+import com.example.data.model.PlayTabGame
+import com.example.data.model.SkyCatchLiveState
+import com.example.data.model.SnapRopeAimUpdate
 import com.example.data.model.XoxoGameState
 import com.example.data.model.XoxoMark
 import com.example.data.model.XoxoPlayMode
@@ -78,8 +83,10 @@ import com.example.ui.components.ClayTextOnLight
 import com.example.ui.components.FamilyMemberAvatar
 import com.example.ui.components.Text3D
 import com.example.ui.game.ArcadeAudioEngine
+import com.example.ui.game.MagnetStoneType
 import com.example.ui.game.SkyHopArcadeGame
 import com.example.ui.game.SnapRopeGame
+import com.example.ui.game.SnapRopeGameState
 import com.example.ui.theme.ClayAqua
 import com.example.ui.theme.ClayAquaDeep
 import com.example.ui.theme.ClayCoral
@@ -100,30 +107,57 @@ import com.example.ui.theme.VibrantViolet
 import com.example.ui.theme.claymorphic
 import com.example.ui.theme.liquidGlass
 
-private enum class PlayTabGame { SKY_CATCH, XOXO, SNAP_ROPE }
-
 /**
- * Page 4 — Family Play Hub (NO top page title!).
- * Hosts the full-viewport 60fps interactive clay arcade game ("Sky Catch")
- * alongside the live-synced 2-of-3 Family XOXO Arena with procedural audio!
+ * Page 4 — Unified Live Family Play Hub (NO top page title!).
+ * Shows ONE common live synchronized game across every family phone:
+ * - Sky Catch (Live Shared-Sky Family Arcade)
+ * - XOXO (Live 2-of-3 Family Board)
+ * - Snap Rope! (Live 2–3 Player Magnetic Tabletop Ring + Kid-Friendly Rulebook)
  */
 @Composable
 fun PlayChestScreen(
+    playHubState: LivePlayHubState,
     xoxoState: XoxoGameState,
+    snapRopeState: SnapRopeGameState,
+    remoteSnapRopeAim: SnapRopeAimUpdate?,
+    skyCatchState: SkyCatchLiveState,
+    skyCatchRemoteRockets: Map<FamilyMemberId, Float>,
     selfMember: FamilyMemberId,
     profiles: List<UserProfileEntity>,
     memberPresence: Map<FamilyMemberId, MemberPresenceStatus>,
+    isImmersiveMode: Boolean,
+    showSnapRopeRulebook: Boolean,
+    onExitImmersiveMode: () -> Unit,
+    onToggleSnapRopeRulebook: () -> Unit,
+    onSelectPlayGame: (PlayTabGame) -> Unit,
+    onRequestLiveSync: () -> Unit,
     onSelectPlayers: (playerX: FamilyMemberId, playerO: FamilyMemberId) -> Unit,
     onSwapSides: () -> Unit,
     onChangePlayMode: (XoxoPlayMode) -> Unit,
     onMakeMove: (Int) -> Unit,
     onNextRound: () -> Unit,
-    onResetScores: () -> Unit
+    onResetScores: () -> Unit,
+    onSelectSnapRopeStone: (MagnetStoneType) -> Unit,
+    onSnapRopeAimChange: (Float?, Float?) -> Unit,
+    onDropSnapRopeStone: (Float, Float, Boolean) -> Unit,
+    onTriggerSnapRopeMagneticPulse: (Boolean) -> Unit,
+    onRestartSnapRope: () -> Unit,
+    onStartSkyCatchMatch: () -> Unit,
+    onSetSkyCatchPaused: (Boolean) -> Unit,
+    onReportSkyCatchCatch: (pointsDelta: Int, combo: Int) -> Unit,
+    onReportSkyCatchHeartPickup: () -> Unit,
+    onReportSkyCatchHazardHit: () -> Unit,
+    onBroadcastSkyCatchRocket: (Float) -> Unit
 ) {
     val a11y = LocalKinNestAccessibility.current
     val haptic = LocalHapticFeedback.current
-    var activeGame by rememberSaveable { mutableStateOf(PlayTabGame.SKY_CATCH) }
+    val activeGame = playHubState.activeGame
     var pickingSlot by remember { mutableStateOf<XoxoMark?>(null) }
+
+    // Pull the latest live game state from Supabase & online family phones whenever Play opens
+    LaunchedEffect(Unit) {
+        onRequestLiveSync()
+    }
 
     val isLiveMode = xoxoState.playMode == XoxoPlayMode.LIVE_TWO_PHONES
     val isSpectator = isLiveMode && selfMember != xoxoState.playerX && selfMember != xoxoState.playerO
@@ -139,64 +173,137 @@ fun PlayChestScreen(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Compact 3-Game Switcher Clay-Glass Pill (NO top page name!)
+        // Ultra-Clean Top Header: Optional Exit Full-Screen + 3-Game Switcher Tabs + Single Rules (?) Button
         Row(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp)
-                .liquidGlass(
-                    shape = RoundedCornerShape(24.dp),
-                    surfaceAlpha = 0.88f,
-                    tintColor = ClayVanillaLight,
-                    cornerRadius = 24.dp
-                )
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            PlayGameSwitcherPill(
-                label = "Sky Catch",
-                icon = Icons.Rounded.SportsEsports,
-                selected = activeGame == PlayTabGame.SKY_CATCH,
-                activeColor = ClayCoral,
-                testTag = "play_switch_sky_catch",
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    activeGame = PlayTabGame.SKY_CATCH
+            if (isImmersiveMode && !showSnapRopeRulebook) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .claymorphic(
+                            cornerRadius = 20.dp,
+                            surfaceColor = ClayVanillaLight,
+                            elevation = 6.dp,
+                            shadowTint = ClayTealShadow,
+                            ledgeDepth = 2.5.dp
+                        )
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onExitImmersiveMode()
+                        }
+                        .testTag("play_exit_immersive_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Show navigation bar",
+                        tint = ClayDeepTealInk,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
-            )
-            PlayGameSwitcherPill(
-                label = "XOXO",
-                icon = Icons.Rounded.GridView,
-                selected = activeGame == PlayTabGame.XOXO,
-                activeColor = ClayAqua,
-                testTag = "play_switch_xoxo",
-                modifier = Modifier.weight(0.85f),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    activeGame = PlayTabGame.XOXO
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .liquidGlass(
+                        shape = RoundedCornerShape(22.dp),
+                        surfaceAlpha = 0.88f,
+                        tintColor = ClayVanillaLight,
+                        cornerRadius = 22.dp
+                    )
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                PlayGameSwitcherPill(
+                    label = "Sky Catch",
+                    icon = Icons.Rounded.SportsEsports,
+                    selected = activeGame == PlayTabGame.SKY_CATCH,
+                    activeColor = ClayCoral,
+                    testTag = "play_switch_sky_catch",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectPlayGame(PlayTabGame.SKY_CATCH)
+                    }
+                )
+                PlayGameSwitcherPill(
+                    label = "XOXO",
+                    icon = Icons.Rounded.GridView,
+                    selected = activeGame == PlayTabGame.XOXO,
+                    activeColor = ClayAqua,
+                    testTag = "play_switch_xoxo",
+                    modifier = Modifier.weight(0.82f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectPlayGame(PlayTabGame.XOXO)
+                    }
+                )
+                PlayGameSwitcherPill(
+                    label = "Snap Rope",
+                    icon = Icons.Rounded.AutoAwesome,
+                    selected = activeGame == PlayTabGame.SNAP_ROPE,
+                    activeColor = VibrantViolet,
+                    testTag = "play_switch_snap_rope",
+                    modifier = Modifier.weight(1.05f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectPlayGame(PlayTabGame.SNAP_ROPE)
+                    }
+                )
+            }
+
+            // Single Clean Rules (?) Button for Snap Rope!
+            if (activeGame == PlayTabGame.SNAP_ROPE) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .claymorphic(
+                            cornerRadius = 20.dp,
+                            surfaceColor = if (showSnapRopeRulebook) ClaySage else ClayHoney,
+                            elevation = 7.dp,
+                            shadowTint = ClayTealShadow,
+                            ledgeDepth = 3.dp
+                        )
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSnapRopeRulebook()
+                        }
+                        .testTag("snap_rope_rules_toggle"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (showSnapRopeRulebook) {
+                            Icons.AutoMirrored.Rounded.ArrowBack
+                        } else {
+                            Icons.AutoMirrored.Rounded.HelpOutline
+                        },
+                        contentDescription = if (showSnapRopeRulebook) "Back to Snap Rope arena" else "Snap Rope rules",
+                        tint = ClayTextCream,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
-            )
-            PlayGameSwitcherPill(
-                label = "Snap Rope",
-                icon = Icons.Rounded.AutoAwesome,
-                selected = activeGame == PlayTabGame.SNAP_ROPE,
-                activeColor = VibrantViolet,
-                testTag = "play_switch_snap_rope",
-                modifier = Modifier.weight(1.05f),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    activeGame = PlayTabGame.SNAP_ROPE
-                }
-            )
+            }
         }
 
         if (activeGame == PlayTabGame.SKY_CATCH) {
-            // Full-Viewport 60fps Interactive Clay Arcade Game Shell
             SkyHopArcadeGame(
-                playerName = selfMember.displayName,
+                selfMember = selfMember,
+                liveState = skyCatchState,
+                remoteRockets = skyCatchRemoteRockets,
                 reducedMotion = a11y.reducedMotion,
+                onStartMatch = onStartSkyCatchMatch,
+                onTogglePause = onSetSkyCatchPaused,
+                onCatchPoints = onReportSkyCatchCatch,
+                onHeartPickup = onReportSkyCatchHeartPickup,
+                onHazardHit = onReportSkyCatchHazardHit,
+                onRocketMoved = onBroadcastSkyCatchRocket,
                 modifier = Modifier
                     .widthIn(max = 540.dp)
                     .fillMaxWidth()
@@ -207,10 +314,19 @@ fun PlayChestScreen(
         }
 
         if (activeGame == PlayTabGame.SNAP_ROPE) {
-            // 3rd Game: Interactive Magnetic Tabletop Game ("Snap Rope!") + Kid-Friendly Rulebook
             SnapRopeGame(
+                state = snapRopeState,
+                selfMember = selfMember,
+                remoteAim = remoteSnapRopeAim,
                 profiles = profiles,
+                showRulebook = showSnapRopeRulebook,
+                onCloseRulebook = onToggleSnapRopeRulebook,
                 reducedMotion = a11y.reducedMotion,
+                onSelectStone = onSelectSnapRopeStone,
+                onAimChange = onSnapRopeAimChange,
+                onDropAt = { x, y -> onDropSnapRopeStone(x, y, a11y.reducedMotion) },
+                onTriggerMagneticPulse = { onTriggerSnapRopeMagneticPulse(a11y.reducedMotion) },
+                onRestart = onRestartSnapRope,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)

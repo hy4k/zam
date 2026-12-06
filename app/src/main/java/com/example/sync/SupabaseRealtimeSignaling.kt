@@ -748,6 +748,80 @@ class SupabaseRealtimeSignaling {
         sendSignal(payload)
     }
 
+    fun broadcastPlayHubState(
+        sender: FamilyMemberId,
+        stateJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_PLAY_HUB_STATE,
+            senderId = sender.name,
+            text = stateJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
+    fun broadcastPlayHubSyncRequest(sender: FamilyMemberId) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_PLAY_HUB_SYNC_REQ,
+            senderId = sender.name,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
+    fun broadcastSnapRopeState(
+        sender: FamilyMemberId,
+        stateJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_SNAP_ROPE_STATE,
+            senderId = sender.name,
+            text = stateJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
+    fun broadcastSnapRopeAim(
+        sender: FamilyMemberId,
+        aimJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_SNAP_ROPE_AIM,
+            senderId = sender.name,
+            text = aimJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
+    fun broadcastSkyCatchState(
+        sender: FamilyMemberId,
+        stateJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_SKY_CATCH_STATE,
+            senderId = sender.name,
+            text = stateJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
+    fun broadcastSkyCatchPosition(
+        sender: FamilyMemberId,
+        posJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_SKY_CATCH_POS,
+            senderId = sender.name,
+            text = posJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
     fun broadcastPresenceOffline(member: FamilyMemberId) {
         if (!isConfigured()) return
         val payload = FamilyRealtimeSignal(
@@ -913,6 +987,12 @@ class SupabaseRealtimeSignaling {
         const val KIND_PRESENCE_PING = "PRESENCE_PING"
         const val KIND_PRESENCE_OFFLINE = "PRESENCE_OFFLINE"
         const val KIND_XOXO_STATE = "XOXO_STATE"
+        const val KIND_PLAY_HUB_STATE = "PLAY_HUB_STATE"
+        const val KIND_PLAY_HUB_SYNC_REQ = "PLAY_HUB_SYNC_REQ"
+        const val KIND_SNAP_ROPE_STATE = "SNAP_ROPE_STATE"
+        const val KIND_SNAP_ROPE_AIM = "SNAP_ROPE_AIM"
+        const val KIND_SKY_CATCH_STATE = "SKY_CATCH_STATE"
+        const val KIND_SKY_CATCH_POS = "SKY_CATCH_POS"
         const val KIND_PROFILE_UPDATE = "PROFILE_UPDATE"
         const val KIND_MESSAGE_REACTION = "MESSAGE_REACTION"
         const val KIND_PARENT_LOG = "PARENT_LOG"

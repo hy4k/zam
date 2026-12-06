@@ -284,3 +284,63 @@ data class XoxoGameState(
         get() = winnerMark != null || isDraw
 }
 
+@Serializable
+enum class PlayTabGame(val displayName: String) {
+    SKY_CATCH("Sky Catch"),
+    XOXO("XOXO"),
+    SNAP_ROPE("Snap Rope")
+}
+
+@Serializable
+data class LivePlayHubState(
+    val activeGame: PlayTabGame = PlayTabGame.SKY_CATCH,
+    val startedBy: FamilyMemberId? = null,
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+enum class SkyCatchLivePhase {
+    TITLE,
+    PLAYING,
+    PAUSED,
+    GAME_OVER
+}
+
+@Serializable
+data class SkyCatchLiveState(
+    val matchId: Long = 1L,
+    val phase: SkyCatchLivePhase = SkyCatchLivePhase.TITLE,
+    val seed: Long = 20260402L,
+    val hostMember: FamilyMemberId = FamilyMemberId.ZAYN,
+    val scoreByMember: Map<String, Int> = emptyMap(),
+    val bestFamilyScore: Int = 0,
+    val lives: Int = 3,
+    val level: Int = 1,
+    val starsCaught: Int = 0,
+    val maxCombo: Int = 0,
+    val startedAtMs: Long = 0L,
+    val lastUpdatedMs: Long = 0L
+) {
+    val totalFamilyScore: Int
+        get() = scoreByMember.values.sum()
+}
+
+@Serializable
+data class SkyCatchRocketUpdate(
+    val matchId: Long,
+    val member: FamilyMemberId,
+    val rocketX: Float,
+    val score: Int = 0,
+    val timestampMs: Long = 0L
+)
+
+@Serializable
+data class SnapRopeAimUpdate(
+    val member: FamilyMemberId,
+    val stoneTypeName: String,
+    val x: Float?,
+    val y: Float?,
+    val timestampMs: Long = 0L
+)
+
+

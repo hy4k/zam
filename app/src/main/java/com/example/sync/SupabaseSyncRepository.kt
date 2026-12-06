@@ -378,9 +378,13 @@ class KinNestSyncRepository(
             val client = supabaseClient ?: return@withContext emptyList()
             runCatching {
                 client.from(TABLE_MESSAGES).select {
+                    filter {
+                        neq("thread_id", LIVE_GAME_STATE_THREAD_ID)
+                    }
                     order(column = "timestamp_ms", order = Order.DESCENDING)
                     limit(limit)
                 }.decodeList<SupabaseFamilyMessageDto>()
+                    .filterNot { it.thread_id == LIVE_GAME_STATE_THREAD_ID }
             }.getOrDefault(emptyList())
         }
 
@@ -468,6 +472,48 @@ class KinNestSyncRepository(
                 updated_at_ms = state.lastUpdatedMs
             )
             client.from(TABLE_XOXO).upsert(dto)
+            true
+        }.getOrDefault(false)
+    }
+
+    // --- 4b. Unified Live Shared Game Snapshots (Play Hub, Snap Rope, Sky Catch) ---
+
+    suspend fun fetchLiveGameSnapshots(): Map<String, Pair<String, Long>> =
+        withContext(Dispatchers.IO) {
+            val client = supabaseClient ?: return@withContext emptyMap()
+            runCatching {
+                val rows = client.from(TABLE_MESSAGES).select {
+                    filter {
+                        eq("thread_id", LIVE_GAME_STATE_THREAD_ID)
+                    }
+                }.decodeList<SupabaseFamilyMessageDto>()
+                rows.associate { row ->
+                    row.id.removePrefix(LIVE_GAME_ID_PREFIX) to (row.body to row.timestamp_ms)
+                }
+            }.getOrDefault(emptyMap())
+        }
+
+    suspend fun upsertLiveGameSnapshot(
+        key: String,
+        sender: FamilyMemberId,
+        stateJson: String,
+        updatedAtMs: Long
+    ): Boolean = withContext(Dispatchers.IO) {
+        val client = supabaseClient ?: return@withContext false
+        runCatching {
+            val dto = SupabaseFamilyMessageDto(
+                id = "$LIVE_GAME_ID_PREFIX$key",
+                thread_id = LIVE_GAME_STATE_THREAD_ID,
+                sender_id = sender.name,
+                recipient_ids_csv = "MITHUN,MAFITHA,ZAYN",
+                body = stateJson,
+                message_type = "LIVE_GAME_STATE",
+                media_url = null,
+                reaction_emoji = null,
+                delivery_status = "DELIVERED",
+                timestamp_ms = updatedAtMs
+            )
+            client.from(TABLE_MESSAGES).upsert(dto)
             true
         }.getOrDefault(false)
     }
@@ -605,6 +651,11 @@ class KinNestSyncRepository(
         private const val TABLE_PARENT_LOGS = "family_parent_logs"
         private const val TABLE_CALL_LOGS = "family_call_logs"
         private const val XOXO_MAIN_ID = "family_main"
+        const val LIVE_GAME_STATE_THREAD_ID = "__live_game_state__"
+        private const val LIVE_GAME_ID_PREFIX = "live_game_"
+        const val LIVE_KEY_PLAY_HUB = "play_hub"
+        const val LIVE_KEY_SNAP_ROPE = "snap_rope"
+        const val LIVE_KEY_SKY_CATCH = "sky_catch"
 
         private const val MAX_VOICE_BYTES = 8L * 1024L * 1024L
         private const val MAX_VIDEO_BYTES = 25L * 1024L * 1024L

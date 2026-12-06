@@ -2,16 +2,20 @@ package com.example
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -48,12 +52,15 @@ import coil.ImageLoader
 import com.example.data.model.CallPhase
 import com.example.data.model.FamilyMemberId
 import com.example.data.model.MessageType
+import com.example.data.model.PlayTabGame
+import com.example.data.model.SkyCatchLivePhase
 import com.example.data.model.VoiceLanguage
 import com.example.security.configureAppCheck
 import com.example.telecom.FamilyTelecomManager
 import com.example.ui.KinNestRoute
 import com.example.ui.KinNestViewModel
 import com.example.ui.WorkspaceTab
+import com.example.ui.game.SnapRopeTurnPhase
 import com.example.ui.components.KinNestAmbientCanvas
 import com.example.ui.components.KinNestNavigationRail
 import com.example.ui.components.KinNestToyBottomDock
@@ -143,7 +150,12 @@ private fun KinNestAppRoot(
     val strokes by viewModel.drawingStrokes.collectAsStateWithLifecycle()
     val isWalkieRecording by viewModel.isWalkieRecording.collectAsStateWithLifecycle()
     val memberPresence by viewModel.memberPresence.collectAsStateWithLifecycle()
+    val playHubState by viewModel.playHubState.collectAsStateWithLifecycle()
     val xoxoState by viewModel.xoxoState.collectAsStateWithLifecycle()
+    val snapRopeState by viewModel.snapRopeState.collectAsStateWithLifecycle()
+    val remoteSnapRopeAim by viewModel.remoteSnapRopeAim.collectAsStateWithLifecycle()
+    val skyCatchState by viewModel.skyCatchState.collectAsStateWithLifecycle()
+    val skyCatchRemoteRockets by viewModel.skyCatchRemoteRockets.collectAsStateWithLifecycle()
     val isLiveStreamActive by viewModel.isLiveStreamActive.collectAsStateWithLifecycle()
     val videoTracksByMember by viewModel.videoTracksByMember.collectAsStateWithLifecycle()
     val connectedLiveMembers by viewModel.connectedLiveMembers.collectAsStateWithLifecycle()
@@ -328,12 +340,37 @@ private fun KinNestAppRoot(
                         val selectedTab = WorkspaceTab.entries.getOrElse(selectedTabOrdinal) {
                             WorkspaceTab.HOME
                         }
+                        var userExitedImmersivePlay by rememberSaveable { mutableStateOf(false) }
+                        var showSnapRopeRulebook by rememberSaveable { mutableStateOf(false) }
+
+                        LaunchedEffect(selectedTab) {
+                            if (selectedTab != WorkspaceTab.PLAY) {
+                                userExitedImmersivePlay = false
+                                showSnapRopeRulebook = false
+                            }
+                        }
+
+                        val isActivePlayMatch = when (playHubState.activeGame) {
+                            PlayTabGame.SNAP_ROPE -> snapRopeState.phase != SnapRopeTurnPhase.GAME_OVER && !showSnapRopeRulebook
+                            PlayTabGame.SKY_CATCH -> skyCatchState.phase == SkyCatchLivePhase.PLAYING
+                            PlayTabGame.XOXO -> !xoxoState.isGameOver && xoxoState.board.any { it.isNotEmpty() }
+                        }
+                        val isImmersiveGameActive = selectedTab == WorkspaceTab.PLAY &&
+                            isActivePlayMatch &&
+                            !userExitedImmersivePlay
+
+                        BackHandler(enabled = showSnapRopeRulebook) {
+                            showSnapRopeRulebook = false
+                        }
+                        BackHandler(enabled = isImmersiveGameActive) {
+                            userExitedImmersivePlay = true
+                        }
 
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val isWideScreen = maxWidth >= 840.dp
 
                             Row(modifier = Modifier.fillMaxSize()) {
-                                if (isWideScreen) {
+                                if (isWideScreen && !isImmersiveGameActive) {
                                     KinNestNavigationRail(
                                         selectedTab = selectedTab,
                                         onSelectTab = {
@@ -347,7 +384,17 @@ private fun KinNestAppRoot(
                                     modifier = Modifier.weight(1f).fillMaxSize(),
                                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
                                     bottomBar = {
-                                        if (!isWideScreen) {
+                                        AnimatedVisibility(
+                                            visible = !isWideScreen && !isImmersiveGameActive,
+                                            enter = slideInVertically(
+                                                initialOffsetY = { it },
+                                                animationSpec = tween(220)
+                                            ) + fadeIn(tween(180)),
+                                            exit = slideOutVertically(
+                                                targetOffsetY = { it },
+                                                animationSpec = tween(200)
+                                            ) + fadeOut(tween(150))
+                                        ) {
                                             KinNestToyBottomDock(
                                                 selectedTab = selectedTab,
                                                 unreadCount = allMessages.count { it.deliveryStatus == "QUEUED_OFFLINE" },
@@ -487,16 +534,63 @@ private fun KinNestAppRoot(
 
                                                     WorkspaceTab.PLAY -> {
                                                         PlayChestScreen(
+                                                            playHubState = playHubState,
                                                             xoxoState = xoxoState,
+                                                            snapRopeState = snapRopeState,
+                                                            remoteSnapRopeAim = remoteSnapRopeAim,
+                                                            skyCatchState = skyCatchState,
+                                                            skyCatchRemoteRockets = skyCatchRemoteRockets,
                                                             selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN,
                                                             profiles = profiles,
                                                             memberPresence = memberPresence,
+                                                            isImmersiveMode = isImmersiveGameActive,
+                                                            showSnapRopeRulebook = showSnapRopeRulebook,
+                                                            onExitImmersiveMode = { userExitedImmersivePlay = true },
+                                                            onToggleSnapRopeRulebook = { showSnapRopeRulebook = !showSnapRopeRulebook },
+                                                            onSelectPlayGame = { game ->
+                                                                showSnapRopeRulebook = false
+                                                                userExitedImmersivePlay = false
+                                                                viewModel.selectActivePlayGame(game)
+                                                            },
+                                                            onRequestLiveSync = viewModel::requestLiveGamesSync,
                                                             onSelectPlayers = viewModel::selectXoxoPlayers,
                                                             onSwapSides = viewModel::swapXoxoSides,
                                                             onChangePlayMode = viewModel::setXoxoPlayMode,
-                                                            onMakeMove = viewModel::makeXoxoMove,
-                                                            onNextRound = viewModel::startNextXoxoRound,
-                                                            onResetScores = viewModel::resetXoxoMatchScores
+                                                            onMakeMove = { idx ->
+                                                                userExitedImmersivePlay = false
+                                                                viewModel.makeXoxoMove(idx)
+                                                            },
+                                                            onNextRound = {
+                                                                userExitedImmersivePlay = false
+                                                                viewModel.startNextXoxoRound()
+                                                            },
+                                                            onResetScores = viewModel::resetXoxoMatchScores,
+                                                            onSelectSnapRopeStone = { stone ->
+                                                                userExitedImmersivePlay = false
+                                                                viewModel.selectSnapRopeStone(stone)
+                                                            },
+                                                            onSnapRopeAimChange = viewModel::broadcastSnapRopeAimPoint,
+                                                            onDropSnapRopeStone = { x, y, rm ->
+                                                                userExitedImmersivePlay = false
+                                                                viewModel.dropSnapRopeStone(x, y, rm)
+                                                            },
+                                                            onTriggerSnapRopeMagneticPulse = { rm ->
+                                                                userExitedImmersivePlay = false
+                                                                viewModel.triggerSnapRopeMagneticPulse(rm)
+                                                            },
+                                                            onRestartSnapRope = {
+                                                                userExitedImmersivePlay = false
+                                                                viewModel.restartSnapRopeGame()
+                                                            },
+                                                            onStartSkyCatchMatch = {
+                                                                userExitedImmersivePlay = false
+                                                                viewModel.startSkyCatchMatch()
+                                                            },
+                                                            onSetSkyCatchPaused = viewModel::setSkyCatchPaused,
+                                                            onReportSkyCatchCatch = viewModel::reportSkyCatchCatch,
+                                                            onReportSkyCatchHeartPickup = viewModel::reportSkyCatchHeartPickup,
+                                                            onReportSkyCatchHazardHit = viewModel::reportSkyCatchHazardHit,
+                                                            onBroadcastSkyCatchRocket = viewModel::broadcastSkyCatchRocketPosition
                                                         )
                                                     }
                                                 }

@@ -13,17 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,16 +40,13 @@ import com.example.ui.components.ClayActionButton
 import com.example.ui.components.ClayTextOnLight
 import com.example.ui.components.Text3D
 import com.example.ui.theme.ClayAqua
-import com.example.ui.theme.ClayAquaDeep
 import com.example.ui.theme.ClayCoral
-import com.example.ui.theme.ClayCoralDeep
 import com.example.ui.theme.ClayDeepTealInk
 import com.example.ui.theme.ClayHoney
 import com.example.ui.theme.ClayHoneyDeep
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayPeach
 import com.example.ui.theme.ClaySage
-import com.example.ui.theme.ClaySageDeep
 import com.example.ui.theme.ClayTealShadow
 import com.example.ui.theme.ClayTextCream
 import com.example.ui.theme.ClayVanilla
@@ -60,9 +56,9 @@ import com.example.ui.theme.VibrantVioletDeep
 import com.example.ui.theme.claymorphic
 
 /**
- * Comprehensive, 6-year-old-friendly Rulebook for "SNAP ROPE! — The Magnetic Treasure Ring".
- * Works seamlessly both for playing digitally on the phone AND physically on the family table
- * with real magnetic stones and a rope loop!
+ * Simple, 6-year-old-friendly Rulebook for "SNAP ROPE! — Infinity Stones".
+ * Explains the 4 Infinity Stone tiers, Power-Based Magnetic Attraction Hierarchy,
+ * and Snap & Collect scoring clearly for both live multi-phone and tabletop play!
  */
 @Composable
 fun SnapRopeRulebookView(
@@ -133,7 +129,7 @@ fun SnapRopeRulebookView(
                         depthDp = 1.6.dp
                     )
                     Text3D(
-                        text = "The Magnetic Treasure Ring — Sneak shiny magnetic stones inside the rope without letting them CLICK together!",
+                        text = "Infinity Stones Edition — Place magnetic Infinity Stones inside the rope ring and snap clusters together to collect big points!",
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.SemiBold,
                             lineHeight = 20.sp
@@ -145,21 +141,21 @@ fun SnapRopeRulebookView(
             }
         }
 
-        // 2. Meet the 4 Magnetic Stones
+        // 2. Meet the 4 Infinity Stones
         item {
             RulebookSectionCard(
-                title = "Meet the 4 Magnetic Stones",
-                subtitle = "Bigger treasure = stronger secret pull!",
+                title = "Meet the 4 Infinity Stones",
+                subtitle = "Stronger Infinity Stones have bigger magnetic power!",
                 accentColor = ClayAqua,
                 surfaceColor = ClayVanillaLight
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MagnetStoneType.entries.forEach { stone ->
-                        val riskTip = when (stone) {
-                            MagnetStoneType.NORMAL -> "Calm & easy — great safe starter stone."
-                            MagnetStoneType.SILVER -> "Medium tug — leave a finger's space!"
-                            MagnetStoneType.GOLDEN -> "Strong pull — watch out for nearby stones!"
-                            MagnetStoneType.DIAMOND -> "HUGE pull & high risk — 100 pts if it stays still!"
+                        val powerTip = when (stone) {
+                            MagnetStoneType.NORMAL -> "Tiny pull — only snaps when placed right next to another stone."
+                            MagnetStoneType.SILVER -> "Medium pull — pulls nearby Normal stones toward it!"
+                            MagnetStoneType.GOLDEN -> "Strong pull — grabs Silver & Normal stones (and nudges other Golden stones)."
+                            MagnetStoneType.DIAMOND -> "EXTREME pull & high risk — huge magnetic field that pulls Golden, Silver & Normal stones from far away!"
                         }
                         Row(
                             modifier = Modifier
@@ -173,24 +169,32 @@ fun SnapRopeRulebookView(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.radialGradient(
-                                            colors = listOf(stone.highlightColor, stone.primaryColor, stone.deepColor)
-                                        )
-                                    )
-                                    .border(1.5.dp, Color.White, CircleShape),
+                                    .background(Color(0xFF0F172A))
+                                    .border(1.8.dp, stone.primaryColor, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text3D(
-                                    text = "${stone.points}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = if (stone.points >= 100) 9.sp else 11.sp
-                                    ),
-                                    depthDp = 0.7.dp
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.radialGradient(
+                                                colors = listOf(Color.White, stone.highlightColor, stone.primaryColor, stone.deepColor)
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text3D(
+                                        text = "${stone.points}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = if (stone.points >= 100) 8.5.sp else 10.5.sp
+                                        ),
+                                        depthDp = 0.7.dp
+                                    )
+                                }
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
@@ -220,7 +224,7 @@ fun SnapRopeRulebookView(
                                     }
                                 }
                                 ClayTextOnLight(
-                                    text = riskTip,
+                                    text = powerTip,
                                     style = MaterialTheme.typography.bodySmall,
                                     textColor = ClayMutedInk,
                                     depthDp = 0.dp
@@ -232,44 +236,7 @@ fun SnapRopeRulebookView(
             }
         }
 
-        // 3. Turn-by-Turn Steps (Tailored for a 6-Year-Old!)
-        item {
-            RulebookSectionCard(
-                title = "How to Play (4 Easy Steps!)",
-                subtitle = "Youngest player (Adam!) goes first!",
-                accentColor = ClayHoney,
-                surfaceColor = ClayPeach
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    RulebookStepRow(
-                        number = "1",
-                        badgeColor = ClayAqua,
-                        title = "Make the Rope Ring",
-                        body = "Lay the rope in a big circle on the table (or play right here on screen!). Each player gets 4 Normal, 2 Silver, 2 Golden, and 1 Diamond stone."
-                    )
-                    RulebookStepRow(
-                        number = "2",
-                        badgeColor = ClayHoney,
-                        title = "Pick Your Treasure",
-                        body = "On your turn, choose 1 stone from your hand. Want safe points (1 or 5) or a brave jump (10 or 100)?"
-                    )
-                    RulebookStepRow(
-                        number = "3",
-                        badgeColor = ClaySage,
-                        title = "Place It & Freeze!",
-                        body = "Gently set your stone inside the rope loop, lift your hand, and count \"1… 2… 3… NO SNAP!\""
-                    )
-                    RulebookStepRow(
-                        number = "4",
-                        badgeColor = ClayCoral,
-                        title = "Score or Scoop!",
-                        body = "If no stones click together, you score that stone's points! If ANY magnets SNAP together, scoop the stuck clump back into your pouch and score 0 this turn."
-                    )
-                }
-            }
-        }
-
-        // 4. Catch-Up Mechanic ("Lucky Magnet Shield!")
+        // 3. How Magnetic Power Works (Power-Based Attraction Hierarchy!)
         item {
             Box(
                 modifier = Modifier
@@ -290,40 +257,34 @@ fun SnapRopeRulebookView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = "Catch-up mechanic",
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = "Magnetic Power Rules",
                             tint = ClayTextCream,
                             modifier = Modifier.size(22.dp)
                         )
                         Text3D(
-                            text = "Catch-Up Power: Lucky Magnet Shield!",
+                            text = "How Magnetic Power Works",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
                             depthDp = 1.2.dp
                         )
                     }
-                    Text3D(
-                        text = "Caused an early SNAP? Don't worry — a collapse actually gives you a Hero Comeback!",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                        textColor = ClayVanillaLight,
-                        depthDp = 0.5.dp
-                    )
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text3D(
-                            text = "• Half-Pull Shield (In-App): You automatically earn a Lucky Magnet Shield! Tap it on your next turn to shrink your stone's magnetic pull in half — making a 10-pt Gold or 100-pt Diamond way easier to land!",
+                            text = "• Stronger pulls weaker: Diamond pulls Gold, Silver & Normal stones from across the ring. Golden pulls Silver & Normal. Silver pulls nearby Normal stones.",
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                             textColor = ClayTextCream,
                             depthDp = 0.4.dp
                         )
                         Text3D(
-                            text = "• Wiggle Rope Rescue (Physical Tabletop): When playing with real rope, a snapped player earns a Rescue Token — on their next turn they may gently stretch the rope outward by 2 fingers to open up a safe hiding spot!",
+                            text = "• Rope Tightens Every Quiet Round: Whenever every player takes a turn with no snap, the braided rope shrinks inward and squeezes outer stones closer together!",
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                             textColor = ClayTextCream,
                             depthDp = 0.4.dp
                         )
                         Text3D(
-                            text = "• Treasure Scoop Bonus: Any Silver, Golden, or Diamond stones you scooped go back into your pouch on a much emptier ring — ready for a giant comeback!",
+                            text = "• Magnetic Pulse (1 per player): Tap the glowing Pulse button on your turn to send a magnetic wave across the ring — pulling stones together for surprise chain snaps!",
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                            textColor = ClayTextCream,
+                            textColor = ClayVanillaLight,
                             depthDp = 0.4.dp
                         )
                     }
@@ -331,32 +292,52 @@ fun SnapRopeRulebookView(
             }
         }
 
-        // 5. Win, Loss & Scoring Conditions
+        // 4. Turn-by-Turn Steps (Tailored for a 6-Year-Old!)
         item {
             RulebookSectionCard(
-                title = "Winning, Scoring & Fair Play",
-                subtitle = "Nobody gets eliminated — everyone plays to the finish!",
+                title = "How to Play (4 Easy Steps!)",
+                subtitle = "Youngest player (Zayn Adam!) goes first!",
+                accentColor = ClayHoney,
+                surfaceColor = ClayPeach
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    RulebookStepRow(
+                        number = "1",
+                        badgeColor = ClayAqua,
+                        title = "Start With 9 Infinity Stones",
+                        body = "Each player starts with 4 Normal (1 pt), 2 Silver (5 pts), 2 Golden (10 pts), and 1 mighty Diamond (100 pts) Infinity Stone."
+                    )
+                    RulebookStepRow(
+                        number = "2",
+                        badgeColor = ClayHoney,
+                        title = "Pick & Place Inside the Rope",
+                        body = "On your turn, tap an Infinity Stone from your pouch, then tap or drag anywhere inside the big braided rope ring."
+                    )
+                    RulebookStepRow(
+                        number = "3",
+                        badgeColor = ClaySage,
+                        title = "Safe Drop = Stays in the Ring",
+                        body = "If no stones snap together, your Infinity Stone stays resting in the arena — setting up future traps or big treasure clusters!"
+                    )
+                    RulebookStepRow(
+                        number = "4",
+                        badgeColor = ClayCoral,
+                        title = "SNAP! = Collect & Score!",
+                        body = "If your stone causes 2 or more Infinity Stones to SNAP together, you collect every stone in that stuck cluster and win all their points combined!"
+                    )
+                }
+            }
+        }
+
+        // 5. Scoring Example & How to Win
+        item {
+            RulebookSectionCard(
+                title = "Scoring & Winning",
+                subtitle = "Every single stone counts — big comebacks are always possible!",
                 accentColor = ClayCoral,
                 surfaceColor = ClayVanillaLight
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.EmojiEvents,
-                            contentDescription = null,
-                            tint = ClayHoneyDeep,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        ClayTextOnLight(
-                            text = "How the Game Ends: As soon as any player places their very last stone safely inside the rope, they earn a +20 Empty-Pouch Bonus and the game finishes!",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, lineHeight = 18.sp),
-                            textColor = ClayDeepTealInk,
-                            depthDp = 0.dp
-                        )
-                    }
                     Row(
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -368,18 +349,29 @@ fun SnapRopeRulebookView(
                             modifier = Modifier.size(19.dp)
                         )
                         ClayTextOnLight(
-                            text = "Who Wins: Count up every point you scored (Normal 1, Silver 5, Golden 10, Diamond 100 + any Empty-Pouch Bonus). Highest total score wins the Snap Rope Trophy! Even if someone finishes fast with small stones, a brave 100-pt Diamond landing can steal the victory!",
+                            text = "Snap Points Example: If your Golden Stone (10) snaps with a Silver Stone (5) and a Normal Stone (1), all 3 fly to your score for +16 pts! Snap a Diamond (100) + Normal (1) for a huge +101 pts!",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, lineHeight = 18.sp),
                             textColor = ClayDeepTealInk,
                             depthDp = 0.dp
                         )
                     }
-                    ClayTextOnLight(
-                        text = "Penalty Rule (Kid-Friendly): Causing a magnetic SNAP never knocks you out. You only lose points for that turn (0 pts), scoop the stuck stones back, and receive your Lucky Magnet Shield for next turn!",
-                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                        textColor = ClayMutedInk,
-                        depthDp = 0.dp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EmojiEvents,
+                            contentDescription = null,
+                            tint = ClayHoneyDeep,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        ClayTextOnLight(
+                            text = "Who Wins: Once every player has placed all of their Infinity Stones, the match ends and the player with the highest total score wins the Snap Rope Trophy!",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, lineHeight = 18.sp),
+                            textColor = ClayDeepTealInk,
+                            depthDp = 0.dp
+                        )
+                    }
                 }
             }
         }
@@ -387,7 +379,7 @@ fun SnapRopeRulebookView(
         // 6. Jump Right Back Into Play CTA
         item {
             ClayActionButton(
-                text = "Play Snap Rope Now!",
+                text = "Back to Arena",
                 containerColor = ClayCoral,
                 icon = Icons.Rounded.PlayArrow,
                 testTag = "snap_rope_start_from_rules",

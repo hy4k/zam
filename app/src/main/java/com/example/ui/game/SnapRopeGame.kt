@@ -1,10 +1,12 @@
 package com.example.ui.game
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -17,6 +19,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,15 +37,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,7 +51,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -72,676 +74,587 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.SnapRopeAimUpdate
 import com.example.ui.components.ClayActionButton
-import com.example.ui.components.ClayTextOnLight
 import com.example.ui.components.FamilyMemberAvatar
 import com.example.ui.components.Text3D
 import com.example.ui.theme.ClayAqua
-import com.example.ui.theme.ClayAquaDeep
 import com.example.ui.theme.ClayCoral
-import com.example.ui.theme.ClayCoralDeep
-import com.example.ui.theme.ClayDeepTealInk
 import com.example.ui.theme.ClayHoney
-import com.example.ui.theme.ClayHoneyDeep
 import com.example.ui.theme.ClayHoneyLight
-import com.example.ui.theme.ClayMutedInk
-import com.example.ui.theme.ClayPeach
 import com.example.ui.theme.ClaySage
-import com.example.ui.theme.ClaySageDeep
 import com.example.ui.theme.ClayTealShadow
 import com.example.ui.theme.ClayTextCream
-import com.example.ui.theme.ClayVanilla
 import com.example.ui.theme.ClayVanillaLight
 import com.example.ui.theme.VibrantViolet
-import com.example.ui.theme.VibrantVioletDeep
 import com.example.ui.theme.claymorphic
-import com.example.ui.theme.liquidGlass
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
+private val ArenaMatCenter = Color(0xFF141E36)
+private val ArenaMatMid = Color(0xFF0E1528)
+private val ArenaMatOuter = Color(0xFF080D1A)
+private val ArenaTraySurface = Color(0xFF121A2E)
+private val ArenaTrayTileBg = Color(0xFF1A2540)
+private val NeonCyan = Color(0xFF00F0FF)
+private val NeonMagenta = Color(0xFFFF007F)
+private val NeonAmber = Color(0xFFFFBE0B)
+
 /**
- * 3rd Play Menu Game: "SNAP ROPE! — The Magnetic Treasure Ring"
- * Interactive 2–3 player magnetic tabletop game with braided rope loop boundary,
- * 4 magnetic stone tiers (1 / 5 / 10 / 100 pts), live magnetic pull physics,
- * Lucky Magnet Shield catch-up mechanic, and built-in kid-friendly Rulebook!
+ * 3rd Play Menu Game: "SNAP ROPE! — Infinity Stones"
+ * Live synchronized multiplayer magnetic tabletop game with:
+ * - Strict turn & personal Infinity Stone ownership per logged-in family member
+ * - Active Rope Tighten/Shrink after every full quiet round + 1-per-player Magnetic Pulse
+ * - Vibrant glowing fluorescent neon gemstones on a dark cosmic-velvet arena
+ * - Ultra-clean decluttered layout designed for immersive full-screen play
  */
 @Composable
 fun SnapRopeGame(
+    state: SnapRopeGameState,
+    selfMember: FamilyMemberId,
+    remoteAim: SnapRopeAimUpdate?,
     profiles: List<UserProfileEntity>,
+    showRulebook: Boolean,
+    onCloseRulebook: () -> Unit,
     reducedMotion: Boolean,
+    onSelectStone: (MagnetStoneType) -> Unit,
+    onAimChange: (Float?, Float?) -> Unit,
+    onDropAt: (Float, Float) -> Unit,
+    onTriggerMagneticPulse: () -> Unit,
+    onRestart: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    var showRulebook by remember { mutableStateOf(false) }
-    var activeMembers by remember {
-        mutableStateOf(listOf(FamilyMemberId.ZAYN, FamilyMemberId.MAFITHA, FamilyMemberId.MITHUN))
-    }
-    var state by remember { mutableStateOf(SnapRopeGameState(players = buildPlayersForMembers(activeMembers))) }
-    var aimPointNorm by remember { mutableStateOf<Offset?>(null) }
+    var localAimPointNorm by remember { mutableStateOf<Offset?>(null) }
 
-    fun resetGame(members: List<FamilyMemberId> = activeMembers) {
-        val freshPlayers = buildPlayersForMembers(members)
-        aimPointNorm = null
-        state = SnapRopeGameState(
-            players = freshPlayers,
-            activePlayerIndex = 0,
-            selectedStoneType = MagnetStoneType.NORMAL,
-            useShieldThisTurn = false,
-            boardStones = emptyList(),
-            nextStoneId = 1,
-            phase = SnapRopeTurnPhase.AIMING,
-            lastEventBanner = "${freshPlayers.first().member.displayName} starts! Pick a stone & drop inside the rope.",
-            lastEventPositive = true,
-            snappedStoneIds = emptySet(),
-            turnNumber = 1,
-            winnerMember = null
-        )
+    val currentPlayer = state.currentPlayer
+    // Strict multiplayer ownership: ONLY the logged-in user whose turn it is may act
+    val isMyTurn = currentPlayer.member == selfMember
+    // Always display ONLY the logged-in user's own Infinity Stone pouch
+    val myPlayer = remember(state.players, selfMember) {
+        state.players.firstOrNull { it.member == selfMember } ?: SnapRopePlayer(selfMember)
     }
 
-    fun dropStoneAt(normX: Float, normY: Float) {
-        if (state.phase != SnapRopeTurnPhase.AIMING) return
-        val player = state.currentPlayer
-        val stoneType = state.selectedStoneType
-        val count = player.pouch[stoneType] ?: 0
-        if (count <= 0) return
-
-        val (cx, cy) = clampInsideRope(normX, normY, stoneType.stoneRadiusNorm)
-        val shieldUsed = state.useShieldThisTurn && player.hasMagnetShield
-        val newStone = PlacedMagnetStone(
-            id = state.nextStoneId,
-            type = stoneType,
-            owner = player.member,
-            x = cx,
-            y = cy,
-            shieldFactor = if (shieldUsed) 0.52f else 1f
-        )
-
-        val updatedPouch = player.pouch.toMutableMap().apply {
-            put(stoneType, (count - 1).coerceAtLeast(0))
+    // Clear local aiming preview whenever turn or phase changes
+    LaunchedEffect(state.phase, state.activePlayerIndex, state.roundId, isMyTurn) {
+        if (state.phase != SnapRopeTurnPhase.AIMING || !isMyTurn) {
+            localAimPointNorm = null
         }
-        val updatedPlayers = state.players.mapIndexed { idx, p ->
-            if (idx == state.activePlayerIndex) {
-                p.copy(
-                    pouch = updatedPouch,
-                    hasMagnetShield = if (shieldUsed) false else p.hasMagnetShield
-                )
-            } else p
-        }
-
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        ArcadeAudioEngine.playBoardTap(isPlayerX = stoneType != MagnetStoneType.NORMAL)
-        aimPointNorm = null
-
-        state = state.copy(
-            players = updatedPlayers,
-            boardStones = state.boardStones + newStone,
-            nextStoneId = state.nextStoneId + 1,
-            phase = SnapRopeTurnPhase.SIMULATING,
-            lastEventBanner = if (shieldUsed) {
-                "Shield active! Holding breath… 1… 2… 3…"
-            } else {
-                "Let go & freeze… 1… 2… 3…"
-            },
-            lastEventPositive = true,
-            snappedStoneIds = emptySet()
-        )
     }
 
-    // 60fps Real-Time Magnetic Pull Simulation Loop when a stone is dropped!
-    LaunchedEffect(state.phase, state.nextStoneId) {
-        if (state.phase != SnapRopeTurnPhase.SIMULATING) return@LaunchedEffect
-
-        var currentStones = state.boardStones
-        var elapsedSec = 0f
-        var lastFrameNs = 0L
-        var snappedIds: Set<Int> = emptySet()
-
-        while (elapsedSec < 1.35f) {
-            val frameNs = withFrameNanos { it }
-            val dt = if (lastFrameNs == 0L) 0.016f else ((frameNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.008f, 0.032f)
-            lastFrameNs = frameNs
-            elapsedSec += dt
-
-            val result = stepMagneticPhysics(currentStones, dt)
-            currentStones = result.stones
-            state = state.copy(boardStones = currentStones)
-
-            if (result.snappedIds.isNotEmpty()) {
-                snappedIds = result.snappedIds
-                break
-            }
-            if (result.isSettled && elapsedSec > 0.36f) {
-                break
-            }
+    // Synced drop tap sound across all phones
+    LaunchedEffect(state.nextStoneId, state.roundId) {
+        if (state.nextStoneId > 1 && state.phase == SnapRopeTurnPhase.SIMULATING) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            ArcadeAudioEngine.playBoardTap(isPlayerX = state.selectedStoneType != MagnetStoneType.NORMAL)
         }
+    }
 
-        val currentIdx = state.activePlayerIndex
-        val activePlayer = state.players[currentIdx]
-        val droppedType = state.selectedStoneType
-
-        if (snappedIds.isNotEmpty()) {
-            // MAGNETIC SNAP! Show dramatic clump highlight, then scoop snapped stones + grant Catch-Up Shield!
+    // Synced snap collection shockwave + flying cluster progress (0f..1f)
+    val snapAnimProgress = remember { Animatable(0f) }
+    LaunchedEffect(state.activeReward?.eventId) {
+        val reward = state.activeReward
+        if (reward != null) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            ArcadeAudioEngine.playHazardBump()
-            val snappedList = currentStones.filter { it.id in snappedIds }
-            state = state.copy(
-                boardStones = currentStones,
-                snappedStoneIds = snappedIds,
-                phase = SnapRopeTurnPhase.SNAP_FEEDBACK,
-                lastEventBanner = "SNAP! ${activePlayer.member.displayName} scoops ${snappedList.size} stones & gets a Lucky Magnet Shield!",
-                lastEventPositive = false
-            )
-            delay(if (reducedMotion) 450L else 1150L)
-
-            val remainingBoard = currentStones.filterNot { it.id in snappedIds }
-            val updatedPouch = activePlayer.pouch.toMutableMap()
-            snappedList.forEach { scooped ->
-                updatedPouch[scooped.type] = (updatedPouch[scooped.type] ?: 0) + 1
-            }
-            val updatedPlayers = state.players.mapIndexed { idx, p ->
-                if (idx == currentIdx) {
-                    p.copy(
-                        pouch = updatedPouch,
-                        hasMagnetShield = true, // Catch-up mechanic earned!
-                        snapCount = p.snapCount + 1
-                    )
-                } else p
-            }
-            val nextIdx = (currentIdx + 1) % updatedPlayers.size
-            val nextPlayer = updatedPlayers[nextIdx]
-            state = state.copy(
-                players = updatedPlayers,
-                activePlayerIndex = nextIdx,
-                selectedStoneType = firstAvailableStoneType(nextPlayer.pouch),
-                useShieldThisTurn = false,
-                boardStones = remainingBoard,
-                snappedStoneIds = emptySet(),
-                phase = SnapRopeTurnPhase.AIMING,
-                turnNumber = state.turnNumber + 1,
-                lastEventBanner = "${nextPlayer.member.displayName}'s turn! The ring is wider now."
-            )
-        } else {
-            // SAFE PLACEMENT! Award stone points (+20 Empty-Pouch Bonus if out of stones!)
-            val emptiedPouch = activePlayer.totalStonesLeft == 0
-            val earnedPoints = droppedType.points + if (emptiedPouch) EMPTY_POUCH_BONUS else 0
-
-            if (droppedType == MagnetStoneType.DIAMOND || emptiedPouch) {
+            if (reward.pointsEarned >= 20) {
                 ArcadeAudioEngine.playSuperGem()
             } else {
-                ArcadeAudioEngine.playStarCatch(combo = droppedType.ordinal + 1)
+                ArcadeAudioEngine.playStarCatch(combo = reward.collectedStones.size.coerceIn(1, 4))
             }
-
-            val updatedPlayers = state.players.mapIndexed { idx, p ->
-                if (idx == currentIdx) p.copy(score = p.score + earnedPoints) else p
-            }
-
-            if (emptiedPouch) {
-                ArcadeAudioEngine.playVictoryFanfare()
-                val winner = updatedPlayers.maxByOrNull { it.score }?.member ?: activePlayer.member
-                val topScore = updatedPlayers.maxOf { it.score }
-                state = state.copy(
-                    players = updatedPlayers,
-                    boardStones = currentStones,
-                    phase = SnapRopeTurnPhase.GAME_OVER,
-                    winnerMember = winner,
-                    useShieldThisTurn = false,
-                    lastEventBanner = "${activePlayer.member.displayName} emptied their pouch (+$EMPTY_POUCH_BONUS)! ${winner.displayName} wins with $topScore pts!",
-                    lastEventPositive = true
+            snapAnimProgress.snapTo(0f)
+            snapAnimProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 420 else 1180,
+                    easing = LinearEasing
                 )
-            } else {
-                val nextIdx = (currentIdx + 1) % updatedPlayers.size
-                val nextPlayer = updatedPlayers[nextIdx]
-                val celebratePrefix = if (droppedType == MagnetStoneType.DIAMOND) {
-                    "WHOA! +100 DIAMOND by ${activePlayer.member.displayName}!"
-                } else {
-                    "Nice! +${droppedType.points} pts for ${activePlayer.member.displayName}!"
-                }
-                state = state.copy(
-                    players = updatedPlayers,
-                    activePlayerIndex = nextIdx,
-                    selectedStoneType = firstAvailableStoneType(nextPlayer.pouch),
-                    useShieldThisTurn = false,
-                    boardStones = currentStones,
-                    phase = SnapRopeTurnPhase.AIMING,
-                    turnNumber = state.turnNumber + 1,
-                    lastEventBanner = "$celebratePrefix Now ${nextPlayer.member.displayName}'s turn.",
-                    lastEventPositive = true
-                )
-            }
+            )
+        } else {
+            snapAnimProgress.snapTo(0f)
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxSize(),
+    // Synced expanding Magnetic Pulse wave animation (0f..1f)
+    val pulseWaveProgress = remember { Animatable(0f) }
+    LaunchedEffect(state.pulseWaveId) {
+        if (state.pulseWaveId > 0L) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            ArcadeAudioEngine.playSuperGem()
+            pulseWaveProgress.snapTo(0f)
+            pulseWaveProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 320 else 950,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        } else {
+            pulseWaveProgress.snapTo(0f)
+        }
+    }
+
+    // Synced Rope Tightening flash pulse (0f..1f)
+    val shrinkFlashProgress = remember { Animatable(0f) }
+    LaunchedEffect(state.lastShrinkEventId) {
+        if (state.lastShrinkEventId > 0L) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            shrinkFlashProgress.snapTo(0f)
+            shrinkFlashProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 250 else 780,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        } else {
+            shrinkFlashProgress.snapTo(0f)
+        }
+    }
+
+    LaunchedEffect(state.phase, state.roundId) {
+        if (state.phase == SnapRopeTurnPhase.GAME_OVER) {
+            ArcadeAudioEngine.playVictoryFanfare()
+        }
+    }
+
+    if (showRulebook) {
+        SnapRopeRulebookView(
+            onStartPlaying = onCloseRulebook,
+            modifier = modifier.fillMaxSize()
+        )
+        return
+    }
+
+    // Resolve local vs live remote aiming ghost
+    val remoteAimPoint = remember(remoteAim, isMyTurn, state.phase) {
+        if (!isMyTurn && state.phase == SnapRopeTurnPhase.AIMING &&
+            remoteAim?.x != null && remoteAim.y != null
+        ) {
+            Offset(remoteAim.x, remoteAim.y)
+        } else {
+            null
+        }
+    }
+    val effectiveAimPoint = if (isMyTurn) localAimPointNorm else remoteAimPoint
+    val effectiveAimStoneType = if (!isMyTurn && remoteAim != null && remoteAimPoint != null) {
+        runCatching { MagnetStoneType.valueOf(remoteAim.stoneTypeName) }
+            .getOrDefault(state.selectedStoneType)
+    } else {
+        state.selectedStoneType
+    }
+    val remoteAimingName = if (!isMyTurn && remoteAimPoint != null) remoteAim?.member?.displayName else null
+
+    val collectorTargetNormX = remember(state.activeReward?.collectorMember, state.players) {
+        val collector = state.activeReward?.collectorMember
+        val idx = state.players.indexOfFirst { it.member == collector }
+        val count = state.players.size.coerceAtLeast(1)
+        if (idx < 0) 0f else {
+            val fraction = (idx + 0.5f) / count.toFloat()
+            (fraction - 0.5f) * 1.8f
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Compact Sub-Header: 2–3 Player Selector + Play / Rulebook Switcher
-        Row(
-            modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            // 2–3 Player Toggle Chips (Mithun, Mafitha, Zayn Adam)
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf(FamilyMemberId.ZAYN, FamilyMemberId.MAFITHA, FamilyMemberId.MITHUN).forEach { member ->
-                    val included = member in activeMembers
-                    Box(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(CircleShape)
-                            .background(if (included) VibrantViolet else ClayVanillaLight)
-                            .border(
-                                width = 1.2.dp,
-                                color = if (included) VibrantVioletDeep else ClayMutedInk.copy(alpha = 0.25f),
-                                shape = CircleShape
-                            )
-                            .clickable {
-                                val next = if (included) {
-                                    if (activeMembers.size > 2) activeMembers - member else activeMembers
-                                } else {
-                                    activeMembers + member
-                                }
-                                if (next != activeMembers) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeMembers = next
-                                    resetGame(next)
-                                }
-                            }
-                            .padding(horizontal = 10.dp)
-                            .testTag("snap_rope_player_toggle_${member.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (included) {
-                            Text3D(
-                                text = member.title,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                depthDp = 0.6.dp
-                            )
-                        } else {
-                            ClayTextOnLight(
-                                text = member.title,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                textColor = ClayMutedInk,
-                                depthDp = 0.dp
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Play vs Rulebook Pill
+        // 1. Compact Player Score Cards (Avatar, Name, Live Points)
+        item {
             Row(
                 modifier = Modifier
-                    .liquidGlass(
-                        shape = RoundedCornerShape(20.dp),
-                        surfaceAlpha = 0.90f,
-                        tintColor = ClayVanillaLight,
-                        cornerRadius = 20.dp
-                    )
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                SnapSubModeChip(
-                    label = "Play",
-                    icon = Icons.Rounded.SportsEsports,
-                    selected = !showRulebook,
-                    activeColor = ClaySage,
-                    testTag = "snap_rope_mode_play",
-                    onClick = { showRulebook = false }
-                )
-                SnapSubModeChip(
-                    label = "Rules",
-                    icon = Icons.AutoMirrored.Rounded.MenuBook,
-                    selected = showRulebook,
-                    activeColor = ClayHoney,
-                    testTag = "snap_rope_mode_rules",
-                    onClick = { showRulebook = true }
-                )
-            }
-        }
-
-        if (showRulebook) {
-            SnapRopeRulebookView(
-                onStartPlaying = { showRulebook = false },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
-            return@Column
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // 1. Live 2–3 Player Scoreboard
-            item {
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 520.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    state.players.forEachIndexed { idx, player ->
-                        val isCurrent = idx == state.activePlayerIndex && state.phase != SnapRopeTurnPhase.GAME_OVER
-                        val isWinner = state.winnerMember == player.member
-                        val cardColor = when (player.member) {
-                            FamilyMemberId.ZAYN -> ClayHoney
-                            FamilyMemberId.MAFITHA -> ClayCoral
-                            FamilyMemberId.MITHUN -> ClayAqua
-                        }
-                        SnapRopePlayerScoreCard(
-                            player = player,
-                            profile = profiles.firstOrNull { it.memberId == player.member.name },
-                            isCurrent = isCurrent,
-                            isWinner = isWinner,
-                            clayColor = cardColor,
-                            modifier = Modifier.weight(1f)
-                        )
+                state.players.forEachIndexed { idx, player ->
+                    val isCurrent = idx == state.activePlayerIndex && state.phase != SnapRopeTurnPhase.GAME_OVER
+                    val isWinner = state.winnerMember == player.member
+                    val isCelebrating = state.activeReward?.collectorMember == player.member
+                    val cardColor = when (player.member) {
+                        FamilyMemberId.ZAYN -> ClayHoney
+                        FamilyMemberId.MAFITHA -> ClayCoral
+                        FamilyMemberId.MITHUN -> ClayAqua
                     }
+                    SnapRopePlayerScoreCard(
+                        player = player,
+                        profile = profiles.firstOrNull { it.memberId == player.member.name },
+                        isCurrent = isCurrent,
+                        isWinner = isWinner,
+                        isCelebrating = isCelebrating,
+                        reducedMotion = reducedMotion,
+                        clayColor = cardColor,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
+        }
 
-            // 2. Dynamic Turn / Snap / Victory Status Banner
-            item {
-                val bannerColor = when {
-                    state.phase == SnapRopeTurnPhase.GAME_OVER -> ClayHoney
-                    state.phase == SnapRopeTurnPhase.SNAP_FEEDBACK -> ClayCoral
-                    state.useShieldThisTurn -> ClaySage
-                    else -> VibrantViolet
-                }
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 520.dp)
-                        .fillMaxWidth()
-                        .claymorphic(
-                            cornerRadius = 22.dp,
-                            surfaceColor = bannerColor,
-                            elevation = 9.dp,
-                            shadowTint = ClayTealShadow,
-                            ledgeDepth = 4.dp
-                        )
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("snap_rope_status_banner"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    if (state.phase == SnapRopeTurnPhase.GAME_OVER) {
+        // 2. Single Crisp Turn / Waiting / Snap Status Badge
+        item {
+            val statusText = when {
+                state.phase == SnapRopeTurnPhase.GAME_OVER -> state.lastEventBanner
+                state.phase == SnapRopeTurnPhase.SNAP_FEEDBACK -> state.lastEventBanner
+                state.phase == SnapRopeTurnPhase.SIMULATING -> state.lastEventBanner
+                !isMyTurn -> "Waiting for ${currentPlayer.member.displayName}'s turn…"
+                state.ropeShrinkCount > 0 && state.safeTurnsSinceShrink == 0 ->
+                    "Rope tightened! Your turn — drop an Infinity Stone!"
+                else -> "Your turn! Tap or drag an Infinity Stone into the rope"
+            }
+            val bannerColor = when {
+                state.phase == SnapRopeTurnPhase.GAME_OVER -> ClayHoney
+                state.phase == SnapRopeTurnPhase.SNAP_FEEDBACK -> ClaySage
+                !isMyTurn -> Color(0xFF283552)
+                else -> VibrantViolet
+            }
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .claymorphic(
+                        cornerRadius = 18.dp,
+                        surfaceColor = bannerColor,
+                        elevation = 7.dp,
+                        shadowTint = ClayTealShadow,
+                        ledgeDepth = 3.dp
+                    )
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .testTag("snap_rope_status_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                when {
+                    state.phase == SnapRopeTurnPhase.GAME_OVER -> {
                         Icon(
                             imageVector = Icons.Rounded.EmojiEvents,
                             contentDescription = "Winner",
-                            tint = ClayTextCream,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    } else if (state.useShieldThisTurn) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = "Shield active",
                             tint = ClayTextCream,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Text3D(
-                        text = state.lastEventBanner,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp
-                        ),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        depthDp = 1.dp
-                    )
+                    state.phase == SnapRopeTurnPhase.SNAP_FEEDBACK -> {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Snap collected",
+                            tint = ClayTextCream,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    !isMyTurn && state.phase == SnapRopeTurnPhase.AIMING -> {
+                        Icon(
+                            imageVector = Icons.Rounded.HourglassTop,
+                            contentDescription = "Waiting for turn",
+                            tint = NeonCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                 }
-            }
-
-            // 3. Braided Rope Loop Magnetic Tabletop Canvas
-            item {
-                val currentPlayer = state.currentPlayer
-                val canInteract = state.phase == SnapRopeTurnPhase.AIMING &&
-                    (currentPlayer.pouch[state.selectedStoneType] ?: 0) > 0
-
-                SnapRopeArenaCanvas(
-                    stones = state.boardStones,
-                    aimPointNorm = aimPointNorm,
-                    aimStoneType = state.selectedStoneType,
-                    shieldActive = state.useShieldThisTurn && currentPlayer.hasMagnetShield,
-                    canInteract = canInteract,
-                    reducedMotion = reducedMotion,
-                    onAimChange = { aimPointNorm = it },
-                    onDropAt = { x, y -> dropStoneAt(x, y) },
-                    modifier = Modifier
-                        .widthIn(max = 360.dp)
-                        .fillMaxWidth()
+                Text3D(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.5.sp
+                    ),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    depthDp = 0.9.dp
                 )
             }
+        }
 
-            // 4. Catch-Up Mechanic Bar: Lucky Magnet Shield (Appears whenever active player earned one!)
-            if (state.phase == SnapRopeTurnPhase.AIMING && state.currentPlayer.hasMagnetShield) {
-                item {
-                    val shieldOn = state.useShieldThisTurn
-                    val bgColor by animateColorAsState(
-                        targetValue = if (shieldOn) ClaySage else ClayPeach,
-                        animationSpec = tween(180),
-                        label = "shield_bg"
+        // 3. ENLARGED Glowing Cosmic-Velvet Braided Rope Arena Canvas!
+        item {
+            val canInteract = state.phase == SnapRopeTurnPhase.AIMING &&
+                isMyTurn &&
+                (myPlayer.pouch[state.selectedStoneType] ?: 0) > 0
+
+            SnapRopeArenaCanvas(
+                stones = state.boardStones,
+                ropeRadiusNorm = state.ropeRadiusNorm,
+                aimPointNorm = effectiveAimPoint,
+                aimStoneType = effectiveAimStoneType,
+                activeReward = state.activeReward,
+                snapAnimProgress = snapAnimProgress.value,
+                pulseWaveProgress = pulseWaveProgress.value,
+                shrinkFlashProgress = shrinkFlashProgress.value,
+                collectorTargetNormX = collectorTargetNormX,
+                canInteract = canInteract,
+                waitingLabel = if (!isMyTurn && state.phase == SnapRopeTurnPhase.AIMING) {
+                    "Waiting for ${currentPlayer.member.displayName}'s turn…"
+                } else {
+                    "Tap or drag inside the rope!"
+                },
+                remoteAimingName = remoteAimingName,
+                reducedMotion = reducedMotion,
+                onAimChange = { pt ->
+                    localAimPointNorm = pt
+                    onAimChange(pt?.x, pt?.y)
+                },
+                onDropAt = { x, y ->
+                    localAimPointNorm = null
+                    onDropAt(x, y)
+                },
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+            )
+        }
+
+        // 4. Logged-In Player's OWN Glowing Infinity Stone Tray + 1-Per-Match Magnetic Pulse!
+        item {
+            val canUsePulse = isMyTurn &&
+                state.phase == SnapRopeTurnPhase.AIMING &&
+                myPlayer.hasMagneticPulse &&
+                state.boardStones.size >= 2
+
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .claymorphic(
+                        cornerRadius = 24.dp,
+                        surfaceColor = ArenaTraySurface,
+                        elevation = 10.dp,
+                        shadowTint = Color(0x99030712),
+                        ledgeDepth = 4.dp
                     )
+                    .border(
+                        width = 1.2.dp,
+                        color = if (isMyTurn) NeonCyan.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+                    .padding(horizontal = 11.dp, vertical = 10.dp)
+                    .testTag("snap_rope_stone_tray")
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier
-                            .widthIn(max = 520.dp)
-                            .fillMaxWidth()
-                            .claymorphic(
-                                cornerRadius = 20.dp,
-                                surfaceColor = bgColor,
-                                elevation = 8.dp,
-                                shadowTint = ClayTealShadow,
-                                ledgeDepth = 3.5.dp
-                            )
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                state = state.copy(useShieldThisTurn = !state.useShieldThisTurn)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("snap_rope_shield_button"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = "Lucky Magnet Shield",
-                            tint = if (shieldOn) ClayTextCream else ClaySageDeep,
-                            modifier = Modifier.size(22.dp)
-                        )
                         Column(modifier = Modifier.weight(1f)) {
-                            if (shieldOn) {
-                                Text3D(
-                                    text = "Lucky Magnet Shield ON! (Half Pull)",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    depthDp = 0.8.dp
-                                )
-                                Text3D(
-                                    text = "Your stone's magnetic pull is halved for this drop!",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    textColor = ClayVanillaLight,
-                                    depthDp = 0.4.dp
-                                )
-                            } else {
-                                ClayTextOnLight(
-                                    text = "Tap to use Lucky Magnet Shield!",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    textColor = ClayDeepTealInk,
-                                    depthDp = 0.4.dp
-                                )
-                                ClayTextOnLight(
-                                    text = "Earned from your last SNAP — cuts magnetic pull in half!",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    textColor = ClayMutedInk,
-                                    depthDp = 0.dp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. Active Player's 4 Magnetic Stone Selector Pouch (1 / 5 / 10 / 100 pts)
-            item {
-                val activePlayer = state.currentPlayer
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 520.dp)
-                        .fillMaxWidth()
-                        .claymorphic(
-                            cornerRadius = 26.dp,
-                            surfaceColor = ClayVanilla,
-                            elevation = 10.dp,
-                            shadowTint = ClayTealShadow,
-                            ledgeDepth = 4.5.dp
-                        )
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ClayTextOnLight(
-                                text = "${activePlayer.member.displayName}'s Stone Pouch",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                textColor = ClayDeepTealInk,
-                                depthDp = 0.4.dp
+                            Text3D(
+                                text = "${myPlayer.member.displayName}'s Stones",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp
+                                ),
+                                textColor = Color.White,
+                                depthDp = 0.5.dp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            ClayTextOnLight(
-                                text = "Tap or drag inside the rope!",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                textColor = ClayMutedInk,
-                                depthDp = 0.dp
+                            Text3D(
+                                text = if (isMyTurn) "Select & drag into the rope" else "Locked • ${currentPlayer.member.title}'s turn",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.5.sp
+                                ),
+                                textColor = if (isMyTurn) NeonCyan.copy(alpha = 0.85f) else Color(0xFF94A3B8),
+                                depthDp = 0.dp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            MagnetStoneType.entries.forEach { stoneType ->
-                                val remaining = activePlayer.pouch[stoneType] ?: 0
-                                val isSelected = state.selectedStoneType == stoneType && remaining > 0
-                                StonePouchTile(
-                                    stoneType = stoneType,
-                                    remaining = remaining,
-                                    selected = isSelected,
-                                    enabled = state.phase == SnapRopeTurnPhase.AIMING && remaining > 0,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        state = state.copy(selectedStoneType = stoneType)
+                        // 1-Per-Match Magnetic Pulse Power Button!
+                        Box(
+                            modifier = Modifier
+                                .height(38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    brush = if (canUsePulse) {
+                                        Brush.horizontalGradient(listOf(NeonMagenta, VibrantViolet))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color(0xFF222E4A), Color(0xFF1A243B)))
                                     }
                                 )
+                                .border(
+                                    width = 1.4.dp,
+                                    color = if (canUsePulse) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f),
+                                    shape = CircleShape
+                                )
+                                .clickable(enabled = canUsePulse) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onTriggerMagneticPulse()
+                                }
+                                .padding(horizontal = 12.dp)
+                                .testTag("snap_rope_magnetic_pulse_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bolt,
+                                    contentDescription = "Magnetic Pulse",
+                                    tint = if (canUsePulse) Color.White else Color(0xFF64748B),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text3D(
+                                    text = if (myPlayer.hasMagneticPulse) "Pulse" else "Used",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 11.5.sp
+                                    ),
+                                    textColor = if (canUsePulse) Color.White else Color(0xFF64748B),
+                                    depthDp = if (canUsePulse) 0.7.dp else 0.dp
+                                )
                             }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = if (isMyTurn) 1f else 0.48f },
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        MagnetStoneType.entries.forEach { stoneType ->
+                            val remaining = myPlayer.pouch[stoneType] ?: 0
+                            val isSelected = isMyTurn && state.selectedStoneType == stoneType && remaining > 0
+                            StonePouchTile(
+                                stoneType = stoneType,
+                                remaining = remaining,
+                                selected = isSelected,
+                                enabled = state.phase == SnapRopeTurnPhase.AIMING && isMyTurn && remaining > 0,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectStone(stoneType)
+                                }
+                            )
                         }
                     }
                 }
             }
-
-            // 6. Controls: New Game + Rulebook Shortcut
-            item {
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 520.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ClayActionButton(
-                        text = if (state.phase == SnapRopeTurnPhase.GAME_OVER) "Play Again!" else "Restart Game",
-                        containerColor = if (state.phase == SnapRopeTurnPhase.GAME_OVER) ClaySage else ClayCoral,
-                        icon = Icons.Rounded.Refresh,
-                        testTag = "snap_rope_restart_button",
-                        minHeight = 50.dp,
-                        modifier = Modifier.weight(1.25f),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            resetGame()
-                        }
-                    )
-                    ClayActionButton(
-                        text = "Rulebook",
-                        containerColor = ClayHoney,
-                        icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        testTag = "snap_rope_open_rules_button",
-                        minHeight = 50.dp,
-                        modifier = Modifier.weight(0.95f),
-                        onClick = { showRulebook = true }
-                    )
-                }
-            }
-
-            item { Spacer(modifier = Modifier.height(10.dp)) }
         }
+
+        // 5. Compact Restart / Play Again Button
+        item {
+            ClayActionButton(
+                text = if (state.phase == SnapRopeTurnPhase.GAME_OVER) "Play Again!" else "New Match",
+                containerColor = if (state.phase == SnapRopeTurnPhase.GAME_OVER) ClaySage else ClayCoral,
+                icon = Icons.Rounded.Refresh,
+                testTag = "snap_rope_restart_button",
+                minHeight = 48.dp,
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth(),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onRestart()
+                }
+            )
+        }
+
+        item { Spacer(modifier = Modifier.height(6.dp)) }
     }
 }
 
 @Composable
 private fun SnapRopeArenaCanvas(
     stones: List<PlacedMagnetStone>,
+    ropeRadiusNorm: Float,
     aimPointNorm: Offset?,
     aimStoneType: MagnetStoneType,
-    shieldActive: Boolean,
+    activeReward: SnapRewardEvent?,
+    snapAnimProgress: Float,
+    pulseWaveProgress: Float,
+    shrinkFlashProgress: Float,
+    collectorTargetNormX: Float,
     canInteract: Boolean,
+    waitingLabel: String,
+    remoteAimingName: String?,
     reducedMotion: Boolean,
     onAimChange: (Offset?) -> Unit,
     onDropAt: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pulseTransition = rememberInfiniteTransition(label = "magnet_pulse")
+    val animatedRopeRadiusNorm by animateFloatAsState(
+        targetValue = ropeRadiusNorm.coerceIn(MIN_ROPE_RADIUS_NORM, ROPE_RADIUS_NORM),
+        animationSpec = if (reducedMotion) tween(120) else spring(dampingRatio = 0.72f, stiffness = 210f),
+        label = "animated_rope_radius"
+    )
+
+    val pulseTransition = rememberInfiniteTransition(label = "infinity_magnet_pulse")
     val fieldPulse by pulseTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = if (reducedMotion) 1f else 1.07f,
+        initialValue = 0.92f,
+        targetValue = if (reducedMotion) 1f else 1.09f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = LinearEasing),
+            animation = tween(1050, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "magnet_field_pulse"
     )
+    val energySpin by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (reducedMotion) 0f else (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "diamond_energy_spin"
+    )
+    val wobblePhase by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (reducedMotion) 0f else (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "magnetic_wobble_phase"
+    )
 
-    val previewLinks = remember(aimPointNorm, aimStoneType, shieldActive, stones) {
+    val previewLinks = remember(aimPointNorm, aimStoneType, stones) {
         if (aimPointNorm != null) {
             computePreviewTensionLinks(
                 aimX = aimPointNorm.x,
                 aimY = aimPointNorm.y,
                 aimType = aimStoneType,
-                shieldActive = shieldActive,
                 boardStones = stones
             )
         } else {
             emptyList()
         }
     }
+    val previewLinkByStoneId = remember(previewLinks) {
+        previewLinks.associateBy { it.targetStoneId }
+    }
+    val collectedIds = remember(activeReward) {
+        activeReward?.collectedStones?.map { it.id }?.toSet() ?: emptySet()
+    }
 
     val currentOnAimChange by rememberUpdatedState(onAimChange)
     val currentOnDropAt by rememberUpdatedState(onDropAt)
+    val currentRopeRadius by rememberUpdatedState(ropeRadiusNorm)
 
     Box(
         modifier = modifier
             .aspectRatio(1f)
             .claymorphic(
-                cornerRadius = 34.dp,
-                surfaceColor = ClayPeach,
+                cornerRadius = 30.dp,
+                surfaceColor = Color(0xFF0B1120),
                 elevation = 16.dp,
-                shadowTint = ClayTealShadow,
-                ledgeDepth = 7.dp
+                shadowTint = Color(0xBB020617),
+                ledgeDepth = 5.dp
             )
-            .padding(14.dp)
+            .border(
+                width = 1.5.dp,
+                color = NeonCyan.copy(alpha = 0.22f),
+                shape = RoundedCornerShape(30.dp)
+            )
+            .padding(5.dp)
             .testTag("snap_rope_board")
     ) {
         Canvas(
@@ -766,7 +679,7 @@ private fun SnapRopeArenaCanvas(
                             if (half <= 1f) return@detectDragGestures
                             val nx = (pos.x - size.width / 2f) / half
                             val ny = (pos.y - size.height / 2f) / half
-                            val (cx, cy) = clampInsideRope(nx, ny, aimStoneType.stoneRadiusNorm)
+                            val (cx, cy) = clampInsideRope(nx, ny, aimStoneType.stoneRadiusNorm, currentRopeRadius)
                             val clamped = Offset(cx, cy)
                             activeDragNorm = clamped
                             currentOnAimChange(clamped)
@@ -777,7 +690,7 @@ private fun SnapRopeArenaCanvas(
                             if (half <= 1f) return@detectDragGestures
                             val nx = (change.position.x - size.width / 2f) / half
                             val ny = (change.position.y - size.height / 2f) / half
-                            val (cx, cy) = clampInsideRope(nx, ny, aimStoneType.stoneRadiusNorm)
+                            val (cx, cy) = clampInsideRope(nx, ny, aimStoneType.stoneRadiusNorm, currentRopeRadius)
                             val clamped = Offset(cx, cy)
                             activeDragNorm = clamped
                             currentOnAimChange(clamped)
@@ -800,128 +713,178 @@ private fun SnapRopeArenaCanvas(
         ) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val half = minOf(size.width, size.height) / 2f
-            val ropeRadiusPx = half * ROPE_RADIUS_NORM
+            val maxRopeRadiusPx = half * ROPE_RADIUS_NORM
+            val activeRopeRadiusPx = half * animatedRopeRadiusNorm
 
-            // 1. Soft sunlit tabletop felt mat inside the rope loop
+            // 1. Deep Obsidian-Velvet Backdrop + Original Rope Ring Guide (shows shrinkage!)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFFFCF7), Color(0xFFF3F8FC), Color(0xFFE5F0F9)),
+                    colors = listOf(Color(0xFF0C1324), ArenaMatOuter),
                     center = center,
-                    radius = ropeRadiusPx
+                    radius = maxRopeRadiusPx
                 ),
-                radius = ropeRadiusPx,
+                radius = maxRopeRadiusPx,
                 center = center
             )
 
-            // Subtle concentric ring guide lines for kid-friendly spatial awareness
-            drawCircle(
-                color = ClayAqua.copy(alpha = 0.12f),
-                radius = ropeRadiusPx * 0.62f,
-                center = center,
-                style = Stroke(
-                    width = 1.2.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
-                )
-            )
-            drawCircle(
-                color = ClayAqua.copy(alpha = 0.12f),
-                radius = ropeRadiusPx * 0.30f,
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
-            )
-
-            // 2. Braided Hemp Rope Loop Boundary!
-            val ropeStrokePx = 9.dp.toPx()
-            // Soft cast shadow beneath rope
-            drawCircle(
-                color = ClayTealShadow.copy(alpha = 0.22f),
-                radius = ropeRadiusPx,
-                center = Offset(center.x, center.y + 3.dp.toPx()),
-                style = Stroke(width = ropeStrokePx)
-            )
-            // Base warm rope ring
-            drawCircle(
-                color = Color(0xFFD69A4B),
-                radius = ropeRadiusPx,
-                center = center,
-                style = Stroke(width = ropeStrokePx)
-            )
-            // Twisting braided rope segments around the loop
-            val braidCount = 36
-            for (i in 0 until braidCount) {
-                val angle = (i.toFloat() / braidCount) * 2f * PI.toFloat()
-                val nextAngle = ((i + 0.55f) / braidCount) * 2f * PI.toFloat()
-                val p1 = Offset(
-                    center.x + cos(angle) * (ropeRadiusPx - 2.dp.toPx()),
-                    center.y + sin(angle) * (ropeRadiusPx - 2.dp.toPx())
-                )
-                val p2 = Offset(
-                    center.x + cos(nextAngle) * (ropeRadiusPx + 2.dp.toPx()),
-                    center.y + sin(nextAngle) * (ropeRadiusPx + 2.dp.toPx())
-                )
-                drawLine(
-                    color = if (i % 2 == 0) Color(0xFFFFE0A3) else Color(0xFF9E6624),
-                    start = p1,
-                    end = p2,
-                    strokeWidth = 2.6.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // 3. Draw magnetic field auras for placed stones
-            stones.forEach { stone ->
-                val sx = center.x + stone.x * half
-                val sy = center.y + stone.y * half
-                val fieldPx = stone.type.fieldRadiusNorm * stone.shieldFactor * half * fieldPulse
+            // Faint ghost outline of starting rope size when tightened inward
+            if (animatedRopeRadiusNorm < ROPE_RADIUS_NORM - 0.02f) {
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            stone.type.auraColor.copy(alpha = if (stone.isSnapped) 0.38f else 0.16f),
-                            Color.Transparent
-                        ),
-                        center = Offset(sx, sy),
-                        radius = fieldPx
-                    ),
-                    radius = fieldPx,
-                    center = Offset(sx, sy)
-                )
-                drawCircle(
-                    color = if (stone.isSnapped) {
-                        ClayCoral.copy(alpha = 0.72f)
-                    } else {
-                        stone.type.auraColor.copy(alpha = 0.28f)
-                    },
-                    radius = fieldPx * 0.72f,
-                    center = Offset(sx, sy),
+                    color = NeonAmber.copy(alpha = 0.16f),
+                    radius = maxRopeRadiusPx,
+                    center = center,
                     style = Stroke(
-                        width = if (stone.isSnapped) 2.4.dp.toPx() else 1.2.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+                        width = 1.4.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
                     )
                 )
             }
 
-            // 4. Live magnetic tension warning lines when aiming!
+            // Active cosmic-velvet playing arena inside the tightened braided rope
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(ArenaMatCenter, ArenaMatMid, ArenaMatOuter),
+                    center = center,
+                    radius = activeRopeRadiusPx
+                ),
+                radius = activeRopeRadiusPx,
+                center = center
+            )
+
+            // Subtle luminous radar spacing rings inside the active rope
+            drawCircle(
+                color = NeonCyan.copy(alpha = 0.11f),
+                radius = activeRopeRadiusPx * 0.66f,
+                center = center,
+                style = Stroke(
+                    width = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 10f))
+                )
+            )
+            drawCircle(
+                color = NeonCyan.copy(alpha = 0.09f),
+                radius = activeRopeRadiusPx * 0.33f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
+
+            // 2. Braided Golden Hemp Rope Loop (Shrinks dynamically after quiet rounds!)
+            val ropeStrokePx = 8.5.dp.toPx()
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.45f),
+                radius = activeRopeRadiusPx,
+                center = Offset(center.x, center.y + 3.dp.toPx()),
+                style = Stroke(width = ropeStrokePx)
+            )
+            drawCircle(
+                color = Color(0xFFD99B43),
+                radius = activeRopeRadiusPx,
+                center = center,
+                style = Stroke(width = ropeStrokePx)
+            )
+            val braidCount = 42
+            for (i in 0 until braidCount) {
+                val angle = (i.toFloat() / braidCount) * 2f * PI.toFloat()
+                val nextAngle = ((i + 0.55f) / braidCount) * 2f * PI.toFloat()
+                val p1 = Offset(
+                    center.x + cos(angle) * (activeRopeRadiusPx - 2.dp.toPx()),
+                    center.y + sin(angle) * (activeRopeRadiusPx - 2.dp.toPx())
+                )
+                val p2 = Offset(
+                    center.x + cos(nextAngle) * (activeRopeRadiusPx + 2.dp.toPx()),
+                    center.y + sin(nextAngle) * (activeRopeRadiusPx + 2.dp.toPx())
+                )
+                drawLine(
+                    color = if (i % 2 == 0) Color(0xFFFFE4A8) else Color(0xFF9C611D),
+                    start = p1,
+                    end = p2,
+                    strokeWidth = 2.4.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Glowing inward flash when rope tightens after a full quiet round
+            if (shrinkFlashProgress > 0.01f && shrinkFlashProgress < 0.99f) {
+                val flashAlpha = (1f - shrinkFlashProgress).coerceIn(0f, 1f)
+                drawCircle(
+                    color = NeonAmber.copy(alpha = flashAlpha * 0.72f),
+                    radius = activeRopeRadiusPx + (1f - shrinkFlashProgress) * 14.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = (5.dp.toPx() * flashAlpha).coerceAtLeast(1.2f))
+                )
+            }
+
+            // Expanding neon Magnetic Pulse energy wave sweeping across the arena
+            if (pulseWaveProgress > 0.01f && pulseWaveProgress < 0.99f) {
+                val waveAlpha = (1f - pulseWaveProgress).coerceIn(0f, 1f)
+                val waveR = activeRopeRadiusPx * (0.14f + pulseWaveProgress * 0.92f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            NeonMagenta.copy(alpha = waveAlpha * 0.28f),
+                            NeonCyan.copy(alpha = waveAlpha * 0.45f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = waveR.coerceAtLeast(8f)
+                    ),
+                    radius = waveR,
+                    center = center
+                )
+                drawCircle(
+                    color = NeonMagenta.copy(alpha = waveAlpha * 0.85f),
+                    radius = waveR,
+                    center = center,
+                    style = Stroke(width = (4.5.dp.toPx() * waveAlpha).coerceAtLeast(1f))
+                )
+                drawCircle(
+                    color = NeonCyan.copy(alpha = waveAlpha * 0.80f),
+                    radius = (waveR * 0.76f).coerceAtLeast(4f),
+                    center = center,
+                    style = Stroke(width = (2.8.dp.toPx() * waveAlpha).coerceAtLeast(1f))
+                )
+            }
+
+            // 3. Fluorescent Power-Scaled Magnetic Field Auras around placed Infinity Stones
+            stones.forEach { stone ->
+                if (activeReward != null && stone.id in collectedIds) return@forEach
+                val sx = center.x + stone.x * half
+                val sy = center.y + stone.y * half
+                drawTierMagneticAura(
+                    center = Offset(sx, sy),
+                    type = stone.type,
+                    halfPx = half,
+                    fieldPulse = fieldPulse,
+                    energySpin = energySpin,
+                    tugIntensity = maxOf(stone.tugIntensity, previewLinkByStoneId[stone.id]?.intensity ?: 0f),
+                    reducedMotion = reducedMotion
+                )
+            }
+
+            // 4. Live Aiming Magnetic Preview Ring & Power-Based Tension Arcs
             if (aimPointNorm != null) {
                 val ax = center.x + aimPointNorm.x * half
                 val ay = center.y + aimPointNorm.y * half
-                val aimShieldFactor = if (shieldActive) 0.52f else 1f
-                val aimFieldPx = aimStoneType.fieldRadiusNorm * aimShieldFactor * half
+                val aimFieldPx = aimStoneType.fieldRadiusNorm * half
 
-                // Aim magnetic pull ring
                 val dangerMax = previewLinks.maxOfOrNull { it.intensity } ?: 0f
                 val ringColor = when {
-                    dangerMax > 0.65f -> ClayCoral
-                    dangerMax > 0.30f -> ClayHoney
-                    shieldActive -> ClaySage
+                    dangerMax > 0.65f -> NeonMagenta
+                    dangerMax > 0.30f -> NeonAmber
                     else -> aimStoneType.auraColor
                 }
                 drawCircle(
-                    color = ringColor.copy(alpha = 0.15f),
+                    brush = Brush.radialGradient(
+                        colors = listOf(ringColor.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(ax, ay),
+                        radius = aimFieldPx
+                    ),
                     radius = aimFieldPx,
                     center = Offset(ax, ay)
                 )
                 drawCircle(
-                    color = ringColor.copy(alpha = 0.75f),
+                    color = ringColor.copy(alpha = 0.82f),
                     radius = aimFieldPx,
                     center = Offset(ax, ay),
                     style = Stroke(
@@ -930,59 +893,256 @@ private fun SnapRopeArenaCanvas(
                     )
                 )
 
-                // Magnetic pull tether lines to nearby stones
+                // Luminous neon tension arcs between aiming stone and nearby stones
                 previewLinks.forEach { link ->
                     val target = stones.firstOrNull { it.id == link.targetStoneId } ?: return@forEach
                     val tx = center.x + target.x * half
                     val ty = center.y + target.y * half
-                    val lineTint = if (link.intensity > 0.60f) ClayCoral else ClayHoney
+                    val lineTint = if (link.intensity > 0.58f) NeonMagenta else NeonAmber
                     drawLine(
-                        color = lineTint.copy(alpha = 0.35f + link.intensity * 0.6f),
+                        color = lineTint.copy(alpha = 0.42f + link.intensity * 0.58f),
                         start = Offset(ax, ay),
                         end = Offset(tx, ty),
-                        strokeWidth = (1.8f + link.intensity * 3.2f).dp.toPx(),
+                        strokeWidth = (2.dp.toPx() + link.intensity * 3.2.dp.toPx()),
                         cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f))
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 6f))
                     )
                 }
 
-                // Ghost preview stone at finger tip
-                drawMagneticStone(
-                    center = Offset(ax, ay),
+                // Glowing ghost preview gemstone at finger tip
+                val ghostJitter = if (!reducedMotion && dangerMax > 0.42f) {
+                    sin(wobblePhase) * dangerMax * 2.5.dp.toPx()
+                } else 0f
+                drawFluorescentInfinityStone(
+                    center = Offset(ax + ghostJitter, ay - ghostJitter * 0.5f),
                     radiusPx = aimStoneType.stoneRadiusNorm * half,
                     type = aimStoneType,
                     isSnapped = dangerMax > 0.72f,
-                    isGhost = true
+                    isGhost = true,
+                    tugGlow = dangerMax,
+                    fieldPulse = fieldPulse
                 )
             }
 
-            // 5. Render all placed 3D magnetic stones on the felt mat
+            // 5. Render Resting / Gliding Fluorescent Infinity Stones (with visible pre-snap wobble!)
             stones.forEach { stone ->
-                val sx = center.x + stone.x * half
-                val sy = center.y + stone.y * half
-                drawMagneticStone(
+                if (activeReward != null && stone.id in collectedIds) return@forEach
+                val previewLink = previewLinkByStoneId[stone.id]
+                val totalTug = maxOf(stone.tugIntensity, previewLink?.intensity ?: 0f)
+
+                var sx = center.x + stone.x * half
+                var sy = center.y + stone.y * half
+
+                if (!reducedMotion && totalTug > 0.08f) {
+                    val wobbleAmp = totalTug * 3.4.dp.toPx()
+                    val phase = wobblePhase + stone.id * 1.37f
+                    sx += sin(phase) * wobbleAmp
+                    sy += cos(phase * 1.3f) * wobbleAmp * 0.8f
+                    if (aimPointNorm != null && previewLink != null) {
+                        val ax = center.x + aimPointNorm.x * half
+                        val ay = center.y + aimPointNorm.y * half
+                        val dx = ax - sx
+                        val dy = ay - sy
+                        val d = hypot(dx, dy).coerceAtLeast(1f)
+                        val leanPx = previewLink.intensity * 4.5.dp.toPx()
+                        sx += (dx / d) * leanPx
+                        sy += (dy / d) * leanPx
+                    }
+                }
+
+                drawFluorescentInfinityStone(
                     center = Offset(sx, sy),
                     radiusPx = stone.type.stoneRadiusNorm * half,
                     type = stone.type,
                     isSnapped = stone.isSnapped,
-                    isGhost = false
+                    isGhost = false,
+                    tugGlow = totalTug,
+                    fieldPulse = fieldPulse
+                )
+            }
+
+            // 6. SNAP & COLLECTION SEQUENCE: Neon Shockwave + Sparks + Flying Cluster!
+            if (activeReward != null) {
+                val p = snapAnimProgress.coerceIn(0f, 1f)
+                val colCenter = Offset(
+                    center.x + activeReward.collisionX * half,
+                    center.y + activeReward.collisionY * half
+                )
+
+                // A. Magnetic Snap Shockwave & 12 Neon Sparks
+                if (p < 0.48f) {
+                    val shockT = (p / 0.48f).coerceIn(0f, 1f)
+                    val easeShock = FastOutSlowInEasing.transform(shockT)
+                    val ringAlpha = (1f - shockT).coerceIn(0f, 1f)
+                    val primaryRadius = 12.dp.toPx() + easeShock * half * 0.50f
+                    val secondaryRadius = 6.dp.toPx() + easeShock * half * 0.32f
+
+                    drawCircle(
+                        color = Color.White.copy(alpha = ringAlpha * 0.92f),
+                        radius = primaryRadius,
+                        center = colCenter,
+                        style = Stroke(width = (5.dp.toPx() * ringAlpha).coerceAtLeast(1f))
+                    )
+                    drawCircle(
+                        color = NeonAmber.copy(alpha = ringAlpha * 0.95f),
+                        radius = secondaryRadius,
+                        center = colCenter,
+                        style = Stroke(width = (3.5.dp.toPx() * ringAlpha).coerceAtLeast(1f))
+                    )
+
+                    val sparkCount = 12
+                    for (i in 0 until sparkCount) {
+                        val angle = (i.toFloat() / sparkCount) * 2f * PI.toFloat() + 0.18f
+                        val innerR = 8.dp.toPx() + easeShock * half * 0.14f
+                        val outerR = innerR + (18.dp.toPx() * ringAlpha)
+                        val sp1 = Offset(colCenter.x + cos(angle) * innerR, colCenter.y + sin(angle) * innerR)
+                        val sp2 = Offset(colCenter.x + cos(angle) * outerR, colCenter.y + sin(angle) * outerR)
+                        drawLine(
+                            color = when (i % 3) {
+                                0 -> NeonCyan.copy(alpha = ringAlpha)
+                                1 -> NeonMagenta.copy(alpha = ringAlpha)
+                                else -> Color.White.copy(alpha = ringAlpha)
+                            },
+                            start = sp1,
+                            end = sp2,
+                            strokeWidth = 2.8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                // B. Attached Cluster Flying Smoothly Toward the Collector's Score Badge!
+                val flyT = ((p - 0.16f) / 0.82f).coerceIn(0f, 1f)
+                val easedFly = FastOutSlowInEasing.transform(flyT)
+                val destOffset = Offset(
+                    x = center.x + collectorTargetNormX * half,
+                    y = center.y - half * 1.18f
+                )
+                val ctrlOffset = Offset(
+                    x = (colCenter.x + destOffset.x) * 0.5f + (colCenter.x - center.x) * 0.18f,
+                    y = minOf(colCenter.y, destOffset.y) - 18.dp.toPx()
+                )
+                val inv = 1f - easedFly
+                val clusterPos = Offset(
+                    x = inv * inv * colCenter.x + 2f * inv * easedFly * ctrlOffset.x + easedFly * easedFly * destOffset.x,
+                    y = inv * inv * colCenter.y + 2f * inv * easedFly * ctrlOffset.y + easedFly * easedFly * destOffset.y
+                )
+                val clusterScale = (1.12f - easedFly * 0.50f).coerceIn(0.45f, 1.15f)
+                val clusterAlpha = if (p > 0.86f) ((1f - p) / 0.14f).coerceIn(0f, 1f) else 1f
+
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            NeonAmber.copy(alpha = 0.62f * clusterAlpha),
+                            NeonMagenta.copy(alpha = 0.30f * clusterAlpha),
+                            Color.Transparent
+                        ),
+                        center = clusterPos,
+                        radius = 48.dp.toPx() * clusterScale
+                    ),
+                    radius = 48.dp.toPx() * clusterScale,
+                    center = clusterPos
+                )
+
+                activeReward.collectedStones.forEach { stone ->
+                    val relX = (stone.x - activeReward.collisionX) * half * (0.65f * clusterScale)
+                    val relY = (stone.y - activeReward.collisionY) * half * (0.65f * clusterScale)
+                    drawFluorescentInfinityStone(
+                        center = Offset(clusterPos.x + relX, clusterPos.y + relY),
+                        radiusPx = stone.type.stoneRadiusNorm * half * clusterScale,
+                        type = stone.type,
+                        isSnapped = p < 0.30f,
+                        isGhost = false,
+                        tugGlow = 0.9f,
+                        fieldPulse = fieldPulse,
+                        alphaOverride = clusterAlpha
+                    )
+                }
+            }
+        }
+
+        // Floating +Points Reward Pop-Up synced for every connected phone!
+        if (activeReward != null) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val p = snapAnimProgress.coerceIn(0f, 1f)
+                val popScale = when {
+                    p < 0.18f -> 0.5f + (p / 0.18f) * 0.68f
+                    p < 0.34f -> 1.18f - ((p - 0.18f) / 0.16f) * 0.18f
+                    else -> 1f
+                }
+                val popAlpha = when {
+                    p < 0.08f -> p / 0.08f
+                    p > 0.78f -> ((1f - p) / 0.22f).coerceIn(0f, 1f)
+                    else -> 1f
+                }
+                val normX = ((activeReward.collisionX + 1f) * 0.5f).coerceIn(0.18f, 0.78f)
+                val normY = ((activeReward.collisionY + 1f) * 0.5f).coerceIn(0.22f, 0.78f)
+                val floatLiftFraction = FastOutSlowInEasing.transform(p) * 0.24f
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .graphicsLayer {
+                            translationX = (normX * maxWidth.toPx()) - 48.dp.toPx()
+                            translationY = ((normY - floatLiftFraction).coerceAtLeast(0.04f) * maxHeight.toPx()) - 24.dp.toPx()
+                            scaleX = popScale
+                            scaleY = popScale
+                            alpha = popAlpha
+                        }
+                        .claymorphic(
+                            cornerRadius = 20.dp,
+                            surfaceColor = if (activeReward.pointsEarned >= 100) NeonMagenta else ClayHoney,
+                            elevation = 10.dp,
+                            ledgeDepth = 3.5.dp
+                        )
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text3D(
+                        text = "+${activeReward.pointsEarned} pts!",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = 18.sp
+                        ),
+                        textColor = Color.White,
+                        depthDp = 1.4.dp
+                    )
+                }
+            }
+        }
+
+        // Live remote aiming pill
+        if (remoteAimingName != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp)
+                    .clip(CircleShape)
+                    .background(NeonMagenta.copy(alpha = 0.90f))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text3D(
+                    text = "$remoteAimingName is aiming…",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    textColor = Color.White,
+                    depthDp = 0.6.dp
                 )
             }
         }
 
-        // Empty-board friendly hint for first turn
-        if (stones.isEmpty() && aimPointNorm == null) {
+        // Empty-board friendly prompt
+        if (stones.isEmpty() && aimPointNorm == null && activeReward == null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(ClayVanillaLight.copy(alpha = 0.88f))
+                    .background(ArenaTraySurface.copy(alpha = 0.88f))
+                    .border(1.dp, NeonCyan.copy(alpha = 0.40f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
-                ClayTextOnLight(
-                    text = "Tap or drag inside the rope!",
+                Text3D(
+                    text = waitingLabel,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    textColor = ClayDeepTealInk,
+                    textColor = Color.White,
                     depthDp = 0.dp
                 )
             }
@@ -990,74 +1150,314 @@ private fun SnapRopeArenaCanvas(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMagneticStone(
+/**
+ * Renders neon fluorescent power-scaled magnetic field auras around placed Infinity Stones:
+ * - Normal (#00F0FF): subtle electric cyan halo ring
+ * - Silver (#39FF14): glowing fluorescent lime energy field
+ * - Golden (#FFBE0B): radiant double solar-amber pulse rings
+ * - Diamond (#FF007F / #B5179E): intense pulsing neon magenta-violet aura + orbiting plasma sparks
+ */
+private fun DrawScope.drawTierMagneticAura(
+    center: Offset,
+    type: MagnetStoneType,
+    halfPx: Float,
+    fieldPulse: Float,
+    energySpin: Float,
+    tugIntensity: Float,
+    reducedMotion: Boolean
+) {
+    val fieldPx = type.fieldRadiusNorm * halfPx * (if (type == MagnetStoneType.DIAMOND) fieldPulse else 1f)
+    val tugBoost = tugIntensity * 0.16f
+
+    when (type) {
+        MagnetStoneType.NORMAL -> {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(type.auraColor.copy(alpha = 0.14f + tugBoost * 0.6f), Color.Transparent),
+                    center = center,
+                    radius = fieldPx
+                ),
+                radius = fieldPx,
+                center = center
+            )
+            drawCircle(
+                color = type.auraColor.copy(alpha = 0.28f + tugBoost),
+                radius = fieldPx * 0.86f,
+                center = center,
+                style = Stroke(
+                    width = 1.1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f))
+                )
+            )
+        }
+        MagnetStoneType.SILVER -> {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(type.auraColor.copy(alpha = 0.20f + tugBoost), Color.Transparent),
+                    center = center,
+                    radius = fieldPx
+                ),
+                radius = fieldPx,
+                center = center
+            )
+            drawCircle(
+                color = type.auraColor.copy(alpha = 0.44f + tugBoost),
+                radius = fieldPx * 0.84f,
+                center = center,
+                style = Stroke(
+                    width = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f))
+                )
+            )
+        }
+        MagnetStoneType.GOLDEN -> {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        type.primaryColor.copy(alpha = 0.26f + tugBoost),
+                        type.auraColor.copy(alpha = 0.12f + tugBoost * 0.5f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = fieldPx
+                ),
+                radius = fieldPx,
+                center = center
+            )
+            drawCircle(
+                color = type.primaryColor.copy(alpha = 0.54f + tugBoost),
+                radius = fieldPx * 0.84f * fieldPulse,
+                center = center,
+                style = Stroke(
+                    width = 1.8.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(11f, 6f))
+                )
+            )
+            drawCircle(
+                color = type.highlightColor.copy(alpha = 0.40f),
+                radius = fieldPx * 0.48f,
+                center = center,
+                style = Stroke(width = 1.1.dp.toPx())
+            )
+        }
+        MagnetStoneType.DIAMOND -> {
+            // Intense pulsing Neon Magenta / Violet energy field + orbiting plasma sparks!
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        type.primaryColor.copy(alpha = 0.34f + tugBoost),
+                        type.deepColor.copy(alpha = 0.18f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = fieldPx
+                ),
+                radius = fieldPx,
+                center = center
+            )
+            drawCircle(
+                color = type.primaryColor.copy(alpha = 0.72f + tugBoost),
+                radius = fieldPx * 0.88f,
+                center = center,
+                style = Stroke(
+                    width = 2.2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 6f))
+                )
+            )
+            drawCircle(
+                color = type.highlightColor.copy(alpha = 0.55f),
+                radius = fieldPx * 0.54f * (2f - fieldPulse),
+                center = center,
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+            if (!reducedMotion) {
+                val sparkOrbit = fieldPx * 0.74f
+                for (i in 0 until 6) {
+                    val a = energySpin + (i * (2f * PI.toFloat()) / 6f)
+                    val px = center.x + cos(a) * sparkOrbit
+                    val py = center.y + sin(a) * sparkOrbit
+                    drawCircle(
+                        color = type.primaryColor.copy(alpha = 0.45f),
+                        radius = 5.dp.toPx(),
+                        center = Offset(px, py)
+                    )
+                    drawCircle(
+                        color = if (i % 2 == 0) Color.White.copy(alpha = 0.92f) else type.highlightColor,
+                        radius = 2.4.dp.toPx(),
+                        center = Offset(px, py)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Renders vibrant glowing fluorescent Infinity Stones with outer neon bloom halos,
+ * faceted crystalline geometry, luminous inner cores, and crisp white specular glints!
+ */
+private fun DrawScope.drawFluorescentInfinityStone(
     center: Offset,
     radiusPx: Float,
     type: MagnetStoneType,
     isSnapped: Boolean,
-    isGhost: Boolean
+    isGhost: Boolean,
+    tugGlow: Float = 0f,
+    fieldPulse: Float = 1f,
+    alphaOverride: Float? = null
 ) {
-    val alpha = if (isGhost) 0.78f else 1f
+    val alpha = alphaOverride ?: if (isGhost) 0.82f else 1f
+    val bloomMult = when (type) {
+        MagnetStoneType.DIAMOND -> 2.35f * fieldPulse
+        MagnetStoneType.GOLDEN -> 2.05f
+        MagnetStoneType.SILVER -> 1.85f
+        MagnetStoneType.NORMAL -> 1.72f
+    } + tugGlow * 0.35f
 
-    // Cast shadow
+    // 1. Vibrant Outer Fluorescent Neon Bloom Halo
     drawCircle(
-        color = ClayTealShadow.copy(alpha = 0.30f * alpha),
-        radius = radiusPx,
-        center = Offset(center.x, center.y + 3.dp.toPx())
+        brush = Brush.radialGradient(
+            colors = listOf(
+                type.primaryColor.copy(alpha = (0.58f + tugGlow * 0.25f) * alpha),
+                type.deepColor.copy(alpha = 0.26f * alpha),
+                Color.Transparent
+            ),
+            center = center,
+            radius = radiusPx * bloomMult
+        ),
+        radius = radiusPx * bloomMult,
+        center = center
     )
 
     if (type == MagnetStoneType.DIAMOND) {
-        // Faceted crystalline Diamond gem silhouette!
-        val path = Path().apply {
-            moveTo(center.x, center.y - radiusPx * 1.08f)
-            lineTo(center.x + radiusPx * 1.02f, center.y)
-            lineTo(center.x, center.y + radiusPx * 1.08f)
-            lineTo(center.x - radiusPx * 1.02f, center.y)
+        // Ultra-bright faceted Neon Magenta / Violet Diamond Crystal!
+        val outer = Path().apply {
+            moveTo(center.x, center.y - radiusPx * 1.18f)
+            lineTo(center.x + radiusPx * 1.06f, center.y)
+            lineTo(center.x, center.y + radiusPx * 1.18f)
+            lineTo(center.x - radiusPx * 1.06f, center.y)
             close()
         }
+        val innerCrown = Path().apply {
+            moveTo(center.x, center.y - radiusPx * 0.62f)
+            lineTo(center.x + radiusPx * 0.56f, center.y)
+            lineTo(center.x, center.y + radiusPx * 0.62f)
+            lineTo(center.x - radiusPx * 0.56f, center.y)
+            close()
+        }
+
         drawPath(
-            path = path,
+            path = outer,
             brush = Brush.radialGradient(
-                colors = listOf(type.highlightColor, type.primaryColor, type.deepColor),
-                center = Offset(center.x - radiusPx * 0.25f, center.y - radiusPx * 0.25f),
-                radius = radiusPx * 1.5f
+                colors = listOf(Color.White, type.highlightColor, type.primaryColor, type.deepColor),
+                center = Offset(center.x - radiusPx * 0.22f, center.y - radiusPx * 0.25f),
+                radius = radiusPx * 1.55f
             ),
             alpha = alpha
         )
+        // Faceted crystal lines connecting outer vertices to inner crown
+        val facetAlpha = 0.68f * alpha
         drawPath(
-            path = path,
-            color = if (isSnapped) ClayCoral else Color.White.copy(alpha = 0.90f * alpha),
+            path = innerCrown,
+            color = Color.White.copy(alpha = facetAlpha),
+            style = Stroke(width = 1.2.dp.toPx())
+        )
+        drawLine(
+            color = Color.White.copy(alpha = facetAlpha),
+            start = Offset(center.x, center.y - radiusPx * 1.18f),
+            end = Offset(center.x, center.y - radiusPx * 0.62f),
+            strokeWidth = 1.1.dp.toPx()
+        )
+        drawLine(
+            color = Color.White.copy(alpha = facetAlpha),
+            start = Offset(center.x + radiusPx * 1.06f, center.y),
+            end = Offset(center.x + radiusPx * 0.56f, center.y),
+            strokeWidth = 1.1.dp.toPx()
+        )
+        drawLine(
+            color = Color.White.copy(alpha = facetAlpha),
+            start = Offset(center.x, center.y + radiusPx * 1.18f),
+            end = Offset(center.x, center.y + radiusPx * 0.62f),
+            strokeWidth = 1.1.dp.toPx()
+        )
+        drawLine(
+            color = Color.White.copy(alpha = facetAlpha),
+            start = Offset(center.x - radiusPx * 1.06f, center.y),
+            end = Offset(center.x - radiusPx * 0.56f, center.y),
+            strokeWidth = 1.1.dp.toPx()
+        )
+        // Crisp luminous crystal rim
+        drawPath(
+            path = outer,
+            color = if (isSnapped) NeonAmber else Color.White.copy(alpha = 0.96f * alpha),
             style = Stroke(width = if (isSnapped) 2.8.dp.toPx() else 1.8.dp.toPx())
         )
-        // Sparkling inner facet highlight
-        drawCircle(
-            color = Color.White.copy(alpha = 0.85f * alpha),
-            radius = radiusPx * 0.22f,
-            center = Offset(center.x - radiusPx * 0.18f, center.y - radiusPx * 0.22f)
+        // 4-point star glint highlight
+        val glintX = center.x - radiusPx * 0.20f
+        val glintY = center.y - radiusPx * 0.26f
+        val glintLen = radiusPx * 0.36f
+        drawLine(
+            color = Color.White.copy(alpha = 0.96f * alpha),
+            start = Offset(glintX - glintLen, glintY),
+            end = Offset(glintX + glintLen, glintY),
+            strokeWidth = 1.7.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color.White.copy(alpha = 0.96f * alpha),
+            start = Offset(glintX, glintY - glintLen),
+            end = Offset(glintX, glintY + glintLen),
+            strokeWidth = 1.7.dp.toPx(),
+            cap = StrokeCap.Round
         )
     } else {
-        // Smooth polished 3D clay-metal magnetic orb
-        drawCircle(
+        // Brilliant-cut octagonal fluorescent gemstone for Normal (Cyan), Silver (Lime), Golden (Solar Amber)
+        val sides = 8
+        val gemPath = Path().apply {
+            for (i in 0 until sides) {
+                val angle = (i.toFloat() / sides) * 2f * PI.toFloat() - (PI.toFloat() / 8f)
+                val x = center.x + cos(angle) * radiusPx
+                val y = center.y + sin(angle) * radiusPx
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+        val innerFacetPath = Path().apply {
+            for (i in 0 until sides) {
+                val angle = (i.toFloat() / sides) * 2f * PI.toFloat() - (PI.toFloat() / 8f)
+                val x = center.x + cos(angle) * (radiusPx * 0.56f)
+                val y = center.y + sin(angle) * (radiusPx * 0.56f)
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+
+        drawPath(
+            path = gemPath,
             brush = Brush.radialGradient(
-                colors = listOf(type.highlightColor, type.primaryColor, type.deepColor),
-                center = Offset(center.x - radiusPx * 0.3f, center.y - radiusPx * 0.3f),
-                radius = radiusPx * 1.45f
+                colors = listOf(Color.White, type.highlightColor, type.primaryColor, type.deepColor),
+                center = Offset(center.x - radiusPx * 0.28f, center.y - radiusPx * 0.28f),
+                radius = radiusPx * 1.48f
             ),
-            radius = radiusPx,
-            center = center,
             alpha = alpha
         )
-        drawCircle(
-            color = if (isSnapped) ClayCoral else Color.White.copy(alpha = 0.78f * alpha),
-            radius = radiusPx - 0.8.dp.toPx(),
-            center = center,
-            style = Stroke(width = if (isSnapped) 2.8.dp.toPx() else 1.4.dp.toPx())
+        // Inner luminous table facet
+        drawPath(
+            path = innerFacetPath,
+            color = Color.White.copy(alpha = 0.42f * alpha),
+            style = Stroke(width = 1.dp.toPx())
         )
-        // Specular gloss dot
+        // Neon crisp outer gem border
+        drawPath(
+            path = gemPath,
+            color = if (isSnapped) Color.White else type.highlightColor.copy(alpha = 0.92f * alpha),
+            style = Stroke(width = if (isSnapped) 2.8.dp.toPx() else 1.5.dp.toPx())
+        )
+        // Specular jewel highlight dot
         drawCircle(
-            color = Color.White.copy(alpha = 0.72f * alpha),
-            radius = radiusPx * 0.24f,
-            center = Offset(center.x - radiusPx * 0.30f, center.y - radiusPx * 0.30f)
+            color = Color.White.copy(alpha = 0.90f * alpha),
+            radius = radiusPx * 0.23f,
+            center = Offset(center.x - radiusPx * 0.28f, center.y - radiusPx * 0.28f)
         )
     }
 }
@@ -1068,12 +1468,23 @@ private fun SnapRopePlayerScoreCard(
     profile: UserProfileEntity?,
     isCurrent: Boolean,
     isWinner: Boolean,
+    isCelebrating: Boolean,
+    reducedMotion: Boolean,
     clayColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val animatedScore by animateIntAsState(
+        targetValue = player.score,
+        animationSpec = tween(durationMillis = if (reducedMotion) 120 else 650, easing = FastOutSlowInEasing),
+        label = "snap_score_counter_${player.member.name}"
+    )
     val scale by animateFloatAsState(
-        targetValue = if (isCurrent || isWinner) 1.03f else 0.97f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 420f),
+        targetValue = when {
+            isCelebrating && !reducedMotion -> 1.08f
+            isCurrent || isWinner -> 1.03f
+            else -> 0.97f
+        },
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
         label = "snap_player_scale_${player.member.name}"
     )
 
@@ -1084,72 +1495,58 @@ private fun SnapRopePlayerScoreCard(
                 scaleY = scale
             }
             .claymorphic(
-                cornerRadius = 20.dp,
+                cornerRadius = 18.dp,
                 surfaceColor = clayColor,
-                elevation = if (isCurrent || isWinner) 10.dp else 5.dp,
+                elevation = if (isCurrent || isWinner || isCelebrating) 10.dp else 5.dp,
                 shadowTint = ClayTealShadow,
-                ledgeDepth = 3.5.dp
+                ledgeDepth = 3.dp
             )
             .then(
-                if (isCurrent || isWinner) {
-                    Modifier.border(2.2.dp, ClayHoneyLight, RoundedCornerShape(20.dp))
+                if (isCurrent || isWinner || isCelebrating) {
+                    Modifier.border(
+                        width = if (isCelebrating) 2.6.dp else 2.dp,
+                        color = if (isCelebrating) Color.White else ClayHoneyLight,
+                        shape = RoundedCornerShape(18.dp)
+                    )
                 } else Modifier
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(horizontal = 7.dp, vertical = 6.dp)
             .testTag("snap_rope_score_${player.member.name.lowercase()}")
     ) {
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                FamilyMemberAvatar(
-                    member = player.member,
-                    customPhotoUri = profile?.customPhotoUri,
-                    size = 28.dp,
-                    showBadge = false
-                )
+            FamilyMemberAvatar(
+                member = player.member,
+                customPhotoUri = profile?.customPhotoUri,
+                size = 28.dp,
+                showBadge = false
+            )
+            Column(modifier = Modifier.weight(1f)) {
                 Text3D(
                     text = player.member.title,
-                    style = MaterialTheme.typography.labelMedium.copy(
+                    style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.5.sp
+                        fontSize = 11.sp
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    depthDp = 0.8.dp
+                    depthDp = 0.7.dp
                 )
-                if (player.hasMagnetShield) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = "Has Lucky Magnet Shield",
-                        tint = ClayVanillaLight,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+                Text3D(
+                    text = "$animatedScore pts",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.5.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    textColor = ClayVanillaLight,
+                    maxLines = 1,
+                    depthDp = 0.9.dp
+                )
             }
-            Text3D(
-                text = "${player.score} pts",
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Black,
-                    fontSize = 15.sp
-                ),
-                textColor = ClayVanillaLight,
-                depthDp = 1.dp
-            )
-            Text3D(
-                text = "${player.totalStonesLeft} left",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                textColor = ClayVanillaLight.copy(alpha = 0.90f),
-                depthDp = 0.5.dp
-            )
         }
     }
 }
@@ -1174,22 +1571,19 @@ private fun StonePouchTile(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (remaining > 0) 1f else 0.42f
+                alpha = if (remaining > 0) 1f else 0.35f
             }
-            .claymorphic(
-                cornerRadius = 18.dp,
-                surfaceColor = if (selected) stoneType.primaryColor else ClayVanillaLight,
-                elevation = if (selected) 9.dp else 4.dp,
-                shadowTint = ClayTealShadow,
-                ledgeDepth = if (selected) 3.5.dp else 2.dp
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (selected) stoneType.primaryColor.copy(alpha = 0.22f) else ArenaTrayTileBg
             )
-            .then(
-                if (selected) {
-                    Modifier.border(2.dp, Color.White, RoundedCornerShape(18.dp))
-                } else Modifier
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) stoneType.primaryColor else stoneType.primaryColor.copy(alpha = 0.34f),
+                shape = RoundedCornerShape(16.dp)
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp)
+            .padding(horizontal = 4.dp, vertical = 7.dp)
             .testTag("snap_rope_stone_${stoneType.name.lowercase()}"),
         contentAlignment = Alignment.Center
     ) {
@@ -1197,125 +1591,42 @@ private fun StonePouchTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
+            // Glowing Neon Gem Thumbnail
             Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(stoneType.highlightColor, stoneType.primaryColor, stoneType.deepColor)
-                        )
-                    )
-                    .border(1.4.dp, Color.White, CircleShape),
+                modifier = Modifier.size(34.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (stoneType == MagnetStoneType.DIAMOND) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                } else {
-                    Text3D(
-                        text = "${stoneType.points}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
-                        ),
-                        depthDp = 0.5.dp
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawFluorescentInfinityStone(
+                        center = Offset(size.width / 2f, size.height / 2f),
+                        radiusPx = size.minDimension * 0.34f,
+                        type = stoneType,
+                        isSnapped = selected,
+                        isGhost = false,
+                        tugGlow = if (selected) 0.5f else 0f
                     )
                 }
             }
-            if (selected) {
-                Text3D(
-                    text = stoneType.shortName,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 10.5.sp
-                    ),
-                    maxLines = 1,
-                    depthDp = 0.7.dp
-                )
-                Text3D(
-                    text = "${stoneType.points}pt • ×$remaining",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp
-                    ),
-                    textColor = ClayVanillaLight,
-                    maxLines = 1,
-                    depthDp = 0.5.dp
-                )
-            } else {
-                ClayTextOnLight(
-                    text = stoneType.shortName,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 10.5.sp
-                    ),
-                    textColor = ClayDeepTealInk,
-                    maxLines = 1,
-                    depthDp = 0.dp
-                )
-                ClayTextOnLight(
-                    text = "${stoneType.points}pt • ×$remaining",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp
-                    ),
-                    textColor = ClayMutedInk,
-                    maxLines = 1,
-                    depthDp = 0.dp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SnapSubModeChip(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    activeColor: Color,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .height(32.dp)
-            .clip(CircleShape)
-            .background(if (selected) activeColor else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) ClayTextCream else ClayMutedInk,
-                modifier = Modifier.size(14.dp)
+            Text3D(
+                text = stoneType.shortName,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 10.5.sp
+                ),
+                textColor = if (selected) Color.White else stoneType.highlightColor,
+                maxLines = 1,
+                depthDp = 0.4.dp
             )
-            if (selected) {
-                Text3D(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    depthDp = 0.6.dp
-                )
-            } else {
-                ClayTextOnLight(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    textColor = ClayMutedInk,
-                    depthDp = 0.dp
-                )
-            }
+            Text3D(
+                text = "${stoneType.points}pt • ×$remaining",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp
+                ),
+                textColor = Color(0xFFCBD5E1),
+                maxLines = 1,
+                depthDp = 0.dp
+            )
         }
     }
 }
