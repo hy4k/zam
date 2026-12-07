@@ -168,7 +168,7 @@ fun AvatarLoginScreen(
         listOf(
             FamilyLoginAccount(
                 member = FamilyMemberId.ZAYN,
-                username = "Zzayn",
+                username = "zayn",
                 displayLabel = "Zayn Adam",
                 magicalTitle = "Sky Captain",
                 accentColor = MagicGoldPrimary

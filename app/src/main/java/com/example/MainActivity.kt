@@ -224,29 +224,26 @@ private fun KinNestAppRoot(
             is CallPhase.Active,
             is CallPhase.Reconnecting -> {
                 if (!currentRoute.contains("ActiveCall")) {
+                    // Pop any IncomingCall overlay cleanly before pushing ActiveCall
+                    // without invoking typed popUpTo on a potentially absent destination.
+                    while (navController.currentDestination?.route?.contains("IncomingCall") == true) {
+                        if (!navController.popBackStack()) break
+                    }
                     navController.navigate(KinNestRoute.ActiveCall) {
-                        // Always pop IncomingCall off the backstack when accepting/entering a call
-                        // so ending the call never pops back onto a stale IncomingCall screen.
-                        if (currentRoute.contains("IncomingCall")) {
-                            popUpTo<KinNestRoute.IncomingCall> { inclusive = true }
-                        }
                         launchSingleTop = true
                     }
                 }
             }
             is CallPhase.Idle,
             is CallPhase.Ended -> {
-                // Pop all call overlays (both ActiveCall and any leftover IncomingCall) cleanly
-                if (currentRoute.contains("ActiveCall") || currentRoute.contains("IncomingCall")) {
-                    runCatching { navController.popBackStack<KinNestRoute.ActiveCall>(inclusive = true) }
-                    runCatching { navController.popBackStack<KinNestRoute.IncomingCall>(inclusive = true) }
-                    while (
-                        navController.currentDestination?.route?.let {
-                            it.contains("ActiveCall") || it.contains("IncomingCall")
-                        } == true
-                    ) {
-                        if (!navController.popBackStack()) break
-                    }
+                // Pop all active call overlays cleanly without passing hashed route IDs
+                // to popBackStack<T>() when that destination is not on the backstack.
+                while (
+                    navController.currentDestination?.route?.let {
+                        it.contains("ActiveCall") || it.contains("IncomingCall")
+                    } == true
+                ) {
+                    if (!navController.popBackStack()) break
                 }
             }
         }
@@ -325,8 +322,11 @@ private fun KinNestAppRoot(
                                     username = username,
                                     password = password,
                                     onLoginSuccess = {
-                                        navController.navigate(KinNestRoute.Workspace(0)) {
-                                            popUpTo<KinNestRoute.LoginPortal> { inclusive = true }
+                                        if (navController.currentDestination?.route?.contains("LoginPortal") == true) {
+                                            navController.navigate(KinNestRoute.Workspace(0)) {
+                                                popUpTo(navController.graph.id) { inclusive = true }
+                                                launchSingleTop = true
+                                            }
                                         }
                                     }
                                 )
@@ -644,7 +644,9 @@ private fun KinNestAppRoot(
                         val ringing = callState.phase as? CallPhase.RingingIncoming
                         if (ringing == null) {
                             LaunchedEffect(Unit) {
-                                navController.popBackStack<KinNestRoute.IncomingCall>(inclusive = true)
+                                if (navController.currentDestination?.route?.contains("IncomingCall") == true) {
+                                    navController.popBackStack()
+                                }
                             }
                             Box(modifier = Modifier.fillMaxSize())
                         } else {
@@ -657,7 +659,9 @@ private fun KinNestAppRoot(
                                 onAcceptVoiceOnly = { viewModel.acceptIncomingCall(joinWithVideo = false) },
                                 onDecline = {
                                     viewModel.declineIncomingCall()
-                                    navController.popBackStack<KinNestRoute.IncomingCall>(inclusive = true)
+                                    if (navController.currentDestination?.route?.contains("IncomingCall") == true) {
+                                        navController.popBackStack()
+                                    }
                                 }
                             )
                         }
@@ -696,7 +700,8 @@ private fun KinNestAppRoot(
                             onSignOut = {
                                 viewModel.signOut()
                                 navController.navigate(KinNestRoute.LoginPortal) {
-                                    popUpTo(0) { inclusive = true }
+                                    popUpTo(navController.graph.id) { inclusive = true }
+                                    launchSingleTop = true
                                 }
                             }
                         )

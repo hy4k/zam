@@ -299,7 +299,7 @@ CREATE TABLE IF NOT EXISTS public.family_accounts (
 
 INSERT INTO public.family_accounts (member_id, username, password_hash, display_name)
 VALUES
-    ('ZAYN',    'Zzayn',   crypt('0204', gen_salt('bf')), 'Zayn Adam'),
+    ('ZAYN',    'zayn',    crypt('0204', gen_salt('bf')), 'Zayn Adam'),
     ('MAFITHA', 'mafitha', crypt('4249', gen_salt('bf')), 'Mafitha'),
     ('MITHUN',  'mithun',  crypt('8509', gen_salt('bf')), 'Mithun')
 ON CONFLICT (member_id) DO UPDATE SET
