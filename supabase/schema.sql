@@ -1,14 +1,19 @@
 -- =============================================================================
--- Holy Moly ! (A12 E) — Complete Supabase Backend Schema & Storage Setup
--- Run this entire script ONCE in Supabase Dashboard -> SQL Editor -> New Query
+-- Holy Moly ! — Complete Supabase Backend Schema, Realtime & Storage Setup
+-- Run this entire script ONCE (or re-run safely anytime — 100% idempotent!)
+-- in Supabase Dashboard -> SQL Editor -> New Query
+--
 -- Covers every active feature:
---   1. family_profiles    (Profile pics, badges, display names, halo colors)
---   2. family_messages    (Chat text, Walkie-Talkie voice notes, photos/videos, reactions)
---   3. xoxo_games         (Live 2-of-3 XOXO board state, turn, scores, round)
---   4. family_presence    (Live Online / Offline & last-seen status)
---   5. family_parent_logs (Mithun & Mafitha PIN-protected grown-up logs)
---   6. family_call_logs   (Group & 1-on-1 live video call history)
---   7. Storage Bucket     ('family-media' for avatars, walkie-talkie clips, chat media)
+--   1. family_profiles     (Profile pics, badges, display names, halo colors)
+--   2. family_messages     (Chat text, voice notes, photos/videos, reactions, fallback snapshots)
+--   3. xoxo_games          (Live 2-of-3 XOXO board state, turn, scores, round)
+--   4. family_presence     (Live Online / Away / Busy / Offline, status_note, last_seen_ms)
+--   5. family_parent_logs  (Mithun & Mafitha PIN-protected grown-up logs)
+--   6. family_call_logs    (Group & 1-on-1 live video/voice call history)
+--   7. family_live_states  (Dedicated live state for Holy Moly Island, Snap Rope!, Sky Catch, Play Hub)
+--   8. Storage Bucket      ('family-media' for avatars/, island/, chat/, voice/)
+--   9. family_accounts     (Salted bcrypt PIN auth via verify_family_login RPC)
+--  10. Realtime Publication (Postgres changes enabled for live multi-device sync)
 -- =============================================================================
 
 -- 1. Family Profiles (Profile pictures, daily badges, roles)
@@ -29,7 +34,7 @@ VALUES
     ('ZAYN', 'Zayn Adam', 'Explorer', 'ROCKET', 4294688548)
 ON CONFLICT (member_id) DO NOTHING;
 
--- 2. Family Chat Messages & Walkie-Talkie Voice Clips
+-- 2. Family Chat Messages & Voice Clips
 CREATE TABLE IF NOT EXISTS public.family_messages (
     id TEXT PRIMARY KEY,
     thread_id TEXT NOT NULL DEFAULT 'family_group',
@@ -69,18 +74,26 @@ INSERT INTO public.xoxo_games (id, player_x, player_o)
 VALUES ('family_main', 'MITHUN', 'ZAYN')
 ON CONFLICT (id) DO NOTHING;
 
--- 4. Live Family Online / Offline Presence
+-- 4. Live Family Presence (Online / Away / Busy / Offline + Status Note)
 CREATE TABLE IF NOT EXISTS public.family_presence (
     member_id TEXT PRIMARY KEY CHECK (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN')),
     is_online BOOLEAN NOT NULL DEFAULT FALSE,
+    availability TEXT NOT NULL DEFAULT 'OFFLINE' CHECK (availability IN ('ONLINE', 'AWAY', 'BUSY', 'OFFLINE')),
+    status_note TEXT,
     last_seen_ms BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT
 );
 
-INSERT INTO public.family_presence (member_id, is_online)
+-- Safe migration for existing installations that created family_presence earlier
+ALTER TABLE public.family_presence
+    ADD COLUMN IF NOT EXISTS availability TEXT NOT NULL DEFAULT 'OFFLINE';
+ALTER TABLE public.family_presence
+    ADD COLUMN IF NOT EXISTS status_note TEXT;
+
+INSERT INTO public.family_presence (member_id, is_online, availability)
 VALUES
-    ('MITHUN', FALSE),
-    ('MAFITHA', FALSE),
-    ('ZAYN', FALSE)
+    ('MITHUN', FALSE, 'OFFLINE'),
+    ('MAFITHA', FALSE, 'OFFLINE'),
+    ('ZAYN', FALSE, 'OFFLINE')
 ON CONFLICT (member_id) DO NOTHING;
 
 -- 5. Parent Settings — Mithun & Mafitha's Grown-Up Log
@@ -105,6 +118,30 @@ CREATE TABLE IF NOT EXISTS public.family_call_logs (
     started_at_ms BIGINT NOT NULL
 );
 
+-- 7. Dedicated Live Shared Room & World States:
+--    - 'holy_moly_island' : Shared Family Stars, unlocked island toys, parachute drops & missions
+--    - 'play_hub'         : Active shared game tab across all phones
+--    - 'snap_rope'        : Live Snap Rope! Infinity Stones board, turns, rope radius, scores
+--    - 'sky_catch'        : Live Sky Catch co-op match state & family scores
+CREATE TABLE IF NOT EXISTS public.family_live_states (
+    room_key TEXT PRIMARY KEY CHECK (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch')),
+    sender_id TEXT NOT NULL CHECK (sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN')),
+    state_json TEXT NOT NULL,
+    updated_at_ms BIGINT NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_family_live_states_updated
+    ON public.family_live_states (updated_at_ms DESC);
+
+INSERT INTO public.family_live_states (room_key, sender_id, state_json, updated_at_ms)
+VALUES (
+    'holy_moly_island',
+    'MITHUN',
+    '{"familyStars":60,"unlockedToys":[],"drops":[],"totalMissionsCompleted":0,"totalFireworksLaunched":0,"lastPlaneFlyoverId":0,"lastToyTriggerId":0,"statusBanner":"Tap the sky for live fireworks or drop a mystery parachute!","lastUpdatedMs":1}',
+    1
+)
+ON CONFLICT (room_key) DO NOTHING;
+
 -- =============================================================================
 -- Row Level Security (RLS) Policies for Equipment-Assigned 3-Person Family App
 -- =============================================================================
@@ -114,6 +151,7 @@ ALTER TABLE public.xoxo_games ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.family_presence ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.family_parent_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.family_call_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.family_live_states ENABLE ROW LEVEL SECURITY;
 
 -- Profiles policies
 DROP POLICY IF EXISTS "family_profiles_select" ON public.family_profiles;
@@ -194,8 +232,29 @@ DROP POLICY IF EXISTS "family_call_logs_insert" ON public.family_call_logs;
 CREATE POLICY "family_call_logs_insert" ON public.family_call_logs
     FOR INSERT WITH CHECK (caller_id IN ('MITHUN', 'MAFITHA', 'ZAYN'));
 
+-- Live states policies (Holy Moly Island + Snap Rope! + Sky Catch + Play Hub)
+DROP POLICY IF EXISTS "family_live_states_select" ON public.family_live_states;
+CREATE POLICY "family_live_states_select" ON public.family_live_states
+    FOR SELECT USING (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch'));
+
+DROP POLICY IF EXISTS "family_live_states_insert" ON public.family_live_states;
+CREATE POLICY "family_live_states_insert" ON public.family_live_states
+    FOR INSERT WITH CHECK (
+        room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch')
+        AND sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN')
+    );
+
+DROP POLICY IF EXISTS "family_live_states_update" ON public.family_live_states;
+CREATE POLICY "family_live_states_update" ON public.family_live_states
+    FOR UPDATE USING (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch'))
+    WITH CHECK (
+        room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch')
+        AND sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN')
+    );
+
 -- =============================================================================
--- 7. Supabase Storage Bucket ('family-media') for Profile Pics, Voice & Chat Media
+-- 8. Supabase Storage Bucket ('family-media') for Avatars, Island Photo Peeks, Voice & Chat
+--    Paths: avatars/*, island/*, chat/*, voice/*
 -- =============================================================================
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
@@ -224,8 +283,8 @@ CREATE POLICY "family_media_update" ON storage.objects
     WITH CHECK (bucket_id = 'family-media');
 
 -- =============================================================================
--- 8. Secure Username & Password Authentication (family_accounts + verify_family_login RPC)
---    Passwords are stored ONLY as salted bcrypt hashes via pgcrypto.
+-- 9. Secure Username & PIN Authentication (family_accounts + verify_family_login RPC)
+--    PINs are stored ONLY as salted bcrypt hashes via pgcrypto.
 --    Direct client SELECT/INSERT/UPDATE/DELETE is blocked by RLS & REVOKE.
 -- =============================================================================
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -284,3 +343,29 @@ $$;
 REVOKE ALL ON FUNCTION public.verify_family_login(TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.verify_family_login(TEXT, TEXT) TO anon, authenticated;
 
+-- =============================================================================
+-- 10. Enable Supabase Realtime Publication for All Live Family Tables
+-- =============================================================================
+DO $$
+DECLARE
+    tbl TEXT;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY[
+        'family_profiles',
+        'family_presence',
+        'family_messages',
+        'xoxo_games',
+        'family_live_states'
+    ]
+    LOOP
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_publication_tables
+            WHERE pubname = 'supabase_realtime'
+              AND schemaname = 'public'
+              AND tablename = tbl
+        ) THEN
+            EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+        END IF;
+    END LOOP;
+END $$;

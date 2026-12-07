@@ -29,14 +29,21 @@ import com.example.data.model.CallParticipantState
 import com.example.data.model.CallPhase
 import com.example.data.model.CallState
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.DoodleStrokeData
 import com.example.data.model.EmojiBurstEvent
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.HolyMolyIslandState
+import com.example.data.model.IslandFireworkEvent
+import com.example.data.model.IslandSoundEffect
+import com.example.data.model.IslandToyType
 import com.example.data.model.LivePlayHubState
 import com.example.data.model.LiveStroke
 import com.example.data.model.MemberPresenceStatus
 import com.example.data.model.MessageType
 import com.example.data.model.MomentCategory
 import com.example.data.model.OfflineSyncState
+import com.example.data.model.ParachuteDropItem
+import com.example.data.model.ParachuteDropKind
 import com.example.data.model.PlayTabGame
 import com.example.data.model.PresenceAvailability
 import com.example.data.model.SkyCatchLivePhase
@@ -250,6 +257,15 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private val _skyCatchState = MutableStateFlow(SkyCatchLiveState())
     val skyCatchState: StateFlow<SkyCatchLiveState> = _skyCatchState.asStateFlow()
 
+    private val _islandState = MutableStateFlow(loadCachedIslandState())
+    val islandState: StateFlow<HolyMolyIslandState> = _islandState.asStateFlow()
+
+    private val _latestIslandFirework = MutableStateFlow<IslandFireworkEvent?>(null)
+    val latestIslandFirework: StateFlow<IslandFireworkEvent?> = _latestIslandFirework.asStateFlow()
+
+    private val _isSendingParachute = MutableStateFlow(false)
+    val isSendingParachute: StateFlow<Boolean> = _isSendingParachute.asStateFlow()
+
     private val _skyCatchRemoteRockets = MutableStateFlow<Map<FamilyMemberId, Float>>(emptyMap())
     val skyCatchRemoteRockets: StateFlow<Map<FamilyMemberId, Float>> = _skyCatchRemoteRockets.asStateFlow()
 
@@ -386,6 +402,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 _skyCatchState.value = decoded
             }
         }
+        liveSnapshots[KinNestSyncRepository.LIVE_KEY_ISLAND]?.let { (payload, _) ->
+            val decoded = runCatching { json.decodeFromString<HolyMolyIslandState>(payload) }.getOrNull()
+            if (decoded != null && decoded.lastUpdatedMs > _islandState.value.lastUpdatedMs) {
+                _islandState.value = decoded
+                cacheIslandState(decoded)
+            }
+        }
 
         // 4. Hydrate Family Online / Last-Seen Presence (do not overwrite fresher Realtime Presence Away/Busy!)
         val remotePresence = syncRepo.fetchAllPresence()
@@ -412,15 +435,19 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                             val bestLastSeen = maxOf(dto.last_seen_ms, existing?.lastSeenMs ?: 0L).takeIf { it > 0L }
                             val keepExistingAvailability = existing != null && existing.isOnline &&
                                 existing.lastSeenMs != null && (now - existing.lastSeenMs) <= PRESENCE_TIMEOUT_MS
+                            val dtoAvailability = dto.availability?.let { raw ->
+                                runCatching { PresenceAvailability.valueOf(raw) }.getOrNull()
+                            }
                             val resolvedAvailability = when {
                                 keepExistingAvailability -> existing!!.availability
-                                freshOnline -> PresenceAvailability.ONLINE
+                                freshOnline -> dtoAvailability?.takeIf { it != PresenceAvailability.OFFLINE }
+                                    ?: PresenceAvailability.ONLINE
                                 else -> PresenceAvailability.OFFLINE
                             }
                             mutable[member] = MemberPresenceStatus(
                                 memberId = member,
                                 availability = resolvedAvailability,
-                                statusNote = if (keepExistingAvailability) existing?.statusNote else null,
+                                statusNote = if (keepExistingAvailability) existing?.statusNote else dto.status_note,
                                 lastSeenMs = bestLastSeen
                             )
                         }
@@ -1071,6 +1098,24 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                             }
                         }
                     }
+                    SupabaseRealtimeSignaling.KIND_ISLAND_STATE -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<HolyMolyIslandState>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        val current = _islandState.value
+                        if (incoming.lastUpdatedMs >= current.lastUpdatedMs) {
+                            _islandState.value = incoming
+                            cacheIslandState(incoming)
+                        }
+                    }
+                    SupabaseRealtimeSignaling.KIND_ISLAND_FIREWORK -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<IslandFireworkEvent>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        _latestIslandFirework.value = incoming
+                    }
                 }
             }
         }
@@ -1142,7 +1187,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             )
             val now = System.currentTimeMillis()
             viewModelScope.launch(Dispatchers.IO) {
-                syncRepo.upsertPresence(owner, isOnline = avail != PresenceAvailability.OFFLINE, nowMs = now)
+                syncRepo.upsertPresence(
+                    member = owner,
+                    isOnline = avail != PresenceAvailability.OFFLINE,
+                    nowMs = now,
+                    availability = avail.name,
+                    statusNote = note
+                )
             }
         }
     }
@@ -1277,7 +1328,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching {
                     if (owner != null) {
-                        syncRepo.upsertPresence(owner, isOnline = true, nowMs = System.currentTimeMillis())
+                        syncRepo.upsertPresence(
+                            member = owner,
+                            isOnline = true,
+                            nowMs = System.currentTimeMillis(),
+                            availability = avail.name,
+                            statusNote = note
+                        )
                     }
                     flushPendingOfflineMessages()
                     hydrateFromSupabase()
@@ -1298,7 +1355,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             updateSelfPresence(PresenceAvailability.AWAY, "Away")
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching {
-                    syncRepo.upsertPresence(owner, isOnline = false, nowMs = System.currentTimeMillis())
+                    syncRepo.upsertPresence(
+                        member = owner,
+                        isOnline = false,
+                        nowMs = System.currentTimeMillis(),
+                        availability = PresenceAvailability.AWAY.name,
+                        statusNote = "Away"
+                    )
                 }
             }
         }
@@ -2612,6 +2675,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                         _skyCatchState.value = decoded
                     }
                 }
+                liveSnapshots[KinNestSyncRepository.LIVE_KEY_ISLAND]?.let { (payload, _) ->
+                    val decoded = runCatching { json.decodeFromString<HolyMolyIslandState>(payload) }.getOrNull()
+                    if (decoded != null && decoded.lastUpdatedMs > _islandState.value.lastUpdatedMs) {
+                        _islandState.value = decoded
+                        cacheIslandState(decoded)
+                    }
+                }
             }
         }
     }
@@ -2639,6 +2709,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (sky.lastUpdatedMs > 0L) {
             runCatching { json.encodeToString(sky) }.getOrNull()?.let {
                 realtimeSignaling.broadcastSkyCatchState(self, it)
+            }
+        }
+        val island = _islandState.value
+        if (island.lastUpdatedMs > 0L) {
+            runCatching { json.encodeToString(island) }.getOrNull()?.let {
+                realtimeSignaling.broadcastIslandState(self, it)
             }
         }
     }
@@ -3051,9 +3127,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val activePlayer = latest.players[currentIdx]
 
         val snappedList = finalStones.filter { it.id in snappedIds }
+        if (snappedList.isEmpty()) return
         val pointsEarned = snappedList.sumOf { it.type.points }
-        val collisionX = snappedList.map { it.x }.average().toFloat()
-        val collisionY = snappedList.map { it.y }.average().toFloat()
+        val collisionX = snappedList.map { it.x }.average().toFloat().takeIf { !it.isNaN() } ?: 0f
+        val collisionY = snappedList.map { it.y }.average().toFloat().takeIf { !it.isNaN() } ?: 0f
         val rewardNow = System.currentTimeMillis()
 
         val scoredPlayers = latest.players.mapIndexed { idx, p ->
@@ -3119,6 +3196,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             )
             _snapRopeState.value = gameOverState
             broadcastSnapRopeState(gameOverState, persist = true)
+            awardIslandBonusStars(15, "Snap Rope match finished! +15 ⭐ for Holy Moly Island!")
         } else {
             val nextPlayer = scoredPlayers[nextIdx]
             val resolvedState = latest.copy(
@@ -3440,6 +3518,279 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         realtimeSignaling.broadcastXoxoState(sender = sender, stateJson = encoded)
     }
 
+    // --- Holy Moly Island — Live Shared Family World, Parachute Drops & Island Toys ---
+
+    fun launchIslandFirework(normX: Float, normY: Float) {
+        recordUserInteraction()
+        val self = currentSelfMember()
+        val now = System.currentTimeMillis()
+        val clampedX = normX.coerceIn(0.08f, 0.92f)
+        val clampedY = normY.coerceIn(0.08f, 0.56f)
+        val event = IslandFireworkEvent(
+            eventId = "fw_${now}_${(0..999).random()}",
+            sender = self,
+            normX = clampedX,
+            normY = clampedY,
+            colorSeed = (now % 6L).toInt(),
+            timestampMs = now
+        )
+        _latestIslandFirework.value = event
+        runCatching { json.encodeToString(event) }.getOrNull()?.let { payload ->
+            realtimeSignaling.broadcastIslandFirework(sender = self, fireworkJson = payload)
+        }
+        // Every 3rd firework launched earns +2 Family Stars and syncs lightly
+        val prev = _islandState.value
+        val nextCount = prev.totalFireworksLaunched + 1
+        val earnedStars = if (nextCount % 3 == 0) 2 else 0
+        if (earnedStars > 0) {
+            val updated = prev.copy(
+                familyStars = prev.familyStars + earnedStars,
+                totalFireworksLaunched = nextCount,
+                statusBanner = "${self.displayName.substringBefore(" ")} lit up the sky! +$earnedStars ⭐",
+                lastUpdatedMs = now
+            )
+            _islandState.value = updated
+            broadcastIslandState(updated, persist = false)
+        } else {
+            _islandState.value = prev.copy(totalFireworksLaunched = nextCount)
+        }
+    }
+
+    fun sendParachuteDrop(
+        kind: ParachuteDropKind,
+        title: String,
+        message: String,
+        doodleStrokes: List<DoodleStrokeData> = emptyList(),
+        localPhotoUri: String? = null,
+        soundEffect: IslandSoundEffect = IslandSoundEffect.TREASURE_CHIME,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        recordUserInteraction()
+        if (_isSendingParachute.value) return
+        val self = currentSelfMember()
+        val now = System.currentTimeMillis()
+        val dropId = "drop_${now}_${(100..999).random()}"
+
+        viewModelScope.launch {
+            _isSendingParachute.value = true
+            val resolvedPhotoUrl = if (kind == ParachuteDropKind.PHOTO_PEEK && !localPhotoUri.isNullOrBlank()) {
+                val uploaded = withContext(Dispatchers.IO) {
+                    syncRepo.uploadIslandPhoto(appContext, dropId, localPhotoUri)
+                        ?: syncRepo.uploadIslandPhoto(appContext, dropId, localPhotoUri)
+                }
+                if (uploaded == null && syncRepo.isSupabaseConfigured()) {
+                    _isSendingParachute.value = false
+                    _uiFeedback.tryEmit("Couldn't upload photo right now. Check internet and try again.")
+                    onComplete(false)
+                    return@launch
+                }
+                uploaded ?: localPhotoUri
+            } else {
+                null
+            }
+
+            // Pick a clean non-overlapping landing spot across the island beach & lagoon
+            val existingUnopened = _islandState.value.drops.count { !it.isOpened }
+            val slotPositions = listOf(
+                0.36f to 0.57f,
+                0.62f to 0.56f,
+                0.49f to 0.65f,
+                0.24f to 0.61f,
+                0.73f to 0.61f
+            )
+            val (dropX, dropY) = slotPositions[existingUnopened % slotPositions.size]
+            val reward = when (kind) {
+                ParachuteDropKind.MINI_MISSION -> 50
+                ParachuteDropKind.PHOTO_PEEK -> 25
+                ParachuteDropKind.DOODLE -> 25
+                ParachuteDropKind.SOUND_SURPRISE -> 20
+            }
+            val cleanTitle = title.trim().ifBlank {
+                when (kind) {
+                    ParachuteDropKind.DOODLE -> "Secret Neon Art!"
+                    ParachuteDropKind.PHOTO_PEEK -> "Photo Surprise!"
+                    ParachuteDropKind.MINI_MISSION -> "Captain Adam Mission!"
+                    ParachuteDropKind.SOUND_SURPRISE -> soundEffect.label
+                }
+            }
+            val newDrop = ParachuteDropItem(
+                id = dropId,
+                sender = self,
+                kind = kind,
+                title = cleanTitle,
+                message = message.trim(),
+                doodleStrokes = doodleStrokes.take(16),
+                photoUrl = resolvedPhotoUrl,
+                soundEffect = soundEffect,
+                starReward = reward,
+                normX = dropX,
+                normY = dropY,
+                isOpened = false,
+                createdAtMs = now
+            )
+
+            val prev = _islandState.value
+            val updated = prev.copy(
+                familyStars = prev.familyStars + 10,
+                drops = (listOf(newDrop) + prev.drops).take(14),
+                lastPlaneFlyoverId = now,
+                lastPlaneSender = self,
+                statusBanner = "${self.displayName.substringBefore(" ")} air-dropped a ${kind.label}! (+10 ⭐)",
+                lastUpdatedMs = now
+            )
+            _islandState.value = updated
+            cacheIslandState(updated)
+            broadcastIslandState(updated, persist = true)
+            _isSendingParachute.value = false
+            _uiFeedback.tryEmit("Parachute drop launched! +10 ⭐")
+            onComplete(true)
+        }
+    }
+
+    fun openParachuteDrop(dropId: String) {
+        recordUserInteraction()
+        val self = currentSelfMember()
+        val now = System.currentTimeMillis()
+        val prev = _islandState.value
+        val target = prev.drops.firstOrNull { it.id == dropId } ?: return
+        if (target.isOpened) return
+
+        val earned = if (target.kind == ParachuteDropKind.MINI_MISSION) 10 else target.starReward
+        val updatedDrops = prev.drops.map { drop ->
+            if (drop.id == dropId) {
+                drop.copy(isOpened = true, openedBy = self)
+            } else {
+                drop
+            }
+        }
+        val updated = prev.copy(
+            familyStars = prev.familyStars + earned,
+            drops = updatedDrops,
+            statusBanner = "${self.displayName.substringBefore(" ")} opened ${target.sender.displayName.substringBefore(" ")}'s drop! +$earned ⭐",
+            lastUpdatedMs = now
+        )
+        _islandState.value = updated
+        cacheIslandState(updated)
+        broadcastIslandState(updated, persist = true)
+    }
+
+    fun completeIslandMission(dropId: String) {
+        recordUserInteraction()
+        val self = currentSelfMember()
+        val now = System.currentTimeMillis()
+        val prev = _islandState.value
+        val target = prev.drops.firstOrNull { it.id == dropId } ?: return
+        if (target.isMissionCompleted) return
+
+        val updatedDrops = prev.drops.map { drop ->
+            if (drop.id == dropId) {
+                drop.copy(
+                    isOpened = true,
+                    openedBy = drop.openedBy ?: self,
+                    isMissionCompleted = true,
+                    completedBy = self
+                )
+            } else {
+                drop
+            }
+        }
+        val updated = prev.copy(
+            familyStars = prev.familyStars + target.starReward,
+            drops = updatedDrops,
+            totalMissionsCompleted = prev.totalMissionsCompleted + 1,
+            statusBanner = "MISSION COMPLETE! ${self.displayName.substringBefore(" ")} earned +${target.starReward} ⭐!",
+            lastUpdatedMs = now
+        )
+        _islandState.value = updated
+        cacheIslandState(updated)
+        broadcastIslandState(updated, persist = true)
+        launchIslandFirework(0.50f, 0.24f)
+    }
+
+    fun unlockIslandToy(toy: IslandToyType) {
+        recordUserInteraction()
+        val self = currentSelfMember()
+        val now = System.currentTimeMillis()
+        val prev = _islandState.value
+        if (toy in prev.unlockedToys) return
+        if (prev.familyStars < toy.starCost) return
+
+        val updated = prev.copy(
+            familyStars = (prev.familyStars - toy.starCost).coerceAtLeast(0),
+            unlockedToys = prev.unlockedToys + toy,
+            lastToyTriggerId = now,
+            lastToyTriggered = toy,
+            lastToyTriggeredBy = self,
+            statusBanner = "${self.displayName.substringBefore(" ")} unlocked ${toy.displayName} on Holy Moly Island!",
+            lastUpdatedMs = now
+        )
+        _islandState.value = updated
+        cacheIslandState(updated)
+        broadcastIslandState(updated, persist = true)
+        launchIslandFirework(toy.normX, (toy.normY - 0.16f).coerceIn(0.14f, 0.45f))
+    }
+
+    fun triggerIslandToy(toy: IslandToyType) {
+        recordUserInteraction()
+        val self = currentSelfMember()
+        val now = System.currentTimeMillis()
+        val prev = _islandState.value
+        if (toy !in prev.unlockedToys) return
+
+        val updated = prev.copy(
+            familyStars = prev.familyStars + 3,
+            lastToyTriggerId = now,
+            lastToyTriggered = toy,
+            lastToyTriggeredBy = self,
+            statusBanner = "${self.displayName.substringBefore(" ")} activated ${toy.displayName}! ${toy.shortAction} +3 ⭐",
+            lastUpdatedMs = now
+        )
+        _islandState.value = updated
+        cacheIslandState(updated)
+        broadcastIslandState(updated, persist = true)
+    }
+
+    private fun awardIslandBonusStars(stars: Int, banner: String) {
+        if (stars <= 0) return
+        val now = System.currentTimeMillis()
+        val prev = _islandState.value
+        val updated = prev.copy(
+            familyStars = prev.familyStars + stars,
+            statusBanner = banner,
+            lastUpdatedMs = now
+        )
+        _islandState.value = updated
+        cacheIslandState(updated)
+        broadcastIslandState(updated, persist = true)
+    }
+
+    private fun loadCachedIslandState(): HolyMolyIslandState {
+        val raw = devicePrefs.getString(KEY_ISLAND_STATE_CACHE, null) ?: return HolyMolyIslandState()
+        return runCatching { json.decodeFromString<HolyMolyIslandState>(raw) }
+            .getOrDefault(HolyMolyIslandState())
+    }
+
+    private fun cacheIslandState(state: HolyMolyIslandState) {
+        runCatching { json.encodeToString(state) }.getOrNull()?.let { encoded ->
+            devicePrefs.edit().putString(KEY_ISLAND_STATE_CACHE, encoded).apply()
+        }
+    }
+
+    private fun broadcastIslandState(state: HolyMolyIslandState, persist: Boolean) {
+        cacheIslandState(state)
+        val sender = currentSelfMember()
+        val encoded = runCatching { json.encodeToString(state) }.getOrNull() ?: return
+        publishLiveGameSnapshot(
+            key = KinNestSyncRepository.LIVE_KEY_ISLAND,
+            sender = sender,
+            encoded = encoded,
+            updatedAtMs = state.lastUpdatedMs,
+            persistToCloud = persist
+        ) { payload ->
+            realtimeSignaling.broadcastIslandState(sender = sender, stateJson = payload)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         snapRopeSimJob?.cancel()
@@ -3462,6 +3813,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     companion object {
         private const val PREFS_DEVICE_BINDING = "holymoly_device_binding"
         private const val KEY_ASSIGNED_MEMBER = "logged_in_member_v2"
+        private const val KEY_ISLAND_STATE_CACHE = "holy_moly_island_state_v1"
         private const val PRESENCE_TIMEOUT_MS = 35_000L
         private const val IDLE_AWAY_TIMEOUT_MS = 180_000L
     }

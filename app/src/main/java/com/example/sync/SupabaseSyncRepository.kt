@@ -82,7 +82,17 @@ data class SupabaseXoxoGameDto(
 data class SupabasePresenceDto(
     val member_id: String,
     val is_online: Boolean = false,
+    val availability: String? = null,
+    val status_note: String? = null,
     val last_seen_ms: Long = 0L
+)
+
+@Serializable
+data class SupabaseLiveStateDto(
+    val room_key: String,
+    val sender_id: String,
+    val state_json: String,
+    val updated_at_ms: Long = 0L
 )
 
 @Serializable
@@ -334,6 +344,27 @@ class KinNestSyncRepository(
         }.getOrNull()
     }
 
+    suspend fun uploadIslandPhoto(
+        context: Context,
+        dropId: String,
+        uriString: String
+    ): String? = withContext(Dispatchers.IO) {
+        val client = supabaseClient ?: return@withContext null
+        if (uriString.startsWith("https://")) return@withContext uriString
+        val jpegBytes = compressImageUriToJpeg(context, uriString, maxSidePx = 1080, quality = 80)
+            ?: return@withContext null
+        val safeId = sanitizePathSegment(dropId)
+        val storagePath = "island/$safeId.jpg"
+        runCatching {
+            val bucket = client.storage.from(MEDIA_BUCKET)
+            bucket.upload(path = storagePath, data = jpegBytes) {
+                upsert = true
+                contentType = ContentType.Image.JPEG
+            }
+            bucket.publicUrl(storagePath)
+        }.getOrNull()
+    }
+
     suspend fun uploadChatVideo(
         context: Context,
         messageId: String,
@@ -476,21 +507,41 @@ class KinNestSyncRepository(
         }.getOrDefault(false)
     }
 
-    // --- 4b. Unified Live Shared Game Snapshots (Play Hub, Snap Rope, Sky Catch) ---
+    // --- 4b. Unified Live Shared Room & Island Snapshots (Holy Moly Island, Play Hub, Snap Rope, Sky Catch) ---
 
     suspend fun fetchLiveGameSnapshots(): Map<String, Pair<String, Long>> =
         withContext(Dispatchers.IO) {
             val client = supabaseClient ?: return@withContext emptyMap()
+            val merged = mutableMapOf<String, Pair<String, Long>>()
+
+            // 1. Primary dedicated table: public.family_live_states
+            runCatching {
+                val rows = client.from(TABLE_LIVE_STATES).select().decodeList<SupabaseLiveStateDto>()
+                rows.forEach { row ->
+                    val existing = merged[row.room_key]
+                    if (existing == null || row.updated_at_ms > existing.second) {
+                        merged[row.room_key] = row.state_json to row.updated_at_ms
+                    }
+                }
+            }
+
+            // 2. Backward-compatible fallback: family_messages (__live_game_state__)
             runCatching {
                 val rows = client.from(TABLE_MESSAGES).select {
                     filter {
                         eq("thread_id", LIVE_GAME_STATE_THREAD_ID)
                     }
                 }.decodeList<SupabaseFamilyMessageDto>()
-                rows.associate { row ->
-                    row.id.removePrefix(LIVE_GAME_ID_PREFIX) to (row.body to row.timestamp_ms)
+                rows.forEach { row ->
+                    val key = row.id.removePrefix(LIVE_GAME_ID_PREFIX)
+                    val existing = merged[key]
+                    if (existing == null || row.timestamp_ms > existing.second) {
+                        merged[key] = row.body to row.timestamp_ms
+                    }
                 }
-            }.getOrDefault(emptyMap())
+            }
+
+            merged
         }
 
     suspend fun upsertLiveGameSnapshot(
@@ -500,6 +551,23 @@ class KinNestSyncRepository(
         updatedAtMs: Long
     ): Boolean = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext false
+
+        // 1. Try dedicated family_live_states table first
+        val primaryOk = runCatching {
+            client.from(TABLE_LIVE_STATES).upsert(
+                SupabaseLiveStateDto(
+                    room_key = key,
+                    sender_id = sender.name,
+                    state_json = stateJson,
+                    updated_at_ms = updatedAtMs
+                )
+            )
+            true
+        }.getOrDefault(false)
+
+        // 2. Keep family_messages fallback synced if primary table hasn't been created yet
+        if (primaryOk) return@withContext true
+
         runCatching {
             val dto = SupabaseFamilyMessageDto(
                 id = "$LIVE_GAME_ID_PREFIX$key",
@@ -527,16 +595,38 @@ class KinNestSyncRepository(
         }.getOrDefault(emptyList())
     }
 
-    suspend fun upsertPresence(member: FamilyMemberId, isOnline: Boolean, nowMs: Long): Boolean =
+    suspend fun upsertPresence(
+        member: FamilyMemberId,
+        isOnline: Boolean,
+        nowMs: Long,
+        availability: String? = null,
+        statusNote: String? = null
+    ): Boolean =
         withContext(Dispatchers.IO) {
             val client = supabaseClient ?: return@withContext false
-            runCatching {
+            val resolvedAvail = availability ?: if (isOnline) "ONLINE" else "OFFLINE"
+            val extendedOk = runCatching {
                 client.from(TABLE_PRESENCE).upsert(
                     SupabasePresenceDto(
                         member_id = member.name,
                         is_online = isOnline,
+                        availability = resolvedAvail,
+                        status_note = statusNote,
                         last_seen_ms = nowMs
                     )
+                )
+                true
+            }.getOrDefault(false)
+            if (extendedOk) return@withContext true
+
+            // Fallback for older family_presence schema before availability/status_note columns are added
+            runCatching {
+                client.from(TABLE_PRESENCE).upsert(
+                    buildJsonObject {
+                        put("member_id", member.name)
+                        put("is_online", isOnline)
+                        put("last_seen_ms", nowMs)
+                    }
                 )
                 true
             }.getOrDefault(false)
@@ -650,12 +740,14 @@ class KinNestSyncRepository(
         private const val TABLE_PRESENCE = "family_presence"
         private const val TABLE_PARENT_LOGS = "family_parent_logs"
         private const val TABLE_CALL_LOGS = "family_call_logs"
+        private const val TABLE_LIVE_STATES = "family_live_states"
         private const val XOXO_MAIN_ID = "family_main"
         const val LIVE_GAME_STATE_THREAD_ID = "__live_game_state__"
         private const val LIVE_GAME_ID_PREFIX = "live_game_"
         const val LIVE_KEY_PLAY_HUB = "play_hub"
         const val LIVE_KEY_SNAP_ROPE = "snap_rope"
         const val LIVE_KEY_SKY_CATCH = "sky_catch"
+        const val LIVE_KEY_ISLAND = "holy_moly_island"
 
         private const val MAX_VOICE_BYTES = 8L * 1024L * 1024L
         private const val MAX_VIDEO_BYTES = 25L * 1024L * 1024L

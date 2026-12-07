@@ -156,6 +156,9 @@ private fun KinNestAppRoot(
     val remoteSnapRopeAim by viewModel.remoteSnapRopeAim.collectAsStateWithLifecycle()
     val skyCatchState by viewModel.skyCatchState.collectAsStateWithLifecycle()
     val skyCatchRemoteRockets by viewModel.skyCatchRemoteRockets.collectAsStateWithLifecycle()
+    val islandState by viewModel.islandState.collectAsStateWithLifecycle()
+    val latestIslandFirework by viewModel.latestIslandFirework.collectAsStateWithLifecycle()
+    val isSendingParachute by viewModel.isSendingParachute.collectAsStateWithLifecycle()
     val isLiveStreamActive by viewModel.isLiveStreamActive.collectAsStateWithLifecycle()
     val videoTracksByMember by viewModel.videoTracksByMember.collectAsStateWithLifecycle()
     val connectedLiveMembers by viewModel.connectedLiveMembers.collectAsStateWithLifecycle()
@@ -451,10 +454,17 @@ private fun KinNestAppRoot(
                                                             session = session,
                                                             profiles = profiles,
                                                             memberPresence = memberPresence,
-                                                            isWalkieRecording = isWalkieRecording,
+                                                            islandState = islandState,
+                                                            latestIslandFirework = latestIslandFirework,
+                                                            isSendingParachute = isSendingParachute,
                                                             onSelectPresenceStatus = viewModel::setMyPresenceAvailability,
-                                                            onWalkiePressStart = viewModel::startWalkieTalkieHold,
-                                                            onWalkiePressRelease = viewModel::releaseWalkieTalkieHold,
+                                                            onRequestIslandSync = viewModel::requestLiveGamesSync,
+                                                            onLaunchIslandFirework = viewModel::launchIslandFirework,
+                                                            onSendParachuteDrop = viewModel::sendParachuteDrop,
+                                                            onOpenParachuteDrop = viewModel::openParachuteDrop,
+                                                            onCompleteIslandMission = viewModel::completeIslandMission,
+                                                            onUnlockIslandToy = viewModel::unlockIslandToy,
+                                                            onTriggerIslandToy = viewModel::triggerIslandToy,
                                                             onOpenSettings = {
                                                                 viewModel.recordUserInteraction()
                                                                 navController.navigate(KinNestRoute.ParentalSettings)

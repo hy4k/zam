@@ -31,8 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Sync
@@ -835,7 +835,7 @@ private data class TabClayStyle(
 
 private fun tabClayStyle(tab: WorkspaceTab): TabClayStyle = when (tab) {
     WorkspaceTab.HOME -> TabClayStyle(
-        icon = Icons.Rounded.CellTower,
+        icon = Icons.Rounded.Explore,
         activeClay = ClayAqua,
         activeLabelInk = ClayAquaDeep
     )

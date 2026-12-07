@@ -822,6 +822,32 @@ class SupabaseRealtimeSignaling {
         sendSignal(payload)
     }
 
+    fun broadcastIslandState(
+        sender: FamilyMemberId,
+        stateJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_ISLAND_STATE,
+            senderId = sender.name,
+            text = stateJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
+    fun broadcastIslandFirework(
+        sender: FamilyMemberId,
+        fireworkJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_ISLAND_FIREWORK,
+            senderId = sender.name,
+            text = fireworkJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
     fun broadcastPresenceOffline(member: FamilyMemberId) {
         if (!isConfigured()) return
         val payload = FamilyRealtimeSignal(
@@ -996,5 +1022,7 @@ class SupabaseRealtimeSignaling {
         const val KIND_PROFILE_UPDATE = "PROFILE_UPDATE"
         const val KIND_MESSAGE_REACTION = "MESSAGE_REACTION"
         const val KIND_PARENT_LOG = "PARENT_LOG"
+        const val KIND_ISLAND_STATE = "ISLAND_STATE"
+        const val KIND_ISLAND_FIREWORK = "ISLAND_FIREWORK"
     }
 }
