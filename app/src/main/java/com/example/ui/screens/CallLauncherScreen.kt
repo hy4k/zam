@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,29 +24,42 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.SpeakerPhone
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.AudioRoute
 import com.example.data.model.BadgeElement
@@ -71,11 +91,13 @@ import com.example.ui.theme.VibrantViolet
 import com.example.ui.theme.clayDisc3D
 import com.example.ui.theme.clayPressScale
 import com.example.ui.theme.claymorphic
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
- * Page 2 — 50/50 Video Call & Voice Call Launcher (NO top page title!).
- * Styled strictly in the Pixar 3D Matte Clay theme with live Supabase Realtime
- * 'Online' / 'Away' / 'Busy' presence status for Mithun, Mafitha, and Zayn!
+ * Page 2 — "Magic Lens Booth & Starlight Radio Switchboard"
+ * Unique Pixar 3D Matte Clay Video & Voice Call Launcher with live cinema viewfinder
+ * accents, acoustic wave ribbons, pulsing Online sonar rings, and Holy Moly live voice!
  */
 @Composable
 fun CallLauncherScreen(
@@ -88,11 +110,26 @@ fun CallLauncherScreen(
     onStartIndividualVideoCall: (FamilyMemberId) -> Unit,
     onStartGroupVoiceCall: () -> Unit,
     onStartIndividualVoiceCall: (FamilyMemberId) -> Unit,
+    onCallHolyMolyBuddy: () -> Unit,
     onCycleAudioRoute: () -> Unit
 ) {
     val self = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN
     val otherMembers = FamilyMemberId.entries.filterNot { it == self }
     val a11y = LocalKinNestAccessibility.current
+
+    val infinite = rememberInfiniteTransition(label = "switchboard_anim")
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+        label = "switchboard_wave"
+    )
+    val sonarPulse by infinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = if (a11y.reducedMotion) 1f else 1.12f,
+        animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
+        label = "online_sonar_pulse"
+    )
 
     val (audioLabel, audioIcon) = when (callState.audioRoute) {
         AudioRoute.SPEAKER -> "Speaker" to Icons.Rounded.SpeakerPhone
@@ -120,7 +157,7 @@ fun CallLauncherScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Minimal Top Row (NO page name!) — Compact Live Presence Strip + 3D Clay Audio Output Toggle Pill
+        // Minimal Top Row — Live Presence Switch + 3D Clay Audio Output Toggle Pill
         Row(
             modifier = Modifier
                 .widthIn(max = 560.dp)
@@ -202,7 +239,7 @@ fun CallLauncherScreen(
         }
 
         // =====================================================================
-        // TOP HALF (50%) — VIDEO CALL (Warm Peach-Cream 3D Matte Clay Slab)
+        // TOP HALF (50%) — MAGIC VIDEO BOOTH (Cinema Viewfinder + AR Masks Ready)
         // =====================================================================
         Box(
             modifier = Modifier
@@ -216,6 +253,24 @@ fun CallLauncherScreen(
                     shadowTint = ClayTealShadow,
                     ledgeDepth = 7.dp
                 )
+                .clip(RoundedCornerShape(34.dp))
+                .drawBehind {
+                    // Subtle cinema lens viewfinder brackets & drifting warm bokeh dots
+                    val bracketLen = 18.dp.toPx()
+                    val pad = 12.dp.toPx()
+                    val stroke = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                    val bracketColor = ClayCoral.copy(alpha = 0.24f)
+                    // Top-left & Top-right viewfinder corners
+                    drawLine(bracketColor, Offset(pad, pad + bracketLen), Offset(pad, pad), stroke.width, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(pad, pad), Offset(pad + bracketLen, pad), stroke.width, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(size.width - pad, pad + bracketLen), Offset(size.width - pad, pad), stroke.width, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(size.width - pad, pad), Offset(size.width - pad - bracketLen, pad), stroke.width, StrokeCap.Round)
+
+                    // Floating pastel cinema bokeh orbs
+                    val drift = if (a11y.reducedMotion) 0f else sin(wavePhase * 2f * PI.toFloat()) * 6.dp.toPx()
+                    drawCircle(Color.White.copy(alpha = 0.22f), radius = 38.dp.toPx(), center = Offset(size.width * 0.88f, size.height * 0.22f + drift))
+                    drawCircle(ClayHoney.copy(alpha = 0.14f), radius = 26.dp.toPx(), center = Offset(size.width * 0.14f, size.height * 0.78f - drift))
+                }
                 .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)
                 .testTag("video_call_half_section")
         ) {
@@ -226,7 +281,7 @@ fun CallLauncherScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -249,21 +304,34 @@ fun CallLauncherScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         ClayTextOnLight(
-                            text = "Video Call",
+                            text = "Magic Video",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 23.sp
+                                fontSize = 22.sp
                             ),
                             textColor = ClayCoralDeep,
                             depthDp = 1.6.dp
                         )
                         ClayTextOnLight(
-                            text = "See smiles live on camera",
+                            text = "Funny AR masks & live doodles",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.SemiBold
                             ),
                             textColor = ClayDeepTealInk,
                             depthDp = 0.7.dp
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ClayCoral.copy(alpha = 0.18f),
+                        modifier = Modifier.border(1.dp, ClayCoral.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    ) {
+                        Text(
+                            text = "👀 AR + 🎨",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ClayCoralDeep,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -283,6 +351,7 @@ fun CallLauncherScreen(
                         profile = null,
                         availability = groupAvailability,
                         callTypeIcon = Icons.Rounded.Videocam,
+                        sonarScale = if (groupAvailability == PresenceAvailability.ONLINE) sonarPulse else 1f,
                         testTag = "launch_3way_call_button",
                         modifier = Modifier.weight(1f),
                         onClick = onStartGroupVideoCall
@@ -301,6 +370,7 @@ fun CallLauncherScreen(
                             profile = prof,
                             availability = presence.availability,
                             callTypeIcon = Icons.Rounded.Videocam,
+                            sonarScale = if (presence.availability == PresenceAvailability.ONLINE) sonarPulse else 1f,
                             testTag = "call_1on1_${target.name.lowercase()}",
                             modifier = Modifier.weight(1f),
                             onClick = { onStartIndividualVideoCall(target) }
@@ -311,7 +381,7 @@ fun CallLauncherScreen(
         }
 
         // =====================================================================
-        // BOTTOM HALF (50%) — VOICE CALL (Warm Vanilla-Cream 3D Matte Clay Slab)
+        // BOTTOM HALF (50%) — STARLIGHT VOICE RADIO (Animated Soundwave Ribbon)
         // =====================================================================
         Box(
             modifier = Modifier
@@ -325,6 +395,29 @@ fun CallLauncherScreen(
                     shadowTint = ClayTealShadow,
                     ledgeDepth = 7.dp
                 )
+                .clip(RoundedCornerShape(34.dp))
+                .drawBehind {
+                    // Gently animated twin acoustic soundwave ribbons across the radio deck
+                    val midY = size.height * 0.44f
+                    val phaseRad = if (a11y.reducedMotion) 0f else wavePhase * 2f * PI.toFloat()
+                    listOf(
+                        Triple(ClayAqua.copy(alpha = 0.22f), 11.dp.toPx(), 0f),
+                        Triple(ClayHoney.copy(alpha = 0.18f), 8.dp.toPx(), 1.8f)
+                    ).forEach { (waveColor, amp, shift) ->
+                        val path = Path()
+                        val steps = 36
+                        for (i in 0..steps) {
+                            val x = size.width * (i.toFloat() / steps)
+                            val y = midY + sin((i.toFloat() / steps) * 4f * PI.toFloat() + phaseRad + shift) * amp
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = path,
+                            color = waveColor,
+                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                }
                 .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)
                 .testTag("voice_call_half_section")
         ) {
@@ -335,7 +428,7 @@ fun CallLauncherScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -358,16 +451,16 @@ fun CallLauncherScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         ClayTextOnLight(
-                            text = "Voice Call",
+                            text = "Starlight Voice",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 23.sp
+                                fontSize = 22.sp
                             ),
                             textColor = ClayDeepTealInk,
                             depthDp = 1.6.dp
                         )
                         ClayTextOnLight(
-                            text = "Quick audio chat without video",
+                            text = "Cozy family radio & Moly AI chat",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.SemiBold
                             ),
@@ -375,12 +468,25 @@ fun CallLauncherScreen(
                             depthDp = 0.7.dp
                         )
                     }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ClayAqua.copy(alpha = 0.16f),
+                        modifier = Modifier.border(1.dp, ClayAqua.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    ) {
+                        Text(
+                            text = "🎙️ LIVE",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ClayAquaDeep,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
 
-                // 3 Compact, Sculpted 3D Clay Squircle Voice Buttons
+                // 4 Compact, Sculpted 3D Clay Squircle Voice Buttons (All 3 + 2 Family + Holy Moly!)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CompactStudioClayCallTile(
@@ -392,6 +498,7 @@ fun CallLauncherScreen(
                         profile = null,
                         availability = groupAvailability,
                         callTypeIcon = Icons.Rounded.Call,
+                        sonarScale = if (groupAvailability == PresenceAvailability.ONLINE) sonarPulse else 1f,
                         testTag = "launch_3way_voice_call_button",
                         modifier = Modifier.weight(1f),
                         onClick = onStartGroupVoiceCall
@@ -410,11 +517,29 @@ fun CallLauncherScreen(
                             profile = prof,
                             availability = presence.availability,
                             callTypeIcon = Icons.Rounded.Call,
+                            sonarScale = if (presence.availability == PresenceAvailability.ONLINE) sonarPulse else 1f,
                             testTag = "voice_call_1on1_${target.name.lowercase()}",
                             modifier = Modifier.weight(1f),
                             onClick = { onStartIndividualVoiceCall(target) }
                         )
                     }
+
+                    // 4th Family Member: Call Holy Moly Live Voice!
+                    CompactStudioClayCallTile(
+                        title = "Moly ✨",
+                        statusSubtitle = "Awake",
+                        clayColor = ClayAqua,
+                        badgeIcon = null,
+                        member = null,
+                        profile = null,
+                        customAvatarRes = R.drawable.img_avatar_holy_moly_1796646224637,
+                        availability = PresenceAvailability.ONLINE,
+                        callTypeIcon = Icons.Rounded.Mic,
+                        sonarScale = sonarPulse,
+                        testTag = "voice_call_holy_moly",
+                        modifier = Modifier.weight(1f),
+                        onClick = onCallHolyMolyBuddy
+                    )
                 }
             }
         }
@@ -423,10 +548,6 @@ fun CallLauncherScreen(
     }
 }
 
-/**
- * Compact, Super-Attractive 3D Matte Clay Call Button Tile with live Supabase Realtime
- * 'Online' / 'Away' / 'Busy' / 'Offline' presence badge underneath.
- */
 @Composable
 private fun CompactStudioClayCallTile(
     title: String,
@@ -437,8 +558,10 @@ private fun CompactStudioClayCallTile(
     profile: UserProfileEntity?,
     availability: PresenceAvailability,
     callTypeIcon: ImageVector,
+    sonarScale: Float,
     testTag: String,
     modifier: Modifier = Modifier,
+    customAvatarRes: Int? = null,
     onClick: () -> Unit
 ) {
     val a11y = LocalKinNestAccessibility.current
@@ -474,6 +597,21 @@ private fun CompactStudioClayCallTile(
                 ),
             contentAlignment = Alignment.Center
         ) {
+            // Subtle pulsing sonar ring for Online family members & Holy Moly
+            if (availability == PresenceAvailability.ONLINE && !a11y.reducedMotion) {
+                Box(
+                    modifier = Modifier
+                        .offset(y = (-2).dp)
+                        .size(62.dp)
+                        .graphicsLayer {
+                            scaleX = sonarScale
+                            scaleY = sonarScale
+                        }
+                        .clip(CircleShape)
+                        .border(2.dp, Color.White.copy(alpha = 0.42f), CircleShape)
+                )
+            }
+
             if (member != null) {
                 FamilyMemberAvatar(
                     member = member,
@@ -484,6 +622,25 @@ private fun CompactStudioClayCallTile(
                     availability = availability,
                     modifier = Modifier.offset(y = (-2).dp)
                 )
+            } else if (customAvatarRes != null) {
+                Box(
+                    modifier = Modifier
+                        .offset(y = (-2).dp)
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(ClayVanillaLight)
+                        .border(2.2.dp, ClayVanillaLight, CircleShape)
+                        .padding(2.dp)
+                        .clip(CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = customAvatarRes),
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             } else if (badgeIcon != null) {
                 Box(
                     modifier = Modifier
@@ -532,7 +689,6 @@ private fun CompactStudioClayCallTile(
             }
         }
 
-        // Crisp 100% Legible Deep-Teal Name + Live Online/Away/Busy Status Underneath
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

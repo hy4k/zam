@@ -69,7 +69,29 @@ sealed interface WebRtcDataPacket {
         val senderId: String,
         val colorArgb: Long,
         val strokeWidthDp: Float,
-        val points: List<Pair<Float, Float>>
+        val points: List<Pair<Float, Float>>,
+        val brushStyleName: String = "NEON_GLOW"
+    ) : WebRtcDataPacket
+
+    @Serializable
+    data class DoodleStampPacket(
+        val stampId: Long,
+        val senderId: String,
+        val emoji: String,
+        val xFraction: Float,
+        val yFraction: Float,
+        val scale: Float = 1f,
+        val rotationDeg: Float = 0f
+    ) : WebRtcDataPacket
+
+    @Serializable
+    data class UndoDoodlePacket(
+        val senderId: String
+    ) : WebRtcDataPacket
+
+    @Serializable
+    data class ClearDoodlesPacket(
+        val senderId: String
     ) : WebRtcDataPacket
 }
 
@@ -1204,7 +1226,8 @@ class WebRtcCallEngine(
         sender: FamilyMemberId,
         colorArgb: Long,
         strokeWidthDp: Float,
-        points: List<Pair<Float, Float>>
+        points: List<Pair<Float, Float>>,
+        brushStyleName: String = "NEON_GLOW"
     ) {
         publishDataPacket(
             WebRtcDataPacket.DrawingStrokePacket(
@@ -1212,9 +1235,40 @@ class WebRtcCallEngine(
                 senderId = sender.name,
                 colorArgb = colorArgb,
                 strokeWidthDp = strokeWidthDp,
-                points = points
+                points = points,
+                brushStyleName = brushStyleName
             )
         )
+    }
+
+    suspend fun broadcastDoodleStamp(
+        stampId: Long,
+        sender: FamilyMemberId,
+        emoji: String,
+        xFraction: Float,
+        yFraction: Float,
+        scale: Float,
+        rotationDeg: Float
+    ) {
+        publishDataPacket(
+            WebRtcDataPacket.DoodleStampPacket(
+                stampId = stampId,
+                senderId = sender.name,
+                emoji = emoji,
+                xFraction = xFraction,
+                yFraction = yFraction,
+                scale = scale,
+                rotationDeg = rotationDeg
+            )
+        )
+    }
+
+    suspend fun broadcastUndoDoodle(sender: FamilyMemberId) {
+        publishDataPacket(WebRtcDataPacket.UndoDoodlePacket(sender.name))
+    }
+
+    suspend fun broadcastClearDoodles(sender: FamilyMemberId) {
+        publishDataPacket(WebRtcDataPacket.ClearDoodlesPacket(sender.name))
     }
 
     private fun publishDataPacket(packet: WebRtcDataPacket) {

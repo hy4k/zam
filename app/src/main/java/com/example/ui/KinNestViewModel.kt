@@ -14,6 +14,7 @@ import com.example.ai.ComicPhotoStyle
 import com.example.ai.DailyComicGenerationState
 import com.example.ai.DailyComicStylizerRepository
 import com.example.ai.DailyTurnSchedule
+import com.example.ai.HolyMolyLiveVoiceManager
 import com.example.data.local.DailyComicPhotoEntity
 import com.example.data.local.EncryptedMessageEntity
 import com.example.data.local.FamilyActivityEntity
@@ -21,6 +22,7 @@ import com.example.data.local.KinNestDatabase
 import com.example.data.local.MemoryCapsuleEntity
 import com.example.data.local.OfflineSyncQueueEntity
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.ArDoodleStamp
 import com.example.data.model.ArFilterType
 import com.example.data.model.AudioRoute
 import com.example.data.model.BadgeElement
@@ -29,10 +31,16 @@ import com.example.data.model.CallParticipantState
 import com.example.data.model.CallPhase
 import com.example.data.model.CallState
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.DoodleBrushStyle
 import com.example.data.model.DoodleStrokeData
 import com.example.data.model.EmojiBurstEvent
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.HolyMolyConversationTurn
 import com.example.data.model.HolyMolyIslandState
+import com.example.data.model.HolyMolyLiveUiState
+import com.example.data.model.HolyMolyMemoryFact
+import com.example.data.model.HolyMolyMemoryState
+import com.example.data.model.HolyMolyVoiceOption
 import com.example.data.model.IslandFireworkEvent
 import com.example.data.model.IslandSoundEffect
 import com.example.data.model.IslandToyType
@@ -212,6 +220,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private val _drawingStrokes = MutableStateFlow<List<LiveStroke>>(emptyList())
     val drawingStrokes: StateFlow<List<LiveStroke>> = _drawingStrokes.asStateFlow()
 
+    private val _doodleStamps = MutableStateFlow<List<ArDoodleStamp>>(emptyList())
+    val doodleStamps: StateFlow<List<ArDoodleStamp>> = _doodleStamps.asStateFlow()
+
     private val _heartbeatBanner = MutableStateFlow<HeartbeatBannerAlert?>(null)
     val heartbeatBanner: StateFlow<HeartbeatBannerAlert?> = _heartbeatBanner.asStateFlow()
 
@@ -259,6 +270,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     private val _islandState = MutableStateFlow(loadCachedIslandState())
     val islandState: StateFlow<HolyMolyIslandState> = _islandState.asStateFlow()
+
+    private val _holyMolyMemory = MutableStateFlow(loadCachedHolyMolyMemory())
+    val holyMolyMemory: StateFlow<HolyMolyMemoryState> = _holyMolyMemory.asStateFlow()
+
+    private val holyMolyLiveManager = HolyMolyLiveVoiceManager(appContext, viewModelScope)
+    val holyMolyLiveUiState: StateFlow<HolyMolyLiveUiState> = holyMolyLiveManager.uiState
 
     private val _latestIslandFirework = MutableStateFlow<IslandFireworkEvent?>(null)
     val latestIslandFirework: StateFlow<IslandFireworkEvent?> = _latestIslandFirework.asStateFlow()
@@ -407,6 +424,14 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             if (decoded != null && decoded.lastUpdatedMs > _islandState.value.lastUpdatedMs) {
                 _islandState.value = decoded
                 cacheIslandState(decoded)
+            }
+        }
+        liveSnapshots[KinNestSyncRepository.LIVE_KEY_HOLY_MOLY_MEMORY]?.let { (payload, _) ->
+            val decoded = runCatching { json.decodeFromString<HolyMolyMemoryState>(payload) }.getOrNull()
+            if (decoded != null) {
+                val merged = mergeHolyMolyMemory(_holyMolyMemory.value, decoded)
+                _holyMolyMemory.value = merged
+                cacheHolyMolyMemory(merged)
             }
         }
 
@@ -646,15 +671,41 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     is WebRtcDataPacket.DrawingStrokePacket -> {
                         val sender = runCatching { FamilyMemberId.valueOf(packet.senderId) }
                             .getOrDefault(FamilyMemberId.ZAYN)
+                        val style = runCatching { DoodleBrushStyle.valueOf(packet.brushStyleName) }
+                            .getOrDefault(DoodleBrushStyle.NEON_GLOW)
                         _drawingStrokes.update { existing ->
-                            existing + LiveStroke(
+                            (existing + LiveStroke(
                                 id = packet.strokeId,
                                 author = sender,
                                 colorArgb = packet.colorArgb,
                                 strokeWidthDp = packet.strokeWidthDp,
-                                points = packet.points
-                            )
+                                points = packet.points,
+                                brushStyle = style
+                            )).takeLast(60)
                         }
+                    }
+                    is WebRtcDataPacket.DoodleStampPacket -> {
+                        val sender = runCatching { FamilyMemberId.valueOf(packet.senderId) }
+                            .getOrDefault(FamilyMemberId.ZAYN)
+                        _doodleStamps.update { existing ->
+                            (existing + ArDoodleStamp(
+                                id = packet.stampId,
+                                author = sender,
+                                emoji = packet.emoji,
+                                xFraction = packet.xFraction,
+                                yFraction = packet.yFraction,
+                                scale = packet.scale,
+                                rotationDeg = packet.rotationDeg
+                            )).takeLast(32)
+                        }
+                    }
+                    is WebRtcDataPacket.UndoDoodlePacket -> {
+                        val sender = runCatching { FamilyMemberId.valueOf(packet.senderId) }.getOrNull()
+                        undoLatestByAuthorInternal(sender)
+                    }
+                    is WebRtcDataPacket.ClearDoodlesPacket -> {
+                        _drawingStrokes.value = emptyList()
+                        _doodleStamps.value = emptyList()
                     }
                 }
             }
@@ -1115,6 +1166,15 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                             json.decodeFromString<IslandFireworkEvent>(signal.text)
                         }.getOrNull() ?: return@collect
                         _latestIslandFirework.value = incoming
+                    }
+                    SupabaseRealtimeSignaling.KIND_HOLY_MOLY_MEMORY -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<HolyMolyMemoryState>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        val merged = mergeHolyMolyMemory(_holyMolyMemory.value, incoming)
+                        _holyMolyMemory.value = merged
+                        cacheHolyMolyMemory(merged)
                     }
                 }
             }
@@ -2068,9 +2128,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 durationSeconds = 0L,
                 isLocalMicMuted = false,
                 showLiveDrawingOverlay = false,
+                activeFilter = ArFilterType.NONE,
                 recentCallLogs = listOf(log) + it.recentCallLogs
             )
         }
+        _drawingStrokes.value = emptyList()
+        _doodleStamps.value = emptyList()
         publishSelfPresenceNow(isHello = false)
         if (snapshot.durationSeconds > 0L) {
             val caller = _session.value.deviceOwner ?: self
@@ -2519,7 +2582,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     // --- Live Drawing Board & Story Together ---
 
-    fun addDrawingStroke(color: Color, strokeWidthDp: Float, points: List<Pair<Float, Float>>) {
+    fun addDrawingStroke(
+        color: Color,
+        strokeWidthDp: Float,
+        points: List<Pair<Float, Float>>,
+        brushStyle: DoodleBrushStyle = DoodleBrushStyle.NEON_GLOW
+    ) {
         if (points.size < 2) return
         val author = _session.value.activeMember ?: FamilyMemberId.ZAYN
         val strokeId = System.nanoTime()
@@ -2532,16 +2600,87 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             author = author,
             colorArgb = colorArgb,
             strokeWidthDp = strokeWidthDp,
-            points = points
+            points = points,
+            brushStyle = brushStyle
         )
-        _drawingStrokes.update { it + stroke }
+        _drawingStrokes.update { (it + stroke).takeLast(60) }
         viewModelScope.launch {
-            webRtcEngine.broadcastDrawingStroke(strokeId, author, colorArgb, strokeWidthDp, points)
+            webRtcEngine.broadcastDrawingStroke(
+                strokeId = strokeId,
+                sender = author,
+                colorArgb = colorArgb,
+                strokeWidthDp = strokeWidthDp,
+                points = points,
+                brushStyleName = brushStyle.name
+            )
         }
     }
 
-    fun clearDrawingBoard() {
+    fun addDoodleStamp(
+        emoji: String,
+        xFraction: Float,
+        yFraction: Float,
+        scale: Float = 1f,
+        rotationDeg: Float = (-12..12).random().toFloat()
+    ) {
+        val author = _session.value.activeMember ?: FamilyMemberId.ZAYN
+        val stampId = System.nanoTime()
+        val stamp = ArDoodleStamp(
+            id = stampId,
+            author = author,
+            emoji = emoji,
+            xFraction = xFraction.coerceIn(0.05f, 0.95f),
+            yFraction = yFraction.coerceIn(0.05f, 0.95f),
+            scale = scale,
+            rotationDeg = rotationDeg
+        )
+        _doodleStamps.update { (it + stamp).takeLast(32) }
+        viewModelScope.launch {
+            webRtcEngine.broadcastDoodleStamp(
+                stampId = stampId,
+                sender = author,
+                emoji = emoji,
+                xFraction = stamp.xFraction,
+                yFraction = stamp.yFraction,
+                scale = stamp.scale,
+                rotationDeg = stamp.rotationDeg
+            )
+        }
+    }
+
+    fun undoLastDoodle() {
+        val author = _session.value.activeMember ?: FamilyMemberId.ZAYN
+        undoLatestByAuthorInternal(author)
+        viewModelScope.launch {
+            webRtcEngine.broadcastUndoDoodle(author)
+        }
+    }
+
+    private fun undoLatestByAuthorInternal(author: FamilyMemberId?) {
+        val strokes = _drawingStrokes.value
+        val stamps = _doodleStamps.value
+        val lastStroke = if (author != null) strokes.lastOrNull { it.author == author } else strokes.lastOrNull()
+        val lastStamp = if (author != null) stamps.lastOrNull { it.author == author } else stamps.lastOrNull()
+        when {
+            lastStroke == null && lastStamp == null -> return
+            lastStroke != null && (lastStamp == null || lastStroke.createdAtMs >= lastStamp.createdAtMs) -> {
+                _drawingStrokes.update { it.filterNot { s -> s.id == lastStroke.id } }
+            }
+            lastStamp != null -> {
+                _doodleStamps.update { it.filterNot { st -> st.id == lastStamp.id } }
+            }
+        }
+    }
+
+    fun clearDrawingBoard(broadcast: Boolean = true) {
         _drawingStrokes.value = emptyList()
+        _doodleStamps.value = emptyList()
+        if (broadcast) {
+            val author = _session.value.activeMember ?: FamilyMemberId.ZAYN
+            viewModelScope.launch {
+                webRtcEngine.broadcastClearDoodles(author)
+            }
+        }
     }
 
     fun setStoryPage(index: Int) {
@@ -2682,6 +2821,14 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                         cacheIslandState(decoded)
                     }
                 }
+                liveSnapshots[KinNestSyncRepository.LIVE_KEY_HOLY_MOLY_MEMORY]?.let { (payload, _) ->
+                    val decoded = runCatching { json.decodeFromString<HolyMolyMemoryState>(payload) }.getOrNull()
+                    if (decoded != null) {
+                        val merged = mergeHolyMolyMemory(_holyMolyMemory.value, decoded)
+                        _holyMolyMemory.value = merged
+                        cacheHolyMolyMemory(merged)
+                    }
+                }
             }
         }
     }
@@ -2715,6 +2862,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (island.lastUpdatedMs > 0L) {
             runCatching { json.encodeToString(island) }.getOrNull()?.let {
                 realtimeSignaling.broadcastIslandState(self, it)
+            }
+        }
+        val holyMolyMem = _holyMolyMemory.value
+        if (holyMolyMem.lastUpdatedMs > 0L) {
+            runCatching { json.encodeToString(holyMolyMem) }.getOrNull()?.let {
+                realtimeSignaling.broadcastHolyMolyMemory(self, it)
             }
         }
     }
@@ -3791,8 +3944,217 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // =========================================================================
+    // HOLY MOLY — 4TH FAMILY MEMBER (GEMINI LIVE VOICE + SHARED FAMILY MEMORY)
+    // =========================================================================
+
+    fun startHolyMolyVoiceSession() {
+        recordUserInteraction()
+        val speaker = currentSelfMember()
+        val island = _islandState.value
+        holyMolyLiveManager.startVoiceConversation(
+            speaker = speaker,
+            memory = _holyMolyMemory.value,
+            islandStars = island.familyStars,
+            unlockedToys = island.unlockedToys.toSet(),
+            onMemorySaved = { aboutMember, fact, learnedFrom ->
+                saveHolyMolyMemoryFactInternal(aboutMember, fact, learnedFrom)
+            },
+            onTurnCompleted = { turn ->
+                recordHolyMolyConversationTurn(turn)
+            }
+        )
+    }
+
+    fun stopHolyMolyVoiceSession() {
+        val speaker = currentSelfMember()
+        holyMolyLiveManager.stopVoiceConversation(
+            onExtractedMemories = { extracted ->
+                extracted.forEach { (about, fact) ->
+                    saveHolyMolyMemoryFactInternal(about, fact, speaker)
+                }
+            }
+        )
+    }
+
+    fun toggleHolyMolyMicMute() {
+        recordUserInteraction()
+        holyMolyLiveManager.toggleMicMute()
+    }
+
+    fun toggleHolyMolySpeakerphone() {
+        recordUserInteraction()
+        holyMolyLiveManager.toggleSpeakerphone()
+    }
+
+    fun clearHolyMolyLiveError() {
+        holyMolyLiveManager.clearError()
+    }
+
+    fun clearHolyMolySavedMemoryBanner() {
+        holyMolyLiveManager.clearSavedMemoryBanner()
+    }
+
+    fun selectHolyMolyVoice(voice: HolyMolyVoiceOption) {
+        recordUserInteraction()
+        val now = System.currentTimeMillis()
+        val updated = _holyMolyMemory.value.copy(
+            selectedVoiceId = voice.voiceId,
+            lastUpdatedMs = now
+        )
+        _holyMolyMemory.value = updated
+        persistHolyMolyMemory(updated)
+        _uiFeedback.tryEmit("Holy Moly's voice set to ${voice.label} ✨")
+    }
+
+    fun sendHolyMolyTextMessage(text: String) {
+        recordUserInteraction()
+        val speaker = currentSelfMember()
+        val island = _islandState.value
+        holyMolyLiveManager.sendTextMessage(
+            text = text,
+            speaker = speaker,
+            memory = _holyMolyMemory.value,
+            islandStars = island.familyStars,
+            unlockedToys = island.unlockedToys.toSet(),
+            onTurnCompleted = { turn ->
+                recordHolyMolyConversationTurn(turn)
+            },
+            onExtractedMemories = { extracted ->
+                extracted.forEach { (about, fact) ->
+                    saveHolyMolyMemoryFactInternal(about, fact, speaker)
+                }
+            }
+        )
+    }
+
+    fun addManualHolyMolyMemory(aboutMember: String, fact: String) {
+        val clean = fact.trim()
+        if (clean.isEmpty()) return
+        recordUserInteraction()
+        saveHolyMolyMemoryFactInternal(
+            aboutMember = aboutMember.uppercase().takeIf { it in setOf("ZAYN", "MITHUN", "MAFITHA", "FAMILY") } ?: "FAMILY",
+            fact = clean,
+            learnedFrom = currentSelfMember()
+        )
+        _uiFeedback.tryEmit("Holy Moly will remember that! ⭐")
+    }
+
+    fun deleteHolyMolyMemoryFact(factId: String) {
+        if (factId.startsWith("seed_")) return
+        recordUserInteraction()
+        val now = System.currentTimeMillis()
+        val current = _holyMolyMemory.value
+        val updated = current.copy(
+            facts = current.facts.filterNot { it.id == factId },
+            lastUpdatedMs = now
+        )
+        _holyMolyMemory.value = updated
+        persistHolyMolyMemory(updated)
+    }
+
+    private fun saveHolyMolyMemoryFactInternal(
+        aboutMember: String,
+        fact: String,
+        learnedFrom: FamilyMemberId
+    ) {
+        val clean = fact.trim().take(220)
+        if (clean.length < 4) return
+        val current = _holyMolyMemory.value
+        val normalized = clean.lowercase()
+        val alreadyExists = current.facts.any {
+            it.fact.trim().lowercase() == normalized ||
+                (it.aboutMember == aboutMember && it.fact.lowercase().contains(normalized))
+        }
+        if (alreadyExists) return
+
+        val now = System.currentTimeMillis()
+        val newFact = HolyMolyMemoryFact(
+            id = "mem_${now}_${clean.hashCode().toUInt().toString(16).take(6)}",
+            aboutMember = aboutMember,
+            fact = clean,
+            learnedFrom = learnedFrom.name,
+            timestampMs = now
+        )
+        val keptSeeds = current.facts.filter { it.id.startsWith("seed_") }
+        val dynamicFacts = (current.facts.filterNot { it.id.startsWith("seed_") } + newFact).takeLast(36)
+        val updated = current.copy(
+            facts = keptSeeds + dynamicFacts,
+            lastUpdatedMs = now
+        )
+        _holyMolyMemory.value = updated
+        persistHolyMolyMemory(updated)
+    }
+
+    private fun recordHolyMolyConversationTurn(turn: HolyMolyConversationTurn) {
+        val now = System.currentTimeMillis()
+        val current = _holyMolyMemory.value
+        if (current.recentTurns.any { it.id == turn.id }) return
+        val updated = current.copy(
+            recentTurns = (current.recentTurns + turn).takeLast(40),
+            lastSpokenWith = turn.speakerMember,
+            totalConversations = current.totalConversations + 1,
+            lastUpdatedMs = now
+        )
+        _holyMolyMemory.value = updated
+        persistHolyMolyMemory(updated)
+    }
+
+    private fun mergeHolyMolyMemory(
+        local: HolyMolyMemoryState,
+        remote: HolyMolyMemoryState
+    ): HolyMolyMemoryState {
+        val newest = if (remote.lastUpdatedMs >= local.lastUpdatedMs) remote else local
+        val mergedFacts = (local.facts + remote.facts)
+            .distinctBy { it.id }
+            .sortedBy { it.timestampMs }
+        val keptSeeds = mergedFacts.filter { it.id.startsWith("seed_") }
+            .ifEmpty { HolyMolyMemoryState.defaultSeedFacts() }
+        val dynamicFacts = mergedFacts.filterNot { it.id.startsWith("seed_") }.takeLast(36)
+        val mergedTurns = (local.recentTurns + remote.recentTurns)
+            .distinctBy { it.id }
+            .sortedBy { it.timestampMs }
+            .takeLast(40)
+        return newest.copy(
+            facts = keptSeeds + dynamicFacts,
+            recentTurns = mergedTurns,
+            totalConversations = maxOf(local.totalConversations, remote.totalConversations),
+            lastUpdatedMs = maxOf(local.lastUpdatedMs, remote.lastUpdatedMs)
+        )
+    }
+
+    private fun loadCachedHolyMolyMemory(): HolyMolyMemoryState {
+        val raw = devicePrefs.getString(KEY_HOLY_MOLY_MEMORY_CACHE, null) ?: return HolyMolyMemoryState()
+        val decoded = runCatching { json.decodeFromString<HolyMolyMemoryState>(raw) }.getOrNull()
+            ?: return HolyMolyMemoryState()
+        val hasSeeds = decoded.facts.any { it.id.startsWith("seed_") }
+        return if (hasSeeds) decoded else decoded.copy(facts = HolyMolyMemoryState.defaultSeedFacts() + decoded.facts)
+    }
+
+    private fun cacheHolyMolyMemory(state: HolyMolyMemoryState) {
+        runCatching { json.encodeToString(state) }.getOrNull()?.let { encoded ->
+            devicePrefs.edit().putString(KEY_HOLY_MOLY_MEMORY_CACHE, encoded).apply()
+        }
+    }
+
+    private fun persistHolyMolyMemory(state: HolyMolyMemoryState) {
+        cacheHolyMolyMemory(state)
+        val sender = currentSelfMember()
+        val encoded = runCatching { json.encodeToString(state) }.getOrNull() ?: return
+        publishLiveGameSnapshot(
+            key = KinNestSyncRepository.LIVE_KEY_HOLY_MOLY_MEMORY,
+            sender = sender,
+            encoded = encoded,
+            updatedAtMs = state.lastUpdatedMs,
+            persistToCloud = true
+        ) { payload ->
+            realtimeSignaling.broadcastHolyMolyMemory(sender = sender, memoryJson = payload)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        holyMolyLiveManager.release()
         snapRopeSimJob?.cancel()
         presenceLoopJob?.cancel()
         realtimeSignaling.disconnectGracefully(offlineMember = _session.value.deviceOwner)
@@ -3814,6 +4176,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         private const val PREFS_DEVICE_BINDING = "holymoly_device_binding"
         private const val KEY_ASSIGNED_MEMBER = "logged_in_member_v2"
         private const val KEY_ISLAND_STATE_CACHE = "holy_moly_island_state_v1"
+        private const val KEY_HOLY_MOLY_MEMORY_CACHE = "holy_moly_memory_state_v1"
         private const val PRESENCE_TIMEOUT_MS = 35_000L
         private const val IDLE_AWAY_TIMEOUT_MS = 180_000L
     }

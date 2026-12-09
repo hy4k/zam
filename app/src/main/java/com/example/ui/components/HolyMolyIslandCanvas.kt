@@ -121,6 +121,7 @@ fun HolyMolyIslandCanvas(
     onTapSkyFirework: (Float, Float) -> Unit,
     onTapParachuteDrop: (ParachuteDropItem) -> Unit,
     onTapIslandToy: (IslandToyType) -> Unit,
+    onTapHolyMolyBuddy: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -439,11 +440,11 @@ fun HolyMolyIslandCanvas(
             )
         }
 
-        // 6. Live Family Avatars Hanging Out on Holy Moly Island Beach
+        // 6. Live Family Avatars Hanging Out on Holy Moly Island Beach (All 4 Members!)
         val avatarPositions = mapOf(
-            FamilyMemberId.MITHUN to Pair(0.18f, 0.81f),
-            FamilyMemberId.ZAYN to Pair(0.50f, 0.79f),
-            FamilyMemberId.MAFITHA to Pair(0.82f, 0.81f)
+            FamilyMemberId.MITHUN to Pair(0.14f, 0.81f),
+            FamilyMemberId.ZAYN to Pair(0.38f, 0.79f),
+            FamilyMemberId.MAFITHA to Pair(0.86f, 0.81f)
         )
         FamilyMemberId.entries.forEach { member ->
             val (ax, ay) = avatarPositions[member] ?: Pair(0.5f, 0.8f)
@@ -497,6 +498,64 @@ fun HolyMolyIslandCanvas(
                         maxLines = 1
                     )
                 }
+            }
+        }
+
+        // 4th Family Member: Holy Moly floating happily on the beach — tap to talk live!
+        val holyMolyHopPx = if (!reducedMotion) {
+            (sin(ambientPhase * 2.1f + 1.2f) * 6.5f).roundToInt()
+        } else {
+            0
+        }
+        val hmX = (widthPx * 0.62f).roundToInt()
+        val hmY = (heightPx * 0.78f).roundToInt() + holyMolyHopPx
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .offset { IntOffset(hmX - 30.dp.roundToPx(), hmY - 34.dp.roundToPx()) }
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onTapHolyMolyBuddy()
+                }
+                .testTag("island_avatar_holy_moly")
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(50.dp)
+                    .shadow(12.dp, CircleShape, ambientColor = MagicGoldLight, spotColor = MagicLagoonBright)
+                    .clip(CircleShape)
+                    .background(MagicPaperCream)
+                    .border(
+                        width = 2.8.dp,
+                        brush = Brush.linearGradient(listOf(MagicGoldLight, MagicLagoonBright)),
+                        shape = CircleShape
+                    )
+                    .padding(2.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                    contentDescription = "Talk to Holy Moly, the 4th family member",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .offset(y = (-4).dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Brush.horizontalGradient(listOf(MagicGoldLight, MagicSunsetAmber)))
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "Holy Moly ✨",
+                    color = MagicObsidian,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1
+                )
             }
         }
 

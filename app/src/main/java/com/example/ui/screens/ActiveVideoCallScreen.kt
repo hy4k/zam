@@ -10,6 +10,8 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -19,7 +21,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,10 +39,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -60,7 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,11 +73,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -85,16 +87,21 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.ArDoodleStamp
 import com.example.data.model.ArFilterType
 import com.example.data.model.AudioRoute
 import com.example.data.model.BadgeElement
 import com.example.data.model.CallParticipantState
 import com.example.data.model.CallPhase
 import com.example.data.model.CallState
+import com.example.data.model.DoodleBrushStyle
 import com.example.data.model.FamilyMemberId
 import com.example.data.model.LiveStroke
 import com.example.data.model.haloColor
 import com.example.media.WebRtcTextureVideoView
+import com.example.ui.components.ArDoodleStudioDock
+import com.example.ui.components.CallArDoodleCanvasLayer
+import com.example.ui.components.CallArFilterOverlay
 import com.example.ui.components.EmojiPhysicsBurstOverlay
 import com.example.ui.components.FamilyMemberAvatar
 import com.example.ui.theme.CrimsonDecline
@@ -107,6 +114,9 @@ import com.example.ui.theme.WalkieAmber
 import com.example.ui.theme.liquidGlass
 import org.webrtc.EglBase
 import org.webrtc.VideoTrack
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun ActiveVideoCallScreen(
@@ -118,6 +128,7 @@ fun ActiveVideoCallScreen(
     videoTracksByMember: Map<FamilyMemberId, VideoTrack>,
     connectedLiveMembers: Set<FamilyMemberId>,
     liveStrokes: List<LiveStroke>,
+    doodleStamps: List<ArDoodleStamp>,
     onToggleMic: () -> Unit,
     onToggleCamera: () -> Unit,
     onFlipCamera: () -> Unit,
@@ -127,7 +138,10 @@ fun ActiveVideoCallScreen(
     onTriggerEmojiBurst: (String) -> Unit,
     onTriggerScreenTap: () -> Unit,
     onToggleDrawingOverlay: () -> Unit,
-    onCommitDrawingStroke: (Color, Float, List<Pair<Float, Float>>) -> Unit,
+    onCommitDrawingStroke: (Color, Float, List<Pair<Float, Float>>, DoodleBrushStyle) -> Unit,
+    onPlaceDoodleStamp: (String, Float, Float) -> Unit,
+    onUndoDoodle: () -> Unit,
+    onClearDoodles: () -> Unit,
     onMediaPermissionsChanged: (cameraGranted: Boolean, audioGranted: Boolean) -> Unit,
     onEndCall: () -> Unit
 ) {
@@ -151,6 +165,15 @@ fun ActiveVideoCallScreen(
     var pendingEnableCameraAfterPerm by remember { mutableStateOf(false) }
     var pendingUnmuteAfterPerm by remember { mutableStateOf(false) }
 
+    // AR Doodle Studio local brush state
+    var selectedBrush by remember { mutableStateOf(DoodleBrushStyle.NEON_GLOW) }
+    var selectedDoodleColor by remember { mutableStateOf(Color(0xFFFF3B8D)) }
+    var selectedStrokeWidthDp by remember { mutableFloatStateOf(7.5f) }
+    var selectedStampEmoji by remember { mutableStateOf<String?>(null) }
+
+    // Tap-to-spotlight participant on video calls
+    var spotlightMember by remember { mutableStateOf<FamilyMemberId?>(null) }
+
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -173,7 +196,6 @@ fun ActiveVideoCallScreen(
         }
     }
 
-    // Request only the permissions required by the call mode (Voice Call = Mic only; Video Call = Camera + Mic)
     LaunchedEffect(callState.isLocalCameraOn) {
         val needed = buildList {
             if (!hasAudioPerm) add(Manifest.permission.RECORD_AUDIO)
@@ -192,10 +214,26 @@ fun ActiveVideoCallScreen(
                 isSpeaking = false,
                 audioLevel = 0.2f,
                 isMuted = callState.isLocalMicMuted,
-                isCameraEnabled = callState.isLocalCameraOn
+                isCameraEnabled = callState.isLocalCameraOn,
+                activeFilter = callState.activeFilter
             )
         )
     }
+    val orderedParticipants = remember(participants, spotlightMember) {
+        val spotlight = spotlightMember?.let { id -> participants.firstOrNull { it.memberId == id } }
+        if (spotlight != null) {
+            listOf(spotlight) + participants.filterNot { it.memberId == spotlight.memberId }
+        } else {
+            // Default: put remote family member on top so you see them largest first!
+            val remoteFirst = participants.firstOrNull { it.memberId != selfMember }
+            if (remoteFirst != null) {
+                listOf(remoteFirst) + participants.filterNot { it.memberId == remoteFirst.memberId }
+            } else {
+                participants
+            }
+        }
+    }
+
     val missingThirdMember = FamilyMemberId.entries.firstOrNull { m ->
         participants.none { it.memberId == m }
     }
@@ -206,6 +244,7 @@ fun ActiveVideoCallScreen(
 
     val anyVideoActive = callState.isLocalCameraOn || videoTracksByMember.isNotEmpty()
     val isVoiceStage = !anyVideoActive
+    val hasAnyDoodles = liveStrokes.isNotEmpty() || doodleStamps.isNotEmpty()
 
     val (audioRouteIcon, audioRouteDesc) = when (callState.audioRoute) {
         AudioRoute.SPEAKER -> Icons.Rounded.SpeakerPhone to "Speaker"
@@ -215,15 +254,14 @@ fun ActiveVideoCallScreen(
 
     val stageBgBrush = if (isVoiceStage) {
         Brush.verticalGradient(
-            listOf(Color(0xFF281B12), Color(0xFF3A271B), Color(0xFF1D130C))
+            listOf(Color(0xFF0E172A), Color(0xFF1E1B3A), Color(0xFF121826))
         )
     } else {
         Brush.verticalGradient(
-            listOf(Color(0xFF18100A), Color(0xFF18100A))
+            listOf(Color(0xFF0B1120), Color(0xFF111827), Color(0xFF090D16))
         )
     }
 
-    // Media Isolation: Deep dark unblurred stage for video feeds so hardware rendering stays cool
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -236,91 +274,23 @@ fun ActiveVideoCallScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Status Glass Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(
-                        shape = RoundedCornerShape(24.dp),
-                        surfaceAlpha = 0.25f,
-                        tintColor = Color.White,
-                        reducedMotion = a11y.reducedMotion
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (callState.phase is CallPhase.Reconnecting) WalkieAmber else EmeraldAccept
-                        )
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = when {
-                                callState.phase is CallPhase.Reconnecting -> callState.phase.reason
-                                isVoiceStage -> "Voice Call • $formattedDuration"
-                                else -> "Video Call • $formattedDuration"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isLiveStreamActive) EmeraldAccept else WalkieAmber
-                        ) {
-                            Text(
-                                text = if (isLiveStreamActive) "LIVE" else "RINGING",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = "${callState.networkQualityLabel} • $audioRouteDesc",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.80f),
-                        maxLines = 2
-                    )
-                }
-                if (missingThirdMember != null) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = ElectricRocket,
-                        modifier = Modifier
-                            .clickable { onInviteMember(missingThirdMember) }
-                            .testTag("invite_third_member_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PersonAdd,
-                                contentDescription = "Invite ${missingThirdMember.displayName}",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "+ ${missingThirdMember.displayName.substringBefore(" ")}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-            }
+            // 1. Sleek Top Studio HUD Pill
+            StudioCallTopHud(
+                isVoiceStage = isVoiceStage,
+                formattedDuration = formattedDuration,
+                phase = callState.phase,
+                isLiveStreamActive = isLiveStreamActive,
+                networkQualityLabel = callState.networkQualityLabel,
+                audioRouteDesc = audioRouteDesc,
+                activeFilter = callState.activeFilter,
+                missingThirdMember = missingThirdMember,
+                reducedMotion = a11y.reducedMotion,
+                onInviteMember = onInviteMember
+            )
 
-            // Main Stage: Seamless Live Voice Stage OR Unblurred 3-Way Split Video Grid
+            // 2. Main Stage: Orbital Starlight Voice Campfire OR Magic Cinema Video + AR Doodle Studio
             if (isVoiceStage) {
-                LiveVoiceCallStage(
+                OrbitalStarlightVoiceStage(
                     selfMember = selfMember,
                     participants = participants,
                     profiles = profiles,
@@ -341,57 +311,282 @@ fun ActiveVideoCallScreen(
                         .fillMaxWidth()
                 )
             } else {
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val primary = participants.first()
-                    val primaryProfile = profiles.firstOrNull { it.memberId == primary.memberId.name }
-                    key(primary.memberId) {
-                        VideoParticipantTile(
-                            participant = primary,
-                            profile = primaryProfile,
-                            isLocalSelf = primary.memberId == selfMember,
-                            eglBaseContext = eglBaseContext,
-                            liveVideoTrack = videoTracksByMember[primary.memberId],
-                            isLiveStreamActive = isLiveStreamActive,
-                            isMemberJoinedLive = primary.memberId in connectedLiveMembers,
-                            isCameraOn = if (primary.memberId == selfMember) callState.isLocalCameraOn else primary.isCameraEnabled,
-                            isFrontCamera = callState.isFrontCamera,
-                            tapPulseActive = callState.screenTapPulseMember == primary.memberId,
-                            modifier = Modifier
-                                .weight(1.25f)
-                                .fillMaxWidth()
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .then(
+                            if (callState.showLiveDrawingOverlay) {
+                                Modifier.border(
+                                    width = 2.5.dp,
+                                    brush = Brush.linearGradient(
+                                        listOf(Color(0xFFFF3B8D), Color(0xFF00E5FF), Color(0xFFFFD60A))
+                                    ),
+                                    shape = RoundedCornerShape(28.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val primary = orderedParticipants.first()
+                        val primaryProfile = profiles.firstOrNull { it.memberId == primary.memberId.name }
+                        key(primary.memberId) {
+                            CinemaVideoParticipantTile(
+                                participant = primary,
+                                profile = primaryProfile,
+                                isLocalSelf = primary.memberId == selfMember,
+                                isSpotlight = orderedParticipants.size > 1,
+                                eglBaseContext = eglBaseContext,
+                                liveVideoTrack = videoTracksByMember[primary.memberId],
+                                isLiveStreamActive = isLiveStreamActive,
+                                isMemberJoinedLive = primary.memberId in connectedLiveMembers,
+                                isCameraOn = if (primary.memberId == selfMember) callState.isLocalCameraOn else primary.isCameraEnabled,
+                                isFrontCamera = callState.isFrontCamera,
+                                tapPulseActive = callState.screenTapPulseMember == primary.memberId,
+                                reducedMotion = a11y.reducedMotion,
+                                onTapTile = {
+                                    if (!callState.showLiveDrawingOverlay && orderedParticipants.size > 1) {
+                                        spotlightMember = if (spotlightMember == primary.memberId) null else primary.memberId
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1.35f)
+                                    .fillMaxWidth()
+                            )
+                        }
+
+                        if (orderedParticipants.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                orderedParticipants.drop(1).forEach { p ->
+                                    val prof = profiles.firstOrNull { it.memberId == p.memberId.name }
+                                    key(p.memberId) {
+                                        CinemaVideoParticipantTile(
+                                            participant = p,
+                                            profile = prof,
+                                            isLocalSelf = p.memberId == selfMember,
+                                            isSpotlight = false,
+                                            eglBaseContext = eglBaseContext,
+                                            liveVideoTrack = videoTracksByMember[p.memberId],
+                                            isLiveStreamActive = isLiveStreamActive,
+                                            isMemberJoinedLive = p.memberId in connectedLiveMembers,
+                                            isCameraOn = if (p.memberId == selfMember) callState.isLocalCameraOn else p.isCameraEnabled,
+                                            isFrontCamera = callState.isFrontCamera,
+                                            tapPulseActive = callState.screenTapPulseMember == p.memberId,
+                                            reducedMotion = a11y.reducedMotion,
+                                            onTapTile = {
+                                                if (!callState.showLiveDrawingOverlay) {
+                                                    spotlightMember = p.memberId
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxSize()
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    if (participants.size > 1) {
-                        Row(
+                    // Always-visible AR Doodle & Sticker Stamp Layer directly over the video stage!
+                    CallArDoodleCanvasLayer(
+                        liveStrokes = liveStrokes,
+                        doodleStamps = doodleStamps,
+                        isEditMode = callState.showLiveDrawingOverlay,
+                        selectedBrush = selectedBrush,
+                        selectedColor = selectedDoodleColor,
+                        strokeWidthDp = selectedStrokeWidthDp,
+                        selectedStampEmoji = selectedStampEmoji,
+                        reducedMotion = a11y.reducedMotion,
+                        onCommitStroke = onCommitDrawingStroke,
+                        onPlaceStamp = onPlaceDoodleStamp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    // Subtle live-mode chip when drawing OR quick clear pill when doodles persist
+                    if (callState.showLiveDrawingOverlay) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xCC1E1035),
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .align(Alignment.TopCenter)
+                                .padding(top = 10.dp)
+                                .border(1.dp, Color(0xFFFFD60A).copy(alpha = 0.7f), RoundedCornerShape(16.dp))
                         ) {
-                            participants.drop(1).forEach { p ->
-                                val prof = profiles.firstOrNull { it.memberId == p.memberId.name }
-                                key(p.memberId) {
-                                    VideoParticipantTile(
-                                        participant = p,
-                                        profile = prof,
-                                        isLocalSelf = p.memberId == selfMember,
-                                        eglBaseContext = eglBaseContext,
-                                        liveVideoTrack = videoTracksByMember[p.memberId],
-                                        isLiveStreamActive = isLiveStreamActive,
-                                        isMemberJoinedLive = p.memberId in connectedLiveMembers,
-                                        isCameraOn = if (p.memberId == selfMember) callState.isLocalCameraOn else p.isCameraEnabled,
-                                        isFrontCamera = callState.isFrontCamera,
-                                        tapPulseActive = callState.screenTapPulseMember == p.memberId,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxSize()
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFFD60A),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (selectedStampEmoji != null) {
+                                        "Tap anywhere to stick $selectedStampEmoji"
+                                    } else {
+                                        "AR Doodle Live • Draw right on video!"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    } else if (hasAnyDoodles) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.Black.copy(alpha = 0.62f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .clickable(onClick = onClearDoodles)
+                                .testTag("quick_clear_doodles_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = "Clear AR doodles",
+                                    tint = Color(0xFFFCA5A5),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Clear AR",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Floating AR Doodle Studio Dock (when drawing) OR Funny AR Filter + Reaction Carousel
+            if (!isVoiceStage && callState.showLiveDrawingOverlay) {
+                ArDoodleStudioDock(
+                    visible = true,
+                    selectedBrush = selectedBrush,
+                    selectedColor = selectedDoodleColor,
+                    strokeWidthDp = selectedStrokeWidthDp,
+                    selectedStampEmoji = selectedStampEmoji,
+                    hasAnyDoodles = hasAnyDoodles,
+                    reducedMotion = a11y.reducedMotion,
+                    onSelectBrush = { selectedBrush = it },
+                    onSelectColor = { selectedDoodleColor = it },
+                    onCycleStrokeSize = {
+                        selectedStrokeWidthDp = when {
+                            selectedStrokeWidthDp <= 5.5f -> 7.5f
+                            selectedStrokeWidthDp <= 9.5f -> 12.5f
+                            else -> 4.5f
+                        }
+                    },
+                    onSelectStamp = { selectedStampEmoji = it },
+                    onUndo = onUndoDoodle,
+                    onClearAll = onClearDoodles,
+                    onCloseDoodleMode = onToggleDrawingOverlay
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!isVoiceStage) {
+                        ArFilterType.entries.forEach { filter ->
+                            val selected = callState.activeFilter == filter
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (selected) PurpleChest else Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .border(
+                                        width = if (selected) 1.8.dp else 1.dp,
+                                        color = if (selected) Color(0xFFFFD60A) else Color.White.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(20.dp)
                                     )
+                                    .clickable { onSelectArFilter(filter) }
+                                    .testTag("ar_filter_${filter.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(text = filter.emoji, fontSize = 18.sp)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = filter.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // Voice Call Vibe Reactions
+                        listOf(
+                            "😂" to "Haha!",
+                            "💖" to "Hug",
+                            "🚀" to "Zoom!",
+                            "🎉" to "Yay!",
+                            "🦕" to "Roar!",
+                            "👏" to "Bravo!"
+                        ).forEach { (emoji, label) ->
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                                    .clickable { onTriggerEmojiBurst(emoji) }
+                                    .testTag("emoji_burst_$emoji")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(text = emoji, fontSize = 18.sp)
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isVoiceStage) {
+                        listOf("🚀", "💖", "😂", "🦕", "👋", "🎉").forEach { emoji ->
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clickable { onTriggerEmojiBurst(emoji) }
+                                    .testTag("emoji_burst_$emoji")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(text = emoji, fontSize = 20.sp)
                                 }
                             }
                         }
@@ -399,67 +594,18 @@ fun ActiveVideoCallScreen(
                 }
             }
 
-            // In-Call Interactive Fun Strip: AR Filters (in video mode) + Emoji Physics Triggers
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!isVoiceStage) {
-                    ArFilterType.entries.forEach { filter ->
-                        val selected = callState.activeFilter == filter
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (selected) PurpleChest else Color.White.copy(alpha = 0.16f),
-                            modifier = Modifier
-                                .height(44.dp)
-                                .clickable { onSelectArFilter(filter) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(text = filter.emoji, fontSize = 18.sp)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = filter.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-
-                listOf("🚀", "💖", "😂", "🦕", "👋", "🎉").forEach { emoji ->
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.18f),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clickable { onTriggerEmojiBurst(emoji) }
-                            .testTag("emoji_burst_$emoji")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(text = emoji, fontSize = 20.sp)
-                        }
-                    }
-                }
-            }
-
-            // Lower-Third Clay Controls (48dp+ accessible targets for Zayn & Parents)
+            // 4. Lower-Third Tactile Control Deck (48dp+ accessible targets)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .liquidGlass(
                         shape = RoundedCornerShape(30.dp),
-                        surfaceAlpha = 0.25f,
+                        surfaceAlpha = 0.24f,
                         tintColor = Color.White,
                         reducedMotion = a11y.reducedMotion
                     )
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(30.dp))
                     .padding(horizontal = 10.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
@@ -504,7 +650,7 @@ fun ActiveVideoCallScreen(
                 CallClayControlButton(
                     icon = audioRouteIcon,
                     contentDescription = "Switch audio route ($audioRouteDesc)",
-                    color = MintTreehouse.copy(alpha = 0.78f),
+                    color = MintTreehouse.copy(alpha = 0.82f),
                     testTag = "call_audio_route_button",
                     onClick = onCycleAudioRoute
                 )
@@ -518,8 +664,8 @@ fun ActiveVideoCallScreen(
                 if (!isVoiceStage) {
                     CallClayControlButton(
                         icon = Icons.Rounded.Brush,
-                        contentDescription = "In-call drawing overlay",
-                        color = if (callState.showLiveDrawingOverlay) PurpleChest else Color.White.copy(alpha = 0.22f),
+                        contentDescription = "AR Doodle Studio",
+                        color = if (callState.showLiveDrawingOverlay) PurpleChest else Color(0xFF7C3AED).copy(alpha = 0.72f),
                         testTag = "call_drawing_overlay_button",
                         onClick = onToggleDrawingOverlay
                     )
@@ -534,57 +680,6 @@ fun ActiveVideoCallScreen(
             }
         }
 
-        // Optional Synchronized Live Drawing Overlay right over the video call
-        AnimatedVisibility(
-            visible = callState.showLiveDrawingOverlay,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            val activePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                activePoints.clear()
-                                activePoints.add(offset.x / size.width to offset.y / size.height)
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                activePoints.add(
-                                    (change.position.x / size.width).coerceIn(0f, 1f) to
-                                        (change.position.y / size.height).coerceIn(0f, 1f)
-                                )
-                            },
-                            onDragEnd = {
-                                onCommitDrawingStroke(Color(0xFFF43F5E), 8f, activePoints.toList())
-                                activePoints.clear()
-                            }
-                        )
-                    }
-            ) {
-                fun drawNormalizedPath(points: List<Pair<Float, Float>>, color: Color, widthDp: Float) {
-                    if (points.size < 2) return
-                    val path = Path().apply {
-                        moveTo(points.first().first * size.width, points.first().second * size.height)
-                        points.drop(1).forEach { (x, y) ->
-                            lineTo(x * size.width, y * size.height)
-                        }
-                    }
-                    drawPath(
-                        path = path,
-                        color = color,
-                        style = Stroke(width = widthDp.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-
-                liveStrokes.forEach { stroke ->
-                    drawNormalizedPath(stroke.points, Color(stroke.colorArgb), stroke.strokeWidthDp)
-                }
-                drawNormalizedPath(activePoints, Color(0xFFF43F5E), 8f)
-            }
-        }
-
         // Flying Emoji Physics Bursts
         EmojiPhysicsBurstOverlay(
             bursts = callState.activeEmojiBursts,
@@ -594,7 +689,121 @@ fun ActiveVideoCallScreen(
 }
 
 @Composable
-private fun LiveVoiceCallStage(
+private fun StudioCallTopHud(
+    isVoiceStage: Boolean,
+    formattedDuration: String,
+    phase: CallPhase,
+    isLiveStreamActive: Boolean,
+    networkQualityLabel: String,
+    audioRouteDesc: String,
+    activeFilter: ArFilterType,
+    missingThirdMember: FamilyMemberId?,
+    reducedMotion: Boolean,
+    onInviteMember: (FamilyMemberId) -> Unit
+) {
+    val infinite = rememberInfiniteTransition(label = "live_dot")
+    val dotAlpha by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "live_dot_alpha"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlass(
+                shape = RoundedCornerShape(24.dp),
+                surfaceAlpha = 0.22f,
+                tintColor = Color.White,
+                reducedMotion = reducedMotion
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(
+                    (if (phase is CallPhase.Reconnecting) WalkieAmber else EmeraldAccept)
+                        .copy(alpha = if (reducedMotion) 1f else dotAlpha)
+                )
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = when {
+                        phase is CallPhase.Reconnecting -> phase.reason
+                        isVoiceStage -> "Starlight Voice • $formattedDuration"
+                        else -> "Magic Video • $formattedDuration"
+                    },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isLiveStreamActive) EmeraldAccept else WalkieAmber
+                ) {
+                    Text(
+                        text = if (isLiveStreamActive) "ON AIR" else "RINGING",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Text(
+                text = buildString {
+                    append("$networkQualityLabel • $audioRouteDesc")
+                    if (!isVoiceStage && activeFilter != ArFilterType.NONE) {
+                        append(" • ${activeFilter.emoji} ${activeFilter.label}")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1
+            )
+        }
+        if (missingThirdMember != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ElectricRocket,
+                modifier = Modifier
+                    .clickable { onInviteMember(missingThirdMember) }
+                    .testTag("invite_third_member_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = "Invite ${missingThirdMember.displayName}",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "+ ${missingThirdMember.displayName.substringBefore(" ")}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Unique "Orbital Starlight Campfire" voice stage with animated constellations,
+ * multi-ring circular audio visualizers, and reactive aurora glow.
+ */
+@Composable
+private fun OrbitalStarlightVoiceStage(
     selfMember: FamilyMemberId,
     participants: List<CallParticipantState>,
     profiles: List<UserProfileEntity>,
@@ -605,169 +814,272 @@ private fun LiveVoiceCallStage(
     onUpgradeToVideo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "voice_pulse")
+    val infinite = rememberInfiniteTransition(label = "voice_constellation")
+    val orbitPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
+        label = "orbit_phase"
+    )
     val pulseScale by infinite.animateFloat(
         initialValue = 1.0f,
-        targetValue = if (reducedMotion) 1.0f else 1.14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900),
-            repeatMode = RepeatMode.Reverse
-        ),
+        targetValue = if (reducedMotion) 1.0f else 1.15f,
+        animationSpec = infiniteRepeatable(tween(820, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "voice_ring_scale"
     )
 
-    Column(
+    val activeSpeakerHalo = participants.firstOrNull { it.isSpeaking }?.memberId?.haloColor()
+        ?: Color(0xFF38BDF8)
+
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp))
-            .padding(16.dp)
-            .testTag("voice_call_stage"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.PhoneInTalk,
-                contentDescription = null,
-                tint = EmeraldAccept,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = "Full-Duplex Family Voice Room",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            participants.forEach { p ->
-                val prof = profiles.firstOrNull { it.memberId == p.memberId.name }
-                val badge = runCatching {
-                    BadgeElement.valueOf(prof?.badgeElement ?: BadgeElement.STARLIGHT.name)
-                }.getOrDefault(BadgeElement.STARLIGHT)
-                val halo = p.memberId.haloColor()
-                val isSelf = p.memberId == selfMember
-                val isJoined = isSelf || (p.memberId in connectedLiveMembers) || p.isConnected
-                val isPulsing = p.isSpeaking || tapPulseMember == p.memberId
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isPulsing) {
-                            Box(
-                                modifier = Modifier
-                                    .size(106.dp)
-                                    .graphicsLayer {
-                                        scaleX = pulseScale
-                                        scaleY = pulseScale
-                                    }
-                                    .clip(CircleShape)
-                                    .background(halo.copy(alpha = 0.24f))
-                                    .border(2.5.dp, halo.copy(alpha = 0.78f), CircleShape)
-                            )
-                        }
-                        FamilyMemberAvatar(
-                            member = p.memberId,
-                            customPhotoUri = prof?.customPhotoUri,
-                            badge = badge,
-                            size = 86.dp,
-                            showBadge = true
-                        )
-                        if (p.isMuted) {
-                            Surface(
-                                shape = CircleShape,
-                                color = CrimsonDecline,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(26.dp)
-                                    .border(2.dp, Color(0xFF281B12), CircleShape)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MicOff,
-                                        contentDescription = "Muted",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = if (isSelf) "${p.memberId.displayName.substringBefore(" ")} (You)" else p.memberId.displayName.substringBefore(" "),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White
+            .clip(RoundedCornerShape(30.dp))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        activeSpeakerHalo.copy(alpha = 0.24f),
+                        Color(0xFF171E38),
+                        Color(0xFF0C1222)
                     )
+                )
+            )
+            .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(30.dp))
+            .testTag("voice_call_stage")
+    ) {
+        // Animated Starfield + Orbital Resonance Rings behind the speakers
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.48f
+            val baseR = minOf(size.width, size.height) * 0.24f
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AudioWaveformBars(
-                            level = if (p.isMuted || !isJoined) 0f else p.audioLevel,
-                            barColor = halo
-                        )
-                        Text(
-                            text = when {
-                                p.isMuted -> "Muted"
-                                !isSelf && isLiveStreamActive && !isJoined -> "Ringing…"
-                                p.isSpeaking -> "Speaking"
-                                else -> "Connected"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f)
-                        )
-                    }
+            // Subtle rotating constellation orbits
+            listOf(1f, 1.48f, 1.92f).forEachIndexed { idx, mult ->
+                drawCircle(
+                    color = activeSpeakerHalo.copy(alpha = 0.12f - idx * 0.03f),
+                    radius = baseR * mult,
+                    center = Offset(cx, cy),
+                    style = Stroke(
+                        width = 1.4.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 16f), orbitPhase * 120f)
+                    )
+                )
+            }
+
+            // Drifting golden & starlight twinkles
+            val starCoords = listOf(
+                0.12f to 0.16f, 0.85f to 0.14f, 0.22f to 0.78f,
+                0.78f to 0.74f, 0.50f to 0.10f, 0.10f to 0.48f,
+                0.90f to 0.46f, 0.36f to 0.86f, 0.68f to 0.88f
+            )
+            starCoords.forEachIndexed { i, (sx, sy) ->
+                val twinkle = if (reducedMotion) 0.75f else {
+                    0.35f + 0.65f * sin(orbitPhase * 2f * PI.toFloat() * 2f + i * 1.1f).coerceAtLeast(0f)
                 }
+                drawCircle(
+                    color = if (i % 2 == 0) Color(0xFFFFF59D).copy(alpha = twinkle) else Color.White.copy(alpha = twinkle * 0.8f),
+                    radius = (2.5f + (i % 3) * 1.4f).dp.toPx(),
+                    center = Offset(size.width * sx, size.height * sy)
+                )
             }
         }
 
-        // Seamless 1-tap upgrade from Voice Call to Live Video Call
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color.White.copy(alpha = 0.14f),
+        Column(
             modifier = Modifier
-                .clickable(onClick = onUpgradeToVideo)
-                .testTag("upgrade_voice_to_video_button")
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Cozy Radio Room Badge
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.White.copy(alpha = 0.10f),
+                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Videocam,
-                    contentDescription = "Switch to video",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "Tap to turn on Camera",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhoneInTalk,
+                        contentDescription = null,
+                        tint = EmeraldAccept,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Starlight Family Radio",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White
+                    )
+                }
+            }
+
+            // Participants Row with Circular Radial Audio Visualizers
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                participants.forEach { p ->
+                    val prof = profiles.firstOrNull { it.memberId == p.memberId.name }
+                    val badge = runCatching {
+                        BadgeElement.valueOf(prof?.badgeElement ?: BadgeElement.STARLIGHT.name)
+                    }.getOrDefault(BadgeElement.STARLIGHT)
+                    val halo = p.memberId.haloColor()
+                    val isSelf = p.memberId == selfMember
+                    val isJoined = isSelf || (p.memberId in connectedLiveMembers) || p.isConnected
+                    val isPulsing = p.isSpeaking || tapPulseMember == p.memberId
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(126.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            // Radial Circular Audio Visualizer Bars around speaking avatar
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val bars = 24
+                                val innerR = 46.dp.toPx()
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val energy = if (p.isMuted || !isJoined) 0.08f else (p.audioLevel.coerceIn(0.12f, 1f))
+                                for (i in 0 until bars) {
+                                    val angle = (i.toFloat() / bars) * 2f * PI.toFloat() + orbitPhase * 2f * PI.toFloat()
+                                    val wave = 0.5f + 0.5f * sin(angle * 3f + orbitPhase * 12f)
+                                    val barLen = if (isPulsing) {
+                                        (5.dp.toPx() + energy * wave * 14.dp.toPx())
+                                    } else {
+                                        3.dp.toPx()
+                                    }
+                                    val start = Offset(
+                                        center.x + cos(angle) * innerR,
+                                        center.y + sin(angle) * innerR
+                                    )
+                                    val end = Offset(
+                                        center.x + cos(angle) * (innerR + barLen),
+                                        center.y + sin(angle) * (innerR + barLen)
+                                    )
+                                    drawLine(
+                                        color = halo.copy(alpha = if (isPulsing) 0.85f else 0.25f),
+                                        start = start,
+                                        end = end,
+                                        strokeWidth = 2.6.dp.toPx(),
+                                        cap = StrokeCap.Round
+                                    )
+                                }
+                            }
+
+                            if (isPulsing) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(102.dp)
+                                        .graphicsLayer {
+                                            scaleX = pulseScale
+                                            scaleY = pulseScale
+                                        }
+                                        .clip(CircleShape)
+                                        .background(halo.copy(alpha = 0.22f))
+                                        .border(2.5.dp, halo.copy(alpha = 0.82f), CircleShape)
+                                )
+                            }
+                            FamilyMemberAvatar(
+                                member = p.memberId,
+                                customPhotoUri = prof?.customPhotoUri,
+                                badge = badge,
+                                size = 86.dp,
+                                showBadge = true
+                            )
+                            if (p.isMuted) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = CrimsonDecline,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(10.dp)
+                                        .size(26.dp)
+                                        .border(2.dp, Color(0xFF0C1222), CircleShape)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MicOff,
+                                            contentDescription = "Muted",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = if (isSelf) "${p.memberId.displayName.substringBefore(" ")} (You)" else p.memberId.displayName.substringBefore(" "),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AudioWaveformBars(
+                                level = if (p.isMuted || !isJoined) 0f else p.audioLevel,
+                                barColor = halo
+                            )
+                            Text(
+                                text = when {
+                                    p.isMuted -> "Muted"
+                                    !isSelf && isLiveStreamActive && !isJoined -> "Ringing…"
+                                    p.isSpeaking -> "Speaking"
+                                    else -> "On Air"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.78f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 1-tap Upgrade to Magic Video + AR Masks
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF7C3AED).copy(alpha = 0.85f),
+                modifier = Modifier
+                    .border(1.2.dp, Color(0xFFFFD60A).copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                    .clickable(onClick = onUpgradeToVideo)
+                    .testTag("upgrade_voice_to_video_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Videocam,
+                        contentDescription = "Switch to video with funny AR filters",
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = "Turn On Camera & Funny AR Masks ✨",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun VideoParticipantTile(
+private fun CinemaVideoParticipantTile(
     participant: CallParticipantState,
     profile: UserProfileEntity?,
     isLocalSelf: Boolean,
+    isSpotlight: Boolean,
     eglBaseContext: EglBase.Context?,
     liveVideoTrack: VideoTrack?,
     isLiveStreamActive: Boolean,
@@ -775,6 +1087,8 @@ private fun VideoParticipantTile(
     isCameraOn: Boolean,
     isFrontCamera: Boolean,
     tapPulseActive: Boolean,
+    reducedMotion: Boolean,
+    onTapTile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val halo = participant.memberId.haloColor()
@@ -785,12 +1099,13 @@ private fun VideoParticipantTile(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF221710))
+            .background(Color(0xFF161D2F))
             .border(
-                width = if (tapPulseActive) 5.dp else if (participant.isSpeaking) 3.5.dp else 1.5.dp,
-                color = if (tapPulseActive) WalkieAmber else if (participant.isSpeaking) halo else Color.White.copy(alpha = 0.2f),
+                width = if (tapPulseActive) 4.5.dp else if (participant.isSpeaking) 3.dp else 1.4.dp,
+                color = if (tapPulseActive) WalkieAmber else if (participant.isSpeaking) halo else Color.White.copy(alpha = 0.20f),
                 shape = RoundedCornerShape(26.dp)
             )
+            .clickable(onClick = onTapTile)
     ) {
         // Native WebRTC TextureView video surface for both local & remote 3-way mesh tracks
         if (eglBaseContext != null && liveVideoTrack != null && (if (isLocalSelf) isCameraOn else true)) {
@@ -804,7 +1119,11 @@ private fun VideoParticipantTile(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(halo.copy(alpha = 0.16f)),
+                    .background(
+                        Brush.radialGradient(
+                            listOf(halo.copy(alpha = 0.25f), Color(0xFF141B2D))
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -815,7 +1134,7 @@ private fun VideoParticipantTile(
                         member = participant.memberId,
                         customPhotoUri = profile?.customPhotoUri,
                         badge = badge,
-                        size = 86.dp
+                        size = if (isSpotlight) 94.dp else 72.dp
                     )
                     if (isLiveStreamActive && !isLocalSelf && !isMemberJoinedLive) {
                         Surface(
@@ -846,16 +1165,13 @@ private fun VideoParticipantTile(
             }
         }
 
-        // AR Filter Overlay Badge
-        if (participant.activeFilter != ArFilterType.NONE) {
-            Text(
-                text = participant.activeFilter.emoji,
-                fontSize = 44.sp,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 14.dp)
-            )
-        }
+        // Rich, Audio-Reactive Animated Funny AR Filter Mask over the video!
+        CallArFilterOverlay(
+            filter = participant.activeFilter,
+            audioLevel = if (participant.isMuted) 0f else participant.audioLevel,
+            reducedMotion = reducedMotion,
+            modifier = Modifier.fillMaxSize()
+        )
 
         // Muted indicator pill in top-right corner
         if (participant.isMuted) {
@@ -878,19 +1194,27 @@ private fun VideoParticipantTile(
             }
         }
 
-        // Audio Waveform + Name Pill
+        // Cinema Nameplate + Live Equalizer + Active Mask Chip
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(10.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black.copy(alpha = 0.56f))
+                .background(Color.Black.copy(alpha = 0.58f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (participant.activeFilter != ArFilterType.NONE) {
+                Text(
+                    text = participant.activeFilter.emoji,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(end = 5.dp)
+                )
+            }
             Text(
-                text = participant.memberId.displayName,
-                style = MaterialTheme.typography.labelLarge,
+                text = if (isLocalSelf) "${participant.memberId.displayName.substringBefore(" ")} (You)" else participant.memberId.displayName,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = Color.White
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -908,14 +1232,14 @@ private fun AudioWaveformBars(level: Float, barColor: Color) {
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        listOf(0.45f, 0.9f, 0.65f, 0.8f).forEach { factor ->
-            val h = (6 + (level * factor * 14)).dp
+        listOf(0.45f, 0.95f, 0.65f, 0.85f, 0.5f).forEach { factor ->
+            val h = (5 + (level * factor * 15)).dp
             Box(
                 modifier = Modifier
-                    .width(4.dp)
+                    .width(3.5.dp)
                     .height(h)
                     .clip(CircleShape)
-                    .background(if (level > 0.05f) barColor else Color.Gray)
+                    .background(if (level > 0.05f) barColor else Color.White.copy(alpha = 0.32f))
             )
         }
     }

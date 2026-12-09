@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.kinnest.mzafam"
     minSdk = 24
     targetSdk = 36
-    versionCode = 21
-    versionName = "21.0"
+    versionCode = 23
+    versionName = "23.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

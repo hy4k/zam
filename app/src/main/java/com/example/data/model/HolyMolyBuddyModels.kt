@@ -1,0 +1,114 @@
+package com.example.data.model
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Curated kid-friendly & family-friendly Gemini Live prebuilt voices for Holy Moly.
+ * Defaults to "Puck" — an upbeat, playful, expressive buddy voice kids love!
+ */
+@Serializable
+enum class HolyMolyVoiceOption(
+    val voiceId: String,
+    val label: String,
+    val tagline: String
+) {
+    PUCK("Puck", "Sparky", "Bouncy & playful buddy"),
+    ZEPHYR("Zephyr", "Breezy", "Bright & sunny friend"),
+    LEDA("Leda", "Starry", "Magical storyteller"),
+    FENRIR("Fenrir", "Captain", "Goofy sky explorer");
+
+    companion object {
+        fun fromVoiceId(id: String?): HolyMolyVoiceOption =
+            entries.firstOrNull { it.voiceId.equals(id, ignoreCase = true) } ?: PUCK
+    }
+}
+
+@Serializable
+data class HolyMolyMemoryFact(
+    val id: String,
+    val aboutMember: String, // "ZAYN", "MITHUN", "MAFITHA", or "FAMILY"
+    val fact: String,
+    val learnedFrom: String = "FAMILY",
+    val timestampMs: Long = 0L
+)
+
+@Serializable
+data class HolyMolyConversationTurn(
+    val id: String,
+    val speakerMember: FamilyMemberId,
+    val userText: String,
+    val holyMolyReply: String,
+    val isVoice: Boolean = true,
+    val timestampMs: Long = 0L
+)
+
+/**
+ * Shared persistent memory of Holy Moly (the 4th family member), synced across
+ * Mithun, Mafitha, and Zayn Adam's phones via Supabase `family_live_states` + local cache.
+ */
+@Serializable
+data class HolyMolyMemoryState(
+    val selectedVoiceId: String = HolyMolyVoiceOption.PUCK.voiceId,
+    val facts: List<HolyMolyMemoryFact> = defaultSeedFacts(),
+    val recentTurns: List<HolyMolyConversationTurn> = emptyList(),
+    val lastSpokenWith: FamilyMemberId? = null,
+    val totalConversations: Int = 0,
+    val lastUpdatedMs: Long = 0L
+) {
+    val selectedVoice: HolyMolyVoiceOption
+        get() = HolyMolyVoiceOption.fromVoiceId(selectedVoiceId)
+
+    companion object {
+        fun defaultSeedFacts(): List<HolyMolyMemoryFact> = listOf(
+            HolyMolyMemoryFact(
+                id = "seed_zayn",
+                aboutMember = "ZAYN",
+                fact = "Zayn Adam is 6 years old, the Sky Captain of Holy Moly Island, and loves airplanes, rockets, fireworks, submarines, and playful adventures.",
+                learnedFrom = "FAMILY",
+                timestampMs = 1L
+            ),
+            HolyMolyMemoryFact(
+                id = "seed_mithun",
+                aboutMember = "MITHUN",
+                fact = "Mithun is Zayn Adam's loving dad (called Vapi) and the Lagoon Explorer of the family.",
+                learnedFrom = "FAMILY",
+                timestampMs = 2L
+            ),
+            HolyMolyMemoryFact(
+                id = "seed_mafitha",
+                aboutMember = "MAFITHA",
+                fact = "Mafitha is Zayn Adam's loving mom (called Ummi) and the Island Navigator of the family.",
+                learnedFrom = "FAMILY",
+                timestampMs = 3L
+            ),
+            HolyMolyMemoryFact(
+                id = "seed_family",
+                aboutMember = "FAMILY",
+                fact = "Holy Moly is the joyful 4th member of the family who lives on Holy Moly Island with Mithun, Mafitha, and Zayn Adam.",
+                learnedFrom = "FAMILY",
+                timestampMs = 4L
+            )
+        )
+    }
+}
+
+enum class HolyMolyVoiceStatus {
+    IDLE,
+    CONNECTING,
+    LISTENING,
+    SPEAKING,
+    THINKING,
+    ERROR
+}
+
+data class HolyMolyLiveUiState(
+    val status: HolyMolyVoiceStatus = HolyMolyVoiceStatus.IDLE,
+    val isMicMuted: Boolean = false,
+    val isSpeakerphoneOn: Boolean = true,
+    val liveUserTranscript: String = "",
+    val liveModelTranscript: String = "",
+    val isSendingText: Boolean = false,
+    val errorMessage: String? = null,
+    val statusHint: String = "Tap the mic to talk with Holy Moly!",
+    val lastSavedMemoryBanner: String? = null
+)

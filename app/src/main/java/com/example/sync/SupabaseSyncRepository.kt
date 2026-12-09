@@ -748,6 +748,7 @@ class KinNestSyncRepository(
         const val LIVE_KEY_SNAP_ROPE = "snap_rope"
         const val LIVE_KEY_SKY_CATCH = "sky_catch"
         const val LIVE_KEY_ISLAND = "holy_moly_island"
+        const val LIVE_KEY_HOLY_MOLY_MEMORY = "holy_moly_memory"
 
         private const val MAX_VOICE_BYTES = 8L * 1024L * 1024L
         private const val MAX_VIDEO_BYTES = 25L * 1024L * 1024L

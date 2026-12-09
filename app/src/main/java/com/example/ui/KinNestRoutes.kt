@@ -18,6 +18,9 @@ sealed interface KinNestRoute {
 
     @Serializable
     data object ParentalSettings : KinNestRoute
+
+    @Serializable
+    data object HolyMolyBuddy : KinNestRoute
 }
 
 /**

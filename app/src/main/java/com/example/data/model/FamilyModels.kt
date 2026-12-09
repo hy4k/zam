@@ -49,11 +49,35 @@ enum class VoiceLanguage(val localeTag: String, val label: String) {
 @Serializable
 enum class ArFilterType(val label: String, val emoji: String) {
     NONE("Clear", "✨"),
-    ASTRO_HELMET("Space Helmet", "👩‍🚀"),
-    BUNNY_EARS("Bouncy Ears", "🐰"),
-    STAR_CROWN("Star Crown", "👑"),
+    GOOGLY_EYES("Googly", "👀"),
+    DINO_ROAR("T-Rex", "🦖"),
+    ASTRO_HELMET("Astronaut", "👩‍🚀"),
+    BUNNY_EARS("Bunny", "🐰"),
+    PIRATE_CAPTAIN("Pirate", "🏴‍☠️"),
+    COOL_SHADES("Cool Shades", "😎"),
+    STAR_CROWN("Royal Crown", "👑"),
     RAINBOW_GLOW("Prism Aura", "🌈")
 }
+
+@Serializable
+enum class DoodleBrushStyle(val label: String, val emoji: String) {
+    NEON_GLOW("Neon", "⚡"),
+    RAINBOW_MAGIC("Rainbow", "🌈"),
+    SPARKLE_TRAIL("Sparkle", "✨"),
+    CHALK_MARKER("Marker", "🖍️")
+}
+
+@Serializable
+data class ArDoodleStamp(
+    val id: Long,
+    val author: FamilyMemberId,
+    val emoji: String,
+    val xFraction: Float,
+    val yFraction: Float,
+    val scale: Float = 1f,
+    val rotationDeg: Float = 0f,
+    val createdAtMs: Long = System.currentTimeMillis()
+)
 
 enum class AudioRoute {
     SPEAKER,
@@ -199,7 +223,9 @@ data class LiveStroke(
     val author: FamilyMemberId,
     val colorArgb: Long,
     val strokeWidthDp: Float,
-    val points: List<Pair<Float, Float>>
+    val points: List<Pair<Float, Float>>,
+    val brushStyle: DoodleBrushStyle = DoodleBrushStyle.NEON_GLOW,
+    val createdAtMs: Long = System.currentTimeMillis()
 )
 
 data class CallState(

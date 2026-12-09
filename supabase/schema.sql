@@ -123,12 +123,20 @@ CREATE TABLE IF NOT EXISTS public.family_call_logs (
 --    - 'play_hub'         : Active shared game tab across all phones
 --    - 'snap_rope'        : Live Snap Rope! Infinity Stones board, turns, rope radius, scores
 --    - 'sky_catch'        : Live Sky Catch co-op match state & family scores
+--    - 'holy_moly_memory' : Shared Holy Moly 4th-member memories, voice choice & chat history
 CREATE TABLE IF NOT EXISTS public.family_live_states (
-    room_key TEXT PRIMARY KEY CHECK (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch')),
+    room_key TEXT PRIMARY KEY CHECK (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch', 'holy_moly_memory')),
     sender_id TEXT NOT NULL CHECK (sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN')),
     state_json TEXT NOT NULL,
     updated_at_ms BIGINT NOT NULL DEFAULT 0
 );
+
+-- Safe migration for existing installations so 'holy_moly_memory' is allowed
+ALTER TABLE public.family_live_states
+    DROP CONSTRAINT IF EXISTS family_live_states_room_key_check;
+ALTER TABLE public.family_live_states
+    ADD CONSTRAINT family_live_states_room_key_check
+    CHECK (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch', 'holy_moly_memory'));
 
 CREATE INDEX IF NOT EXISTS idx_family_live_states_updated
     ON public.family_live_states (updated_at_ms DESC);
@@ -232,23 +240,23 @@ DROP POLICY IF EXISTS "family_call_logs_insert" ON public.family_call_logs;
 CREATE POLICY "family_call_logs_insert" ON public.family_call_logs
     FOR INSERT WITH CHECK (caller_id IN ('MITHUN', 'MAFITHA', 'ZAYN'));
 
--- Live states policies (Holy Moly Island + Snap Rope! + Sky Catch + Play Hub)
+-- Live states policies (Holy Moly Island + Snap Rope! + Sky Catch + Play Hub + Holy Moly Memory)
 DROP POLICY IF EXISTS "family_live_states_select" ON public.family_live_states;
 CREATE POLICY "family_live_states_select" ON public.family_live_states
-    FOR SELECT USING (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch'));
+    FOR SELECT USING (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch', 'holy_moly_memory'));
 
 DROP POLICY IF EXISTS "family_live_states_insert" ON public.family_live_states;
 CREATE POLICY "family_live_states_insert" ON public.family_live_states
     FOR INSERT WITH CHECK (
-        room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch')
+        room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch', 'holy_moly_memory')
         AND sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN')
     );
 
 DROP POLICY IF EXISTS "family_live_states_update" ON public.family_live_states;
 CREATE POLICY "family_live_states_update" ON public.family_live_states
-    FOR UPDATE USING (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch'))
+    FOR UPDATE USING (room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch', 'holy_moly_memory'))
     WITH CHECK (
-        room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch')
+        room_key IN ('holy_moly_island', 'play_hub', 'snap_rope', 'sky_catch', 'holy_moly_memory')
         AND sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN')
     );
 

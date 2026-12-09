@@ -117,6 +117,7 @@ fun ChatBubbleScreen(
     onSendMediaUri: (String, MessageType) -> Unit,
     onPlayVoiceClip: (String?) -> Unit,
     onReactMessage: (String, String) -> Unit,
+    onOpenHolyMolyBuddy: () -> Unit,
     onRetrySync: () -> Unit
 ) {
     val threads = listOf(
@@ -175,6 +176,12 @@ fun ChatBubbleScreen(
                         onClick = { onSelectThread(thread.id) }
                     )
                 }
+                ChatLoginStyleThreadPill(
+                    label = "Holy Moly ✨",
+                    selected = false,
+                    testTag = "chat_thread_holy_moly",
+                    onClick = onOpenHolyMolyBuddy
+                )
             }
 
             // Glossy 3D Royal-Blue Lock Medallion (matches Login password lock medallion)

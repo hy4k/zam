@@ -848,6 +848,19 @@ class SupabaseRealtimeSignaling {
         sendSignal(payload)
     }
 
+    fun broadcastHolyMolyMemory(
+        sender: FamilyMemberId,
+        memoryJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_HOLY_MOLY_MEMORY,
+            senderId = sender.name,
+            text = memoryJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
     fun broadcastPresenceOffline(member: FamilyMemberId) {
         if (!isConfigured()) return
         val payload = FamilyRealtimeSignal(
@@ -1024,5 +1037,6 @@ class SupabaseRealtimeSignaling {
         const val KIND_PARENT_LOG = "PARENT_LOG"
         const val KIND_ISLAND_STATE = "ISLAND_STATE"
         const val KIND_ISLAND_FIREWORK = "ISLAND_FIREWORK"
+        const val KIND_HOLY_MOLY_MEMORY = "HOLY_MOLY_MEMORY"
     }
 }

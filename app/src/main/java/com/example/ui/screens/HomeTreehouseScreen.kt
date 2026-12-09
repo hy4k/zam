@@ -116,6 +116,7 @@ fun HomeTreehouseScreen(
     onCompleteIslandMission: (String) -> Unit,
     onUnlockIslandToy: (IslandToyType) -> Unit,
     onTriggerIslandToy: (IslandToyType) -> Unit,
+    onOpenHolyMolyBuddy: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -215,28 +216,28 @@ fun HomeTreehouseScreen(
                                     Modifier
                                 }
                             )
-                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                            .padding(horizontal = 4.dp, vertical = 5.dp)
                             .testTag("presence_card_${member.name.lowercase()}")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(8.5.dp)
+                                    .size(7.5.dp)
                                     .clip(CircleShape)
                                     .background(dotColor)
-                                    .border(1.2.dp, Color.White, CircleShape)
+                                    .border(1.dp, Color.White, CircleShape)
                             )
                             ClayTextOnLight(
                                 text = shortName,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 11.5.sp
+                                    fontSize = 10.5.sp
                                 ),
                                 textColor = if (isSelf) ClayDeepTealInk else ClayCocoaInk,
-                                depthDp = 0.7.dp,
+                                depthDp = 0.6.dp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -245,7 +246,7 @@ fun HomeTreehouseScreen(
                             text = if (isSelf) "$statusText ▾" else statusText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 9.5.sp
+                                fontSize = 9.sp
                             ),
                             textColor = when (availability) {
                                 PresenceAvailability.ONLINE -> ClaySageDeep
@@ -259,9 +260,56 @@ fun HomeTreehouseScreen(
                         )
                     }
                 }
+
+                // 4th Family Member Card: Holy Moly (Always Awake — tap to talk live!)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .claymorphic(
+                            cornerRadius = 18.dp,
+                            surfaceColor = ClayAqua,
+                            elevation = 8.dp,
+                            ledgeDepth = 3.dp
+                        )
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onOpenHolyMolyBuddy()
+                        }
+                        .padding(horizontal = 4.dp, vertical = 5.dp)
+                        .testTag("presence_card_holy_moly")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.5.dp)
+                                .clip(CircleShape)
+                                .background(ClayHoney)
+                                .border(1.dp, Color.White, CircleShape)
+                        )
+                        Text(
+                            text = "Moly",
+                            color = ClayTextCream,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "Talk ✨",
+                        color = ClayVanillaLight,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             ClayCircleButton(
                 icon = Icons.Rounded.Settings,
@@ -382,6 +430,7 @@ fun HomeTreehouseScreen(
             onTapIslandToy = { toy ->
                 onTriggerIslandToy(toy)
             },
+            onTapHolyMolyBuddy = onOpenHolyMolyBuddy,
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()

@@ -69,6 +69,7 @@ import com.example.ui.screens.ActiveVideoCallScreen
 import com.example.ui.screens.AvatarLoginScreen
 import com.example.ui.screens.CallLauncherScreen
 import com.example.ui.screens.ChatBubbleScreen
+import com.example.ui.screens.HolyMolyBuddyScreen
 import com.example.ui.screens.HomeTreehouseScreen
 import com.example.ui.screens.IncomingCallOverlayScreen
 import com.example.ui.screens.ParentalSettingsScreen
@@ -148,6 +149,7 @@ private fun KinNestAppRoot(
     val allActivities by viewModel.allActivities.collectAsStateWithLifecycle()
     val syncState by viewModel.offlineSyncState.collectAsStateWithLifecycle()
     val strokes by viewModel.drawingStrokes.collectAsStateWithLifecycle()
+    val doodleStamps by viewModel.doodleStamps.collectAsStateWithLifecycle()
     val isWalkieRecording by viewModel.isWalkieRecording.collectAsStateWithLifecycle()
     val memberPresence by viewModel.memberPresence.collectAsStateWithLifecycle()
     val playHubState by viewModel.playHubState.collectAsStateWithLifecycle()
@@ -157,6 +159,8 @@ private fun KinNestAppRoot(
     val skyCatchState by viewModel.skyCatchState.collectAsStateWithLifecycle()
     val skyCatchRemoteRockets by viewModel.skyCatchRemoteRockets.collectAsStateWithLifecycle()
     val islandState by viewModel.islandState.collectAsStateWithLifecycle()
+    val holyMolyMemory by viewModel.holyMolyMemory.collectAsStateWithLifecycle()
+    val holyMolyLiveUiState by viewModel.holyMolyLiveUiState.collectAsStateWithLifecycle()
     val latestIslandFirework by viewModel.latestIslandFirework.collectAsStateWithLifecycle()
     val isSendingParachute by viewModel.isSendingParachute.collectAsStateWithLifecycle()
     val isLiveStreamActive by viewModel.isLiveStreamActive.collectAsStateWithLifecycle()
@@ -465,6 +469,12 @@ private fun KinNestAppRoot(
                                                             onCompleteIslandMission = viewModel::completeIslandMission,
                                                             onUnlockIslandToy = viewModel::unlockIslandToy,
                                                             onTriggerIslandToy = viewModel::triggerIslandToy,
+                                                            onOpenHolyMolyBuddy = {
+                                                                viewModel.recordUserInteraction()
+                                                                navController.navigate(KinNestRoute.HolyMolyBuddy) {
+                                                                    launchSingleTop = true
+                                                                }
+                                                            },
                                                             onOpenSettings = {
                                                                 viewModel.recordUserInteraction()
                                                                 navController.navigate(KinNestRoute.ParentalSettings)
@@ -511,6 +521,12 @@ private fun KinNestAppRoot(
                                                                     videoEnabled = false
                                                                 )
                                                             },
+                                                            onCallHolyMolyBuddy = {
+                                                                viewModel.recordUserInteraction()
+                                                                navController.navigate(KinNestRoute.HolyMolyBuddy) {
+                                                                    launchSingleTop = true
+                                                                }
+                                                            },
                                                             onCycleAudioRoute = viewModel::cycleAudioRoute
                                                         )
                                                     }
@@ -538,6 +554,12 @@ private fun KinNestAppRoot(
                                                             },
                                                             onPlayVoiceClip = viewModel::playVoiceMessage,
                                                             onReactMessage = viewModel::reactToMessage,
+                                                            onOpenHolyMolyBuddy = {
+                                                                viewModel.recordUserInteraction()
+                                                                navController.navigate(KinNestRoute.HolyMolyBuddy) {
+                                                                    launchSingleTop = true
+                                                                }
+                                                            },
                                                             onRetrySync = { viewModel.triggerSyncNow(expedited = true) }
                                                         )
                                                     }
@@ -625,6 +647,7 @@ private fun KinNestAppRoot(
                             videoTracksByMember = videoTracksByMember,
                             connectedLiveMembers = connectedLiveMembers,
                             liveStrokes = strokes,
+                            doodleStamps = doodleStamps,
                             onToggleMic = viewModel::toggleMicMute,
                             onToggleCamera = viewModel::toggleCameraEnabled,
                             onFlipCamera = viewModel::flipCamera,
@@ -634,7 +657,14 @@ private fun KinNestAppRoot(
                             onTriggerEmojiBurst = { viewModel.spawnEmojiBurst(it) },
                             onTriggerScreenTap = viewModel::triggerScreenTapRipple,
                             onToggleDrawingOverlay = viewModel::toggleInCallDrawingOverlay,
-                            onCommitDrawingStroke = viewModel::addDrawingStroke,
+                            onCommitDrawingStroke = { color, width, pts, style ->
+                                viewModel.addDrawingStroke(color, width, pts, style)
+                            },
+                            onPlaceDoodleStamp = { emoji, xf, yf ->
+                                viewModel.addDoodleStamp(emoji, xf, yf)
+                            },
+                            onUndoDoodle = viewModel::undoLastDoodle,
+                            onClearDoodles = { viewModel.clearDrawingBoard(broadcast = true) },
                             onMediaPermissionsChanged = viewModel::onCallMediaPermissionsUpdated,
                             onEndCall = viewModel::endActiveCall
                         )
@@ -703,6 +733,28 @@ private fun KinNestAppRoot(
                                     popUpTo(navController.graph.id) { inclusive = true }
                                     launchSingleTop = true
                                 }
+                            }
+                        )
+                    }
+
+                    composable<KinNestRoute.HolyMolyBuddy> {
+                        HolyMolyBuddyScreen(
+                            selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.ZAYN,
+                            memoryState = holyMolyMemory,
+                            liveUiState = holyMolyLiveUiState,
+                            onStartVoice = viewModel::startHolyMolyVoiceSession,
+                            onStopVoice = viewModel::stopHolyMolyVoiceSession,
+                            onToggleMicMute = viewModel::toggleHolyMolyMicMute,
+                            onToggleSpeakerphone = viewModel::toggleHolyMolySpeakerphone,
+                            onSelectVoice = viewModel::selectHolyMolyVoice,
+                            onSendText = viewModel::sendHolyMolyTextMessage,
+                            onAddManualMemory = viewModel::addManualHolyMolyMemory,
+                            onDeleteMemoryFact = viewModel::deleteHolyMolyMemoryFact,
+                            onClearError = viewModel::clearHolyMolyLiveError,
+                            onClearMemoryBanner = viewModel::clearHolyMolySavedMemoryBanner,
+                            onBack = {
+                                viewModel.stopHolyMolyVoiceSession()
+                                navController.popBackStack()
                             }
                         )
                     }
