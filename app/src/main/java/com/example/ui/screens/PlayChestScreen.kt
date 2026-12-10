@@ -1,13 +1,23 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,8 +42,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -44,31 +59,41 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.HolyMolyLiveUiState
+import com.example.data.model.HolyMolyVoiceStatus
 import com.example.data.model.LivePlayHubState
 import com.example.data.model.MemberPresenceStatus
 import com.example.data.model.PlayTabGame
@@ -122,6 +147,8 @@ fun PlayChestScreen(
     remoteSnapRopeAim: SnapRopeAimUpdate?,
     skyCatchState: SkyCatchLiveState,
     skyCatchRemoteRockets: Map<FamilyMemberId, Float>,
+    holyMolyLiveUiState: HolyMolyLiveUiState,
+    isHolyMolyInPlayGames: Boolean,
     selfMember: FamilyMemberId,
     profiles: List<UserProfileEntity>,
     memberPresence: Map<FamilyMemberId, MemberPresenceStatus>,
@@ -131,7 +158,13 @@ fun PlayChestScreen(
     onToggleSnapRopeRulebook: () -> Unit,
     onSelectPlayGame: (PlayTabGame) -> Unit,
     onRequestLiveSync: () -> Unit,
+    onToggleHolyMolyInPlayGames: (Boolean) -> Unit,
+    onStartHolyMolyPlayVoice: () -> Unit,
+    onStopHolyMolyPlayVoice: () -> Unit,
+    onToggleHolyMolyMicMute: () -> Unit,
+    onToggleSnapRopeAllFamilyWithHolyMoly: (Boolean) -> Unit,
     onSelectPlayers: (playerX: FamilyMemberId, playerO: FamilyMemberId) -> Unit,
+    onToggleXoxoVsHolyMoly: (Boolean) -> Unit,
     onSwapSides: () -> Unit,
     onChangePlayMode: (XoxoPlayMode) -> Unit,
     onMakeMove: (Int) -> Unit,
@@ -145,14 +178,40 @@ fun PlayChestScreen(
     onStartSkyCatchMatch: () -> Unit,
     onSetSkyCatchPaused: (Boolean) -> Unit,
     onReportSkyCatchCatch: (pointsDelta: Int, combo: Int) -> Unit,
+    onReportSkyCatchHolyMolyCatch: (pointsDelta: Int, itemLabel: String) -> Unit,
     onReportSkyCatchHeartPickup: () -> Unit,
     onReportSkyCatchHazardHit: () -> Unit,
     onBroadcastSkyCatchRocket: (Float) -> Unit
 ) {
+    val context = LocalContext.current
     val a11y = LocalKinNestAccessibility.current
     val haptic = LocalHapticFeedback.current
     val activeGame = playHubState.activeGame
     var pickingSlot by remember { mutableStateOf<XoxoMark?>(null) }
+
+    val isVoiceLive = holyMolyLiveUiState.status == HolyMolyVoiceStatus.CONNECTING ||
+        holyMolyLiveUiState.status == HolyMolyVoiceStatus.LISTENING ||
+        holyMolyLiveUiState.status == HolyMolyVoiceStatus.SPEAKING ||
+        holyMolyLiveUiState.status == HolyMolyVoiceStatus.THINKING
+    val currentVoiceLive by rememberUpdatedState(isVoiceLive)
+    val currentStopVoice by rememberUpdatedState(onStopHolyMolyPlayVoice)
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onStartHolyMolyPlayVoice()
+        }
+    }
+
+    // Stop Play Area live voice cleanly if user navigates away from the Play tab
+    DisposableEffect(Unit) {
+        onDispose {
+            if (currentVoiceLive) {
+                currentStopVoice()
+            }
+        }
+    }
 
     // Pull the latest live game state from Supabase & online family phones whenever Play opens
     LaunchedEffect(Unit) {
@@ -160,11 +219,13 @@ fun PlayChestScreen(
     }
 
     val isLiveMode = xoxoState.playMode == XoxoPlayMode.LIVE_TWO_PHONES
-    val isSpectator = isLiveMode && selfMember != xoxoState.playerX && selfMember != xoxoState.playerO
-    val isMyTurnNow = !xoxoState.isGameOver && (!isLiveMode || xoxoState.currentTurnMember == selfMember)
+    val isSpectator = !xoxoState.isHolyMolyPlaying && isLiveMode &&
+        selfMember != xoxoState.playerX && selfMember != xoxoState.playerO
+    val isMyTurnNow = !xoxoState.isGameOver && !xoxoState.isHolyMolyTurn &&
+        (xoxoState.isHolyMolyPlaying || !isLiveMode || xoxoState.currentTurnMember == selfMember)
 
-    LaunchedEffect(xoxoState.winnerMember, xoxoState.roundNumber) {
-        if (activeGame == PlayTabGame.XOXO && xoxoState.winnerMember != null) {
+    LaunchedEffect(xoxoState.winnerMark, xoxoState.roundNumber) {
+        if (activeGame == PlayTabGame.XOXO && xoxoState.winnerMark != null) {
             ArcadeAudioEngine.playVictoryFanfare()
         }
     }
@@ -292,15 +353,53 @@ fun PlayChestScreen(
             }
         }
 
+        // Persistent Kid-Friendly Holy Moly Play Buddy & Live Voice Bar (works across all 3 games!)
+        HolyMolyPlayBuddyBar(
+            liveUiState = holyMolyLiveUiState,
+            isHolyMolyPlaying = isHolyMolyInPlayGames,
+            activeGame = activeGame,
+            reducedMotion = a11y.reducedMotion,
+            onToggleHolyMolyPlaying = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleHolyMolyInPlayGames(!isHolyMolyInPlayGames)
+            },
+            onStartVoice = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                val hasMic = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) {
+                    onStartHolyMolyPlayVoice()
+                } else {
+                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onStopVoice = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onStopHolyMolyPlayVoice()
+            },
+            onToggleMute = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleHolyMolyMicMute()
+            },
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 2.dp)
+        )
+
         if (activeGame == PlayTabGame.SKY_CATCH) {
             SkyHopArcadeGame(
                 selfMember = selfMember,
                 liveState = skyCatchState,
                 remoteRockets = skyCatchRemoteRockets,
+                isHolyMolyPlaying = isHolyMolyInPlayGames,
                 reducedMotion = a11y.reducedMotion,
                 onStartMatch = onStartSkyCatchMatch,
                 onTogglePause = onSetSkyCatchPaused,
                 onCatchPoints = onReportSkyCatchCatch,
+                onHolyMolyCatchPoints = onReportSkyCatchHolyMolyCatch,
                 onHeartPickup = onReportSkyCatchHeartPickup,
                 onHazardHit = onReportSkyCatchHazardHit,
                 onRocketMoved = onBroadcastSkyCatchRocket,
@@ -308,7 +407,7 @@ fun PlayChestScreen(
                     .widthIn(max = 540.dp)
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
             )
             return@Column
         }
@@ -326,6 +425,7 @@ fun PlayChestScreen(
                 onAimChange = onSnapRopeAimChange,
                 onDropAt = { x, y -> onDropSnapRopeStone(x, y, a11y.reducedMotion) },
                 onTriggerMagneticPulse = { onTriggerSnapRopeMagneticPulse(a11y.reducedMotion) },
+                onToggleAllFamilyWithHolyMoly = onToggleSnapRopeAllFamilyWithHolyMoly,
                 onRestart = onRestartSnapRope,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -485,30 +585,35 @@ fun PlayChestScreen(
                         StudioClayXoxoPlayerTile(
                             mark = XoxoMark.O,
                             member = xoxoState.playerO,
-                            profile = profiles.firstOrNull { it.memberId == xoxoState.playerO.name },
+                            profile = if (xoxoState.isHolyMolyPlaying) null else profiles.firstOrNull { it.memberId == xoxoState.playerO.name },
                             score = xoxoState.oScore,
-                            isOnline = memberPresence[xoxoState.playerO]?.isOnline == true,
+                            isOnline = if (xoxoState.isHolyMolyPlaying) true else memberPresence[xoxoState.playerO]?.isOnline == true,
                             isActiveTurn = !xoxoState.isGameOver && xoxoState.currentTurn == XoxoMark.O,
                             isWinner = xoxoState.winnerMark == XoxoMark.O,
-                            isSelecting = pickingSlot == XoxoMark.O,
-                            clayColor = ClayAqua,
+                            isSelecting = !xoxoState.isHolyMolyPlaying && pickingSlot == XoxoMark.O,
+                            isHolyMoly = xoxoState.isHolyMolyPlaying,
+                            clayColor = if (xoxoState.isHolyMolyPlaying) Color(0xFF16A085) else ClayAqua,
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                pickingSlot = if (pickingSlot == XoxoMark.O) null else XoxoMark.O
+                                if (xoxoState.isHolyMolyPlaying) {
+                                    onToggleXoxoVsHolyMoly(false)
+                                } else {
+                                    pickingSlot = if (pickingSlot == XoxoMark.O) null else XoxoMark.O
+                                }
                             }
                         )
                     }
 
-                    // 1-Tap "Pick Any 2 Players" Sculpted Clay Pills
+                    // 1-Tap "Pick Any 2 Players" + "vs Holy Moly" Sculpted Clay Pills
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FamilyMemberId.entries.forEach { member ->
-                            val assignedMark = when (member) {
-                                xoxoState.playerX -> XoxoMark.X
-                                xoxoState.playerO -> XoxoMark.O
+                            val assignedMark = when {
+                                member == xoxoState.playerX -> XoxoMark.X
+                                !xoxoState.isHolyMolyPlaying && member == xoxoState.playerO -> XoxoMark.O
                                 else -> null
                             }
                             val online = memberPresence[member]?.isOnline == true
@@ -547,7 +652,7 @@ fun PlayChestScreen(
                                                 pickingSlot = null
                                             }
                                             assignedMark == null -> {
-                                                if (selfMember == xoxoState.playerO) {
+                                                if (selfMember == xoxoState.playerO && !xoxoState.isHolyMolyPlaying) {
                                                     onSelectPlayers(member, selfMember)
                                                 } else {
                                                     onSelectPlayers(xoxoState.playerX, member)
@@ -558,27 +663,27 @@ fun PlayChestScreen(
                                             }
                                         }
                                     }
-                                    .padding(horizontal = 7.dp)
+                                    .padding(horizontal = 6.dp)
                                     .testTag("xoxo_pick_${member.name.lowercase()}"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(7.dp)
+                                            .size(6.dp)
                                             .clip(CircleShape)
                                             .background(if (online) EmeraldAccept else Color(0xFFA89989))
                                     )
                                     ClayTextOnLight(
                                         text = member.title,
-                                        style = MaterialTheme.typography.labelMedium.copy(
+                                        style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold
                                         ),
                                         textColor = ClayDeepTealInk,
-                                        depthDp = 0.7.dp,
+                                        depthDp = 0.6.dp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -591,14 +696,66 @@ fun PlayChestScreen(
                                                 text = assignedMark.name,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 10.sp
+                                                    fontSize = 9.5.sp
                                                 ),
                                                 extrudeColor = Color(0x452A170C),
-                                                depthDp = 0.8.dp,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                depthDp = 0.7.dp,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // 1-Tap "Holy Moly O" Opponent Pill
+                        Box(
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .height(40.dp)
+                                .claymorphic(
+                                    cornerRadius = 18.dp,
+                                    surfaceColor = if (xoxoState.isHolyMolyPlaying) Color(0xFF16A085) else ClayVanillaLight,
+                                    elevation = if (xoxoState.isHolyMolyPlaying) 8.dp else 4.dp,
+                                    ledgeDepth = 3.dp
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    pickingSlot = null
+                                    onToggleXoxoVsHolyMoly(!xoxoState.isHolyMolyPlaying)
+                                }
+                                .padding(horizontal = 6.dp)
+                                .testTag("xoxo_pick_holy_moly"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                                    contentDescription = "Play vs Holy Moly",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                )
+                                if (xoxoState.isHolyMolyPlaying) {
+                                    Text3D(
+                                        text = "HM O",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                        textColor = Color.White,
+                                        depthDp = 0.6.dp,
+                                        maxLines = 1
+                                    )
+                                } else {
+                                    ClayTextOnLight(
+                                        text = "vs HM",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        textColor = ClayDeepTealInk,
+                                        depthDp = 0.5.dp,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
@@ -621,8 +778,11 @@ fun PlayChestScreen(
         // 3. Sculpted 3D Clay Turn / Victory Banner (Aqua or Honey-Gold with Crisp 3D Cream-White Text)
         item {
             val statusText = when {
+                xoxoState.winnerIsHolyMoly -> "Holy Moly Wins Round ${xoxoState.roundNumber}!"
                 xoxoState.winnerMember != null -> "${xoxoState.winnerMember!!.displayName} Wins Round ${xoxoState.roundNumber}!"
                 xoxoState.isDraw -> "Friendly Draw! Play Again!"
+                xoxoState.isHolyMolyTurn -> "Holy Moly is thinking… (O)"
+                xoxoState.isHolyMolyPlaying -> "Your Turn vs Holy Moly! Place X"
                 isSpectator -> "Watching Live • ${xoxoState.currentTurnMember.displayName}'s Turn"
                 isLiveMode && isMyTurnNow -> "Your Turn! Place ${xoxoState.currentTurn.name}"
                 isLiveMode -> "Waiting for ${xoxoState.currentTurnMember.displayName} (${xoxoState.currentTurn.name})…"
@@ -630,6 +790,7 @@ fun PlayChestScreen(
             }
             val bannerClay = when {
                 xoxoState.isGameOver -> ClayHoney
+                xoxoState.isHolyMolyTurn -> Color(0xFF16A085)
                 xoxoState.currentTurn == XoxoMark.X -> ClayCoral
                 else -> ClayAqua
             }
@@ -650,7 +811,7 @@ fun PlayChestScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                if (xoxoState.winnerMember != null) {
+                if (xoxoState.winnerMark != null) {
                     Icon(
                         imageVector = Icons.Rounded.EmojiEvents,
                         contentDescription = "Winner",
@@ -849,6 +1010,284 @@ private fun ClayModePill(
 }
 
 @Composable
+private fun HolyMolyPlayBuddyBar(
+    liveUiState: HolyMolyLiveUiState,
+    isHolyMolyPlaying: Boolean,
+    activeGame: PlayTabGame,
+    reducedMotion: Boolean,
+    onToggleHolyMolyPlaying: () -> Unit,
+    onStartVoice: () -> Unit,
+    onStopVoice: () -> Unit,
+    onToggleMute: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isConnecting = liveUiState.status == HolyMolyVoiceStatus.CONNECTING
+    val isSpeaking = liveUiState.status == HolyMolyVoiceStatus.SPEAKING
+    val isListening = liveUiState.status == HolyMolyVoiceStatus.LISTENING
+    val isThinking = liveUiState.status == HolyMolyVoiceStatus.THINKING
+    val isLive = isConnecting || isSpeaking || isListening || isThinking
+
+    val pulseTransition = rememberInfiniteTransition(label = "hm_play_bar_pulse")
+    val avatarScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = when {
+            reducedMotion -> 1f
+            isSpeaking -> 1.10f
+            isListening -> 1.05f
+            else -> 1.02f
+        },
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (isSpeaking) 420 else 950, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "hm_play_avatar_scale"
+    )
+
+    val subtitleText = when {
+        !liveUiState.errorMessage.isNullOrBlank() -> liveUiState.errorMessage
+        isSpeaking && liveUiState.liveModelTranscript.isNotBlank() -> liveUiState.liveModelTranscript
+        isConnecting -> "Waking up Holy Moly…"
+        isListening && liveUiState.isMicMuted -> "Mic muted • Tap mic to talk!"
+        isListening -> "Listening! Talk cartoons, songs or game!"
+        isThinking -> "Holy Moly is answering…"
+        isHolyMolyPlaying -> "Playing ${activeGame.displayName} with you!"
+        else -> "Tap Join to play or Mic to talk!"
+    }
+
+    Row(
+        modifier = modifier
+            .claymorphic(
+                cornerRadius = 22.dp,
+                surfaceColor = if (isLive) Color(0xFF145C56) else ClayVanillaLight,
+                elevation = 8.dp,
+                shadowTint = ClayTealShadow,
+                ledgeDepth = 3.5.dp
+            )
+            .border(
+                width = 1.5.dp,
+                color = when {
+                    isSpeaking -> ClayHoneyLight
+                    isLive -> EmeraldAccept
+                    isHolyMolyPlaying -> Color(0xFF16A085).copy(alpha = 0.55f)
+                    else -> Color.Transparent
+                },
+                shape = RoundedCornerShape(22.dp)
+            )
+            .padding(horizontal = 9.dp, vertical = 6.dp)
+            .testTag("play_holy_moly_buddy_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Animated Holy Moly Avatar Portrait
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .graphicsLayer {
+                    scaleX = avatarScale
+                    scaleY = avatarScale
+                }
+                .clip(CircleShape)
+                .border(
+                    width = 2.dp,
+                    color = when {
+                        isSpeaking -> ClayHoneyLight
+                        isLive -> EmeraldAccept
+                        else -> Color(0xFF16A085)
+                    },
+                    shape = CircleShape
+                )
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                contentDescription = "Holy Moly Play Buddy",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Title + Live Speech / Status Line
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (isLive) {
+                    Text3D(
+                        text = "Holy Moly",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp
+                        ),
+                        textColor = Color.White,
+                        depthDp = 0.6.dp,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = "Live voice active",
+                        tint = if (isSpeaking) ClayHoneyLight else EmeraldAccept,
+                        modifier = Modifier.size(14.dp)
+                    )
+                } else {
+                    ClayTextOnLight(
+                        text = "Holy Moly",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp
+                        ),
+                        textColor = ClayDeepTealInk,
+                        depthDp = 0.5.dp,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (isLive) {
+                Text3D(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp
+                    ),
+                    textColor = ClayVanillaLight,
+                    depthDp = 0.dp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                ClayTextOnLight(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp
+                    ),
+                    textColor = ClayMutedInk,
+                    depthDp = 0.dp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // 1-Tap Join / Playing Toggle Pill across all 3 games
+        Box(
+            modifier = Modifier
+                .height(38.dp)
+                .clip(CircleShape)
+                .background(
+                    brush = if (isHolyMolyPlaying) {
+                        Brush.horizontalGradient(listOf(Color(0xFF16A085), EmeraldAccept))
+                    } else {
+                        Brush.horizontalGradient(listOf(ClayHoney, ClayCoral))
+                    }
+                )
+                .border(1.2.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                .clickable(onClick = onToggleHolyMolyPlaying)
+                .padding(horizontal = 10.dp)
+                .testTag("play_holy_moly_join_toggle"),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                if (isHolyMolyPlaying) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Holy Moly joined game",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text3D(
+                    text = if (isHolyMolyPlaying) "Playing" else "Join",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 11.sp
+                    ),
+                    textColor = Color.White,
+                    depthDp = 0.5.dp
+                )
+            }
+        }
+
+        // Live Voice Controls (Talk / Mute / Stop) — 48dp accessible touch targets
+        if (isLive) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (liveUiState.isMicMuted) ClayHoney else Color.White.copy(alpha = 0.18f))
+                    .clickable(onClick = onToggleMute)
+                    .testTag("play_holy_moly_mute_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (liveUiState.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    contentDescription = if (liveUiState.isMicMuted) "Unmute mic" else "Mute mic",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(ClayCoral)
+                    .clickable(onClick = onStopVoice)
+                    .testTag("play_holy_moly_stop_voice_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CallEnd,
+                    contentDescription = "End Holy Moly voice chat",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .height(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        brush = Brush.horizontalGradient(listOf(VibrantViolet, ClayAqua))
+                    )
+                    .border(1.3.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                    .clickable(onClick = onStartVoice)
+                    .padding(horizontal = 12.dp)
+                    .testTag("play_holy_moly_voice_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = "Talk to Holy Moly while playing",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text3D(
+                        text = "Talk",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.5.sp
+                        ),
+                        textColor = Color.White,
+                        depthDp = 0.5.dp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StudioClayXoxoPlayerTile(
     mark: XoxoMark,
     member: FamilyMemberId,
@@ -859,6 +1298,7 @@ private fun StudioClayXoxoPlayerTile(
     isWinner: Boolean,
     isSelecting: Boolean,
     clayColor: Color,
+    isHolyMoly: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -896,16 +1336,28 @@ private fun StudioClayXoxoPlayerTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FamilyMemberAvatar(
-                member = member,
-                customPhotoUri = profile?.customPhotoUri,
-                size = 38.dp,
-                showBadge = false,
-                isOnline = isOnline
-            )
+            if (isHolyMoly) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                    contentDescription = "Holy Moly",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, ClayHoneyLight, CircleShape)
+                )
+            } else {
+                FamilyMemberAvatar(
+                    member = member,
+                    customPhotoUri = profile?.customPhotoUri,
+                    size = 38.dp,
+                    showBadge = false,
+                    isOnline = isOnline
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text3D(
-                    text = "${mark.name} • ${member.title}",
+                    text = if (isHolyMoly) "${mark.name} • Holy Moly" else "${mark.name} • ${member.title}",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.5.sp

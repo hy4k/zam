@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -61,12 +62,15 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.FamilyMemberId
 import com.example.data.model.SkyCatchLivePhase
 import com.example.data.model.SkyCatchLiveState
@@ -150,10 +154,12 @@ fun SkyHopArcadeGame(
     selfMember: FamilyMemberId,
     liveState: SkyCatchLiveState,
     remoteRockets: Map<FamilyMemberId, Float>,
+    isHolyMolyPlaying: Boolean = true,
     reducedMotion: Boolean,
     onStartMatch: () -> Unit,
     onTogglePause: (Boolean) -> Unit,
     onCatchPoints: (pointsDelta: Int, combo: Int) -> Unit,
+    onHolyMolyCatchPoints: (pointsDelta: Int, itemLabel: String) -> Unit = { _, _ -> },
     onHeartPickup: () -> Unit,
     onHazardHit: () -> Unit,
     onRocketMoved: (Float) -> Unit,
@@ -173,7 +179,9 @@ fun SkyHopArcadeGame(
 
     val currentLiveState by rememberUpdatedState(liveState)
     val currentRemoteRockets by rememberUpdatedState(remoteRockets)
+    val currentHolyMolyActive by rememberUpdatedState(isHolyMolyPlaying)
     val currentOnCatchPoints by rememberUpdatedState(onCatchPoints)
+    val currentOnHolyMolyCatchPoints by rememberUpdatedState(onHolyMolyCatchPoints)
     val currentOnHeartPickup by rememberUpdatedState(onHeartPickup)
     val currentOnHazardHit by rememberUpdatedState(onHazardHit)
     val currentOnRocketMoved by rememberUpdatedState(onRocketMoved)
@@ -186,6 +194,12 @@ fun SkyHopArcadeGame(
             var playerTilt = 0f
             var squashX = 1f
             var squashY = 1f
+            var holyMolyX = 0.30f
+            var holyMolyTargetX = 0.30f
+            var holyMolyTilt = 0f
+            var holyMolySquashX = 1f
+            var holyMolySquashY = 1f
+            var holyMolySpinSec = 0f
             var invulnSec = 0f
             var magnetSec = 0f
             var hitstopSec = 0f
@@ -208,6 +222,12 @@ fun SkyHopArcadeGame(
                 playerTilt = 0f
                 squashX = 1f
                 squashY = 1f
+                holyMolyX = 0.28f
+                holyMolyTargetX = 0.28f
+                holyMolyTilt = 0f
+                holyMolySquashX = 1f
+                holyMolySquashY = 1f
+                holyMolySpinSec = 0f
                 invulnSec = 0f
                 magnetSec = 0f
                 hitstopSec = 0f
@@ -349,6 +369,8 @@ fun SkyHopArcadeGame(
                 if (phase == SkyCatchLivePhase.TITLE) {
                     engine.playerX = 0.5f + sin(engine.elapsedWorld * 1.4f) * 0.18f
                     engine.playerTilt = cos(engine.elapsedWorld * 1.4f) * 8f
+                    engine.holyMolyX = 0.5f - sin(engine.elapsedWorld * 1.4f + 0.6f) * 0.24f
+                    engine.holyMolyTilt = -cos(engine.elapsedWorld * 1.4f + 0.6f) * 10f
                     engine.frameTick = now
                     return@withFrameNanos
                 }
@@ -373,6 +395,57 @@ fun SkyHopArcadeGame(
                 engine.playerTilt = (dx * 58f).coerceIn(-18f, 18f)
                 engine.squashX += (1f - engine.squashX) * (dt * 14f).coerceAtMost(1f)
                 engine.squashY += (1f - engine.squashY) * (dt * 14f).coerceAtMost(1f)
+
+                // Holy Moly Co-Op Autonomous Starship AI (chases stars/gems/hearts & dodges storm clouds!)
+                val hmActive = currentHolyMolyActive
+                val hmY = 0.775f
+                val hmRadius = 0.076f
+                if (hmActive) {
+                    if (engine.holyMolySpinSec > 0f) {
+                        engine.holyMolySpinSec = (engine.holyMolySpinSec - dt).coerceAtLeast(0f)
+                    }
+                    var bestGood: FallingObject? = null
+                    var bestGoodScore = -999f
+                    var imminentHazard: FallingObject? = null
+                    for (d in engine.drops) {
+                        if (!d.active || d.telegraphSec > 0f) continue
+                        if (d.kind == DropKind.STORM_CLOUD || d.kind == DropKind.ZIGZAG_CLOUD) {
+                            if (d.y in 0.44f..0.84f && abs(d.x - engine.holyMolyX) < 0.16f) {
+                                imminentHazard = d
+                            }
+                        } else if (d.y in 0.06f..0.82f) {
+                            val priorityBonus = when (d.kind) {
+                                DropKind.SUPER_GEM -> 0.55f
+                                DropKind.HEART -> 0.45f
+                                else -> 0.15f
+                            }
+                            // Leave stars right next to the kid's own rocket for the kid so they feel like the hero!
+                            val playerDistPenalty = if (abs(d.x - engine.playerX) < 0.14f && d.y > 0.50f) 0.45f else 0f
+                            val candidateScore = d.y + priorityBonus - abs(d.x - engine.holyMolyX) * 0.8f - playerDistPenalty
+                            if (candidateScore > bestGoodScore) {
+                                bestGoodScore = candidateScore
+                                bestGood = d
+                            }
+                        }
+                    }
+                    engine.holyMolyTargetX = when {
+                        imminentHazard != null -> {
+                            if (imminentHazard.x > 0.5f) (imminentHazard.x - 0.24f).coerceIn(0.13f, 0.87f)
+                            else (imminentHazard.x + 0.24f).coerceIn(0.13f, 0.87f)
+                        }
+                        bestGood != null -> bestGood.x.coerceIn(0.13f, 0.87f)
+                        else -> (0.5f + sin(engine.elapsedWorld * 1.1f) * 0.26f).coerceIn(0.13f, 0.87f)
+                    }
+                    val hmDx = engine.holyMolyTargetX - engine.holyMolyX
+                    engine.holyMolyX = (engine.holyMolyX + hmDx * (dt * 6.2f).coerceAtMost(1f)).coerceIn(0.12f, 0.88f)
+                    engine.holyMolyTilt = if (engine.holyMolySpinSec > 0f) {
+                        engine.holyMolySpinSec * 720f
+                    } else {
+                        (hmDx * 48f).coerceIn(-16f, 16f)
+                    }
+                    engine.holyMolySquashX += (1f - engine.holyMolySquashX) * (dt * 12f).coerceAtMost(1f)
+                    engine.holyMolySquashY += (1f - engine.holyMolySquashY) * (dt * 12f).coerceAtMost(1f)
+                }
 
                 if (engine.invulnSec > 0f) engine.invulnSec = (engine.invulnSec - dt).coerceAtLeast(0f)
                 if (engine.magnetSec > 0f) engine.magnetSec = (engine.magnetSec - dt).coerceAtLeast(0f)
@@ -477,6 +550,50 @@ fun SkyHopArcadeGame(
                             }
                         }
                         continue
+                    }
+
+                    // Collision check with Holy Moly's Co-Op Starship (helps earn points & hearts, never hurts family lives!)
+                    if (hmActive) {
+                        val hmDistX = d.x - engine.holyMolyX
+                        val hmDistY = d.y - hmY
+                        val hmHitDist = hmRadius + d.radius
+                        if (hmDistX * hmDistX + hmDistY * hmDistY <= hmHitDist * hmHitDist) {
+                            when (d.kind) {
+                                DropKind.STAR -> {
+                                    d.active = false
+                                    engine.holyMolySquashX = 1.26f
+                                    engine.holyMolySquashY = 0.78f
+                                    engine.spawnParticles(d.x, d.y, 10, ClayAquaLight, ClayHoneyLight)
+                                    engine.spawnPopup(d.x, d.y - 0.04f, "HM +10!", ClayAqua)
+                                    currentOnHolyMolyCatchPoints(10, "golden star")
+                                    continue
+                                }
+                                DropKind.SUPER_GEM -> {
+                                    d.active = false
+                                    engine.holyMolySquashX = 1.32f
+                                    engine.holyMolySquashY = 0.72f
+                                    engine.spawnParticles(d.x, d.y, 16, ClayAquaLight, ClayHoney)
+                                    engine.spawnPopup(d.x, d.y - 0.04f, "HM GEM +30!", ClayAqua)
+                                    currentOnHolyMolyCatchPoints(30, "rainbow super gem")
+                                    continue
+                                }
+                                DropKind.HEART -> {
+                                    d.active = false
+                                    engine.holyMolySquashX = 1.24f
+                                    engine.holyMolySquashY = 0.80f
+                                    engine.spawnParticles(d.x, d.y, 12, ClayCoralLight, ClayAquaLight)
+                                    engine.spawnPopup(d.x, d.y - 0.04f, "HM +1 ♥!", ClayCoral)
+                                    currentOnHeartPickup()
+                                    continue
+                                }
+                                DropKind.STORM_CLOUD, DropKind.ZIGZAG_CLOUD -> {
+                                    if (engine.holyMolySpinSec <= 0f) {
+                                        engine.holyMolySpinSec = 0.55f
+                                        engine.spawnPopup(engine.holyMolyX, hmY - 0.06f, "WHOA!", ClayHoney)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // Missed past bottom
@@ -693,6 +810,19 @@ fun SkyHopArcadeGame(
                     }
                 }
 
+                // Holy Moly's Co-Op Turquoise & Gold Starship flying right beside you!
+                if (isHolyMolyPlaying) {
+                    val hcx = engine.holyMolyX * size.width
+                    val hcy = size.height * 0.775f
+                    drawHolyMolyStarship(
+                        center = Offset(hcx, hcy),
+                        tiltDeg = engine.holyMolyTilt,
+                        squashX = engine.holyMolySquashX,
+                        squashY = engine.holyMolySquashY,
+                        flamePulse = (sin(worldT * 28f + 1.4f) + 1f) * 0.5f
+                    )
+                }
+
                 // Player 3D Clay Rocket Basket Catcher
                 val showPlayer = engine.invulnSec <= 0f || ((engine.invulnSec * 14f).toInt() % 2 == 0)
                 if (showPlayer) {
@@ -740,36 +870,76 @@ fun SkyHopArcadeGame(
                 if (tick < 0L) drawCircle(Color.Transparent, 0f)
             }
 
-            // Floating Score Popups + Live Remote Family Rocket Name Tags
-            if (phase == SkyCatchLivePhase.PLAYING) {
+            // Floating Score Popups + Live Remote Family Rocket Name Tags + Holy Moly Cockpit Avatar
+            if (phase == SkyCatchLivePhase.PLAYING || (phase == SkyCatchLivePhase.TITLE && isHolyMolyPlaying)) {
                 androidx.compose.foundation.layout.BoxWithConstraints(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     val containerW = maxWidth
                     val containerH = maxHeight
-                    // Live name badges over remote family rockets
-                    remoteRockets.forEach { (member, rx) ->
-                        val smoothX = engine.smoothRemoteX[member] ?: rx
-                        Box(
+                    val frameTickRead = engine.frameTick
+
+                    // Holy Moly's smiling portrait peeking above its starship!
+                    if (isHolyMolyPlaying && frameTickRead >= 0L) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .graphicsLayer {
-                                    translationX = ((smoothX - 0.07f).coerceIn(0.02f, 0.78f) * containerW.toPx())
-                                    translationY = (0.745f * containerH.toPx())
+                                    translationX = ((engine.holyMolyX - 0.11f).coerceIn(0.02f, 0.74f) * containerW.toPx())
+                                    translationY = (0.705f * containerH.toPx())
                                 }
                                 .clip(CircleShape)
-                                .background(ClayVanillaLight.copy(alpha = 0.88f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .background(Color(0xE816A085))
+                                .border(1.5.dp, ClayHoneyLight, CircleShape)
+                                .padding(start = 3.dp, end = 7.dp, top = 2.dp, bottom = 2.dp)
                         ) {
-                            ClayTextOnLight(
-                                text = member.title,
+                            Image(
+                                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                                contentDescription = "Holy Moly Starship Pilot",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                            )
+                            Text3D(
+                                text = "Holy Moly",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.5.sp
                                 ),
-                                textColor = ClayDeepTealInk,
+                                textColor = Color.White,
                                 depthDp = 0.dp
                             )
+                        }
+                    }
+
+                    // Live name badges over remote family rockets
+                    if (phase == SkyCatchLivePhase.PLAYING) {
+                        remoteRockets.forEach { (member, rx) ->
+                            val smoothX = engine.smoothRemoteX[member] ?: rx
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .graphicsLayer {
+                                        translationX = ((smoothX - 0.07f).coerceIn(0.02f, 0.78f) * containerW.toPx())
+                                        translationY = (0.745f * containerH.toPx())
+                                    }
+                                    .clip(CircleShape)
+                                    .background(ClayVanillaLight.copy(alpha = 0.88f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                ClayTextOnLight(
+                                    text = member.title,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 10.sp
+                                    ),
+                                    textColor = ClayDeepTealInk,
+                                    depthDp = 0.dp
+                                )
+                            }
                         }
                     }
 
@@ -927,8 +1097,8 @@ fun SkyHopArcadeGame(
                     }
                 }
 
-                // Live Co-Op Member Score Strip (shows each family member scoring in the shared sky!)
-                if (liveState.scoreByMember.size > 1 || remoteRockets.isNotEmpty()) {
+                // Live Co-Op Member Score Strip (shows each family member + Holy Moly scoring in the shared sky!)
+                if (liveState.scoreByMember.size > 1 || remoteRockets.isNotEmpty() || isHolyMolyPlaying) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -953,6 +1123,26 @@ fun SkyHopArcadeGame(
                                         depthDp = 0.dp
                                     )
                                 }
+                            }
+                        }
+                        if (isHolyMolyPlaying) {
+                            val hmScore = liveState.scoreByMember["HOLY_MOLY"] ?: 0
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xEB16A085))
+                                    .border(1.dp, ClayHoneyLight, CircleShape)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text3D(
+                                    text = "Holy Moly $hmScore",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 10.sp
+                                    ),
+                                    textColor = Color.White,
+                                    depthDp = 0.dp
+                                )
                             }
                         }
                     }
@@ -1469,5 +1659,58 @@ private fun DrawScope.drawRemoteFamilyShip(
         size = Size(w * 0.64f, h * 0.32f),
         cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
     )
+}
+
+private fun DrawScope.drawHolyMolyStarship(
+    center: Offset,
+    tiltDeg: Float,
+    squashX: Float,
+    squashY: Float,
+    flamePulse: Float
+) {
+    val w = 70.dp.toPx() * squashX
+    val h = 34.dp.toPx() * squashY
+    rotate(degrees = tiltDeg, pivot = center) {
+        // Golden thruster flame
+        val flameH = (11.dp.toPx() + flamePulse * 7.dp.toPx()) * squashY
+        drawOval(
+            brush = Brush.verticalGradient(listOf(ClayHoneyLight, ClayAquaLight, Color.Transparent)),
+            topLeft = Offset(center.x - w * 0.17f, center.y + h * 0.36f),
+            size = Size(w * 0.34f, flameH)
+        )
+        // Golden wings
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(ClayHoneyLight, ClayHoney)),
+            topLeft = Offset(center.x - w * 0.58f, center.y - h * 0.10f),
+            size = Size(w * 1.16f, h * 0.40f),
+            cornerRadius = CornerRadius(11.dp.toPx(), 11.dp.toPx())
+        )
+        // Turquoise magical hull
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFF4FFFB0), Color(0xFF16A085), Color(0xFF0E6E5B))),
+            topLeft = Offset(center.x - w * 0.48f, center.y - h * 0.42f),
+            size = Size(w * 0.96f, h),
+            cornerRadius = CornerRadius(h * 0.5f, h * 0.5f)
+        )
+        // Glowing dome & star antenna
+        drawRoundRect(
+            color = ClayVanillaLight,
+            topLeft = Offset(center.x - w * 0.32f, center.y - h * 0.32f),
+            size = Size(w * 0.64f, h * 0.32f),
+            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+        )
+        drawLine(
+            color = ClayHoneyLight,
+            start = Offset(center.x, center.y - h * 0.42f),
+            end = Offset(center.x, center.y - h * 0.78f),
+            strokeWidth = 2.5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = ClayHoneyLight,
+            radius = 4.5.dp.toPx(),
+            center = Offset(center.x, center.y - h * 0.82f)
+        )
+    }
 }
 

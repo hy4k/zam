@@ -93,6 +93,35 @@ sealed interface WebRtcDataPacket {
     data class ClearDoodlesPacket(
         val senderId: String
     ) : WebRtcDataPacket
+
+    @Serializable
+    data class VideoArGamePacket(
+        val senderId: String,
+        val action: String, // START, HIT, SCORE, MIMIC_NEXT, MIMIC_VOTE, STOP
+        val modeName: String = "METEOR_BLITZ",
+        val roundId: Long = 0L,
+        val seed: Long = 0L,
+        val targetId: Int = -1,
+        val pointsDelta: Int = 0,
+        val challengeIndex: Int = 0,
+        val votedMemberId: String = ""
+    ) : WebRtcDataPacket
+
+    /**
+     * Exclusive 1-camera lock sync for Holy Moly joining a 2- or 3-person video call.
+     * action: "CLAIM" | "RELEASE" | "STATUS" | "SYNC_REQ"
+     */
+    @Serializable
+    data class HolyMolyCallVisionPacket(
+        val senderId: String,
+        val action: String,
+        val ownerId: String = "",
+        val claimedAtMs: Long = 0L,
+        val isConnecting: Boolean = false,
+        val isSpeaking: Boolean = false,
+        val liveCaption: String = "",
+        val framesSentCount: Int = 0
+    ) : WebRtcDataPacket
 }
 
 /**
@@ -1205,6 +1234,13 @@ class WebRtcCallEngine(
         mediaManager.switchCamera()
     }
 
+    fun startHolyMolyFrameSampling(onJpegFrame: (ByteArray) -> Unit): Boolean =
+        mediaManager.startHolyMolyFrameSampling(onJpegFrame)
+
+    fun stopHolyMolyFrameSampling() {
+        mediaManager.stopHolyMolyFrameSampling()
+    }
+
     fun configureCommunicationAudio(route: AudioRoute) {
         mediaManager.configureCommunicationAudio(route)
     }
@@ -1269,6 +1305,56 @@ class WebRtcCallEngine(
 
     suspend fun broadcastClearDoodles(sender: FamilyMemberId) {
         publishDataPacket(WebRtcDataPacket.ClearDoodlesPacket(sender.name))
+    }
+
+    suspend fun broadcastVideoArGameEvent(
+        sender: FamilyMemberId,
+        action: String,
+        modeName: String = "METEOR_BLITZ",
+        roundId: Long = 0L,
+        seed: Long = 0L,
+        targetId: Int = -1,
+        pointsDelta: Int = 0,
+        challengeIndex: Int = 0,
+        votedMemberId: String = ""
+    ) {
+        publishDataPacket(
+            WebRtcDataPacket.VideoArGamePacket(
+                senderId = sender.name,
+                action = action,
+                modeName = modeName,
+                roundId = roundId,
+                seed = seed,
+                targetId = targetId,
+                pointsDelta = pointsDelta,
+                challengeIndex = challengeIndex,
+                votedMemberId = votedMemberId
+            )
+        )
+    }
+
+    suspend fun broadcastHolyMolyCallVision(
+        sender: FamilyMemberId,
+        action: String,
+        owner: FamilyMemberId?,
+        claimedAtMs: Long = 0L,
+        isConnecting: Boolean = false,
+        isSpeaking: Boolean = false,
+        liveCaption: String = "",
+        framesSentCount: Int = 0
+    ) {
+        publishDataPacket(
+            WebRtcDataPacket.HolyMolyCallVisionPacket(
+                senderId = sender.name,
+                action = action,
+                ownerId = owner?.name.orEmpty(),
+                claimedAtMs = claimedAtMs,
+                isConnecting = isConnecting,
+                isSpeaking = isSpeaking,
+                liveCaption = liveCaption.take(180),
+                framesSentCount = framesSentCount
+            )
+        )
     }
 
     private fun publishDataPacket(packet: WebRtcDataPacket) {

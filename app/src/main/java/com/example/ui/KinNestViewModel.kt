@@ -36,6 +36,7 @@ import com.example.data.model.DoodleStrokeData
 import com.example.data.model.EmojiBurstEvent
 import com.example.data.model.FamilyMemberId
 import com.example.data.model.HolyMolyConversationTurn
+import com.example.data.model.HolyMolyInCallVisionState
 import com.example.data.model.HolyMolyIslandState
 import com.example.data.model.HolyMolyLiveUiState
 import com.example.data.model.HolyMolyMemoryFact
@@ -58,7 +59,10 @@ import com.example.data.model.SkyCatchLivePhase
 import com.example.data.model.SkyCatchLiveState
 import com.example.data.model.SkyCatchRocketUpdate
 import com.example.data.model.SnapRopeAimUpdate
+import com.example.data.model.FACE_MIMIC_CHALLENGES
 import com.example.data.model.UserSessionState
+import com.example.data.model.VideoArGameMode
+import com.example.data.model.VideoArGameSyncState
 import com.example.data.model.VoiceLanguage
 import com.example.data.model.XoxoGameState
 import com.example.data.model.XoxoMark
@@ -223,6 +227,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private val _doodleStamps = MutableStateFlow<List<ArDoodleStamp>>(emptyList())
     val doodleStamps: StateFlow<List<ArDoodleStamp>> = _doodleStamps.asStateFlow()
 
+    private val _videoArGameState = MutableStateFlow(VideoArGameSyncState())
+    val videoArGameState: StateFlow<VideoArGameSyncState> = _videoArGameState.asStateFlow()
+
     private val _heartbeatBanner = MutableStateFlow<HeartbeatBannerAlert?>(null)
     val heartbeatBanner: StateFlow<HeartbeatBannerAlert?> = _heartbeatBanner.asStateFlow()
 
@@ -276,6 +283,15 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     private val holyMolyLiveManager = HolyMolyLiveVoiceManager(appContext, viewModelScope)
     val holyMolyLiveUiState: StateFlow<HolyMolyLiveUiState> = holyMolyLiveManager.uiState
+
+    private val _holyMolyInCallVision = MutableStateFlow(HolyMolyInCallVisionState())
+    val holyMolyInCallVision: StateFlow<HolyMolyInCallVisionState> = _holyMolyInCallVision.asStateFlow()
+    private var lastSyncedCallPeerCount: Int = 0
+
+    private val _isHolyMolyInPlayGames = MutableStateFlow(true)
+    val isHolyMolyInPlayGames: StateFlow<Boolean> = _isHolyMolyInPlayGames.asStateFlow()
+    private var holyMolyXoxoTurnJob: Job? = null
+    private var holyMolySnapRopeTurnJob: Job? = null
 
     private val _latestIslandFirework = MutableStateFlow<IslandFireworkEvent?>(null)
     val latestIslandFirework: StateFlow<IslandFireworkEvent?> = _latestIslandFirework.asStateFlow()
@@ -707,6 +723,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                         _drawingStrokes.value = emptyList()
                         _doodleStamps.value = emptyList()
                     }
+                    is WebRtcDataPacket.VideoArGamePacket -> {
+                        handleIncomingVideoArGamePacket(packet)
+                    }
+                    is WebRtcDataPacket.HolyMolyCallVisionPacket -> {
+                        handleIncomingHolyMolyCallVisionPacket(packet)
+                    }
                 }
             }
         }
@@ -790,6 +812,31 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     }
                     state.copy(participants = ordered)
                 }
+
+                // If a new caller joins while WE hold Holy Moly's exclusive camera lock, sync state to them
+                val remoteCount = snap.connected.count { it != self }
+                if (remoteCount > lastSyncedCallPeerCount) {
+                    val vision = _holyMolyInCallVision.value
+                    if (vision.ownerMember == self) {
+                        viewModelScope.launch {
+                            delay(650L)
+                            val latest = _holyMolyInCallVision.value
+                            if (latest.ownerMember == self) {
+                                webRtcEngine.broadcastHolyMolyCallVision(
+                                    sender = self,
+                                    action = "CLAIM",
+                                    owner = self,
+                                    claimedAtMs = latest.claimedAtMs,
+                                    isConnecting = latest.isConnecting,
+                                    isSpeaking = latest.isSpeaking,
+                                    liveCaption = latest.liveCaption,
+                                    framesSentCount = latest.framesSentCount
+                                )
+                            }
+                        }
+                    }
+                }
+                lastSyncedCallPeerCount = remoteCount
             }
         }
         viewModelScope.launch {
@@ -803,7 +850,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     val remaining = state.participants.filterNot { it.memberId == droppedMember }
                     state.copy(participants = remaining)
                 }
-                _uiFeedback.tryEmit("${droppedMember.displayName} left the call")
+                // Auto-unlock Holy Moly camera if the caller who owned it left the call
+                if (_holyMolyInCallVision.value.ownerMember == droppedMember) {
+                    _holyMolyInCallVision.value = HolyMolyInCallVisionState()
+                    _uiFeedback.tryEmit("${droppedMember.displayName} left — Holy Moly's camera is unlocked now!")
+                } else {
+                    _uiFeedback.tryEmit("${droppedMember.displayName} left the call")
+                }
             }
         }
         viewModelScope.launch {
@@ -1981,6 +2034,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     fun toggleCameraEnabled() {
         val nextOn = !_callState.value.isLocalCameraOn
         val self = _session.value.activeMember ?: FamilyMemberId.MITHUN
+        if (!nextOn && _holyMolyInCallVision.value.ownerMember == self) {
+            releaseHolyMolyInCallCamera(broadcast = true)
+        }
         viewModelScope.launch {
             webRtcEngine.setCameraEnabled(nextOn)
         }
@@ -2045,7 +2101,210 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleInCallDrawingOverlay() {
-        _callState.update { it.copy(showLiveDrawingOverlay = !it.showLiveDrawingOverlay) }
+        val nextShow = !_callState.value.showLiveDrawingOverlay
+        _callState.update {
+            it.copy(
+                showLiveDrawingOverlay = nextShow,
+                showVideoArGameOverlay = if (nextShow) false else it.showVideoArGameOverlay
+            )
+        }
+    }
+
+    fun startFamilyVideoCallWithArGame(targets: List<FamilyMemberId>, mode: VideoArGameMode) {
+        startFamilyCall(targets = targets, videoEnabled = true)
+        startVideoArGameRound(mode = mode, broadcast = true)
+    }
+
+    fun toggleVideoArGameOverlay() {
+        val isOpen = _callState.value.showVideoArGameOverlay
+        if (isOpen) {
+            closeVideoArGameOverlay(broadcast = true)
+        } else {
+            val mode = _videoArGameState.value.mode
+            startVideoArGameRound(mode = mode, broadcast = true)
+        }
+    }
+
+    fun startVideoArGameRound(mode: VideoArGameMode, broadcast: Boolean = true) {
+        recordUserInteraction()
+        val self = _session.value.activeMember ?: FamilyMemberId.ZAYN
+        val now = System.currentTimeMillis()
+        val seed = now xor (mode.ordinal.toLong() * 31_337L)
+        val challengeIdx = (0 until FACE_MIMIC_CHALLENGES.size).random()
+        val activeMembers = (_callState.value.participants.map { it.memberId } + self).distinct()
+        _videoArGameState.value = VideoArGameSyncState(
+            isActive = true,
+            mode = mode,
+            roundId = now,
+            roundSeed = seed,
+            roundStartedAtMs = now,
+            scores = activeMembers.associateWith { 0 },
+            hitTargetIds = emptySet(),
+            mimicChallengeIndex = challengeIdx,
+            mimicRoundNumber = 1,
+            mimicVotesByVoter = emptyMap()
+        )
+        _callState.update {
+            it.copy(
+                showVideoArGameOverlay = true,
+                showLiveDrawingOverlay = false
+            )
+        }
+        if (broadcast) {
+            viewModelScope.launch {
+                webRtcEngine.broadcastVideoArGameEvent(
+                    sender = self,
+                    action = "START",
+                    modeName = mode.name,
+                    roundId = now,
+                    seed = seed,
+                    challengeIndex = challengeIdx
+                )
+            }
+        }
+    }
+
+    fun reportVideoArGameTargetHit(targetId: Int, pointsDelta: Int) {
+        val self = _session.value.activeMember ?: FamilyMemberId.ZAYN
+        val current = _videoArGameState.value
+        val nextScore = (current.scores[self] ?: 0) + pointsDelta
+        val nextHits = if (targetId >= 0) current.hitTargetIds + targetId else current.hitTargetIds
+        _videoArGameState.value = current.copy(
+            scores = current.scores + (self to nextScore),
+            hitTargetIds = nextHits
+        )
+        viewModelScope.launch {
+            webRtcEngine.broadcastVideoArGameEvent(
+                sender = self,
+                action = "HIT",
+                modeName = current.mode.name,
+                roundId = current.roundId,
+                targetId = targetId,
+                pointsDelta = pointsDelta
+            )
+        }
+    }
+
+    fun nextFaceMimicRound() {
+        recordUserInteraction()
+        val self = _session.value.activeMember ?: FamilyMemberId.ZAYN
+        val current = _videoArGameState.value
+        val nextIdx = (current.mimicChallengeIndex + 1 + (0..3).random()).mod(FACE_MIMIC_CHALLENGES.size)
+        _videoArGameState.value = current.copy(
+            mimicChallengeIndex = nextIdx,
+            mimicRoundNumber = current.mimicRoundNumber + 1,
+            mimicVotesByVoter = emptyMap()
+        )
+        viewModelScope.launch {
+            webRtcEngine.broadcastVideoArGameEvent(
+                sender = self,
+                action = "MIMIC_NEXT",
+                modeName = VideoArGameMode.FACE_MIMIC.name,
+                roundId = current.roundId,
+                challengeIndex = nextIdx
+            )
+        }
+    }
+
+    fun voteFaceMimicWinner(winner: FamilyMemberId) {
+        recordUserInteraction()
+        val self = _session.value.activeMember ?: FamilyMemberId.ZAYN
+        val current = _videoArGameState.value
+        if (self in current.mimicVotesByVoter) return
+        val nextScore = (current.scores[winner] ?: 0) + 50
+        _videoArGameState.value = current.copy(
+            scores = current.scores + (winner to nextScore),
+            mimicVotesByVoter = current.mimicVotesByVoter + (self to winner)
+        )
+        viewModelScope.launch {
+            webRtcEngine.broadcastVideoArGameEvent(
+                sender = self,
+                action = "MIMIC_VOTE",
+                modeName = VideoArGameMode.FACE_MIMIC.name,
+                roundId = current.roundId,
+                votedMemberId = winner.name
+            )
+        }
+    }
+
+    fun closeVideoArGameOverlay(broadcast: Boolean = true) {
+        val self = _session.value.activeMember ?: FamilyMemberId.ZAYN
+        _callState.update { it.copy(showVideoArGameOverlay = false) }
+        _videoArGameState.update { it.copy(isActive = false) }
+        if (broadcast) {
+            viewModelScope.launch {
+                webRtcEngine.broadcastVideoArGameEvent(
+                    sender = self,
+                    action = "STOP"
+                )
+            }
+        }
+    }
+
+    private fun handleIncomingVideoArGamePacket(packet: WebRtcDataPacket.VideoArGamePacket) {
+        val sender = runCatching { FamilyMemberId.valueOf(packet.senderId) }.getOrNull() ?: return
+        when (packet.action) {
+            "START" -> {
+                val mode = runCatching { VideoArGameMode.valueOf(packet.modeName) }
+                    .getOrDefault(VideoArGameMode.METEOR_BLITZ)
+                val activeMembers = (_callState.value.participants.map { it.memberId } + sender).distinct()
+                _videoArGameState.value = VideoArGameSyncState(
+                    isActive = true,
+                    mode = mode,
+                    roundId = packet.roundId.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    roundSeed = packet.seed.takeIf { it != 0L } ?: 1L,
+                    roundStartedAtMs = System.currentTimeMillis(),
+                    scores = activeMembers.associateWith { 0 },
+                    hitTargetIds = emptySet(),
+                    mimicChallengeIndex = packet.challengeIndex.mod(FACE_MIMIC_CHALLENGES.size),
+                    mimicRoundNumber = 1,
+                    mimicVotesByVoter = emptyMap()
+                )
+                _callState.update {
+                    it.copy(
+                        showVideoArGameOverlay = true,
+                        showLiveDrawingOverlay = false
+                    )
+                }
+            }
+            "HIT" -> {
+                _videoArGameState.update { cur ->
+                    if (!cur.isActive) return@update cur
+                    val nextScore = (cur.scores[sender] ?: 0) + packet.pointsDelta
+                    val nextHits = if (packet.targetId >= 0) cur.hitTargetIds + packet.targetId else cur.hitTargetIds
+                    cur.copy(
+                        scores = cur.scores + (sender to nextScore),
+                        hitTargetIds = nextHits
+                    )
+                }
+            }
+            "MIMIC_NEXT" -> {
+                _videoArGameState.update { cur ->
+                    cur.copy(
+                        isActive = true,
+                        mode = VideoArGameMode.FACE_MIMIC,
+                        mimicChallengeIndex = packet.challengeIndex.mod(FACE_MIMIC_CHALLENGES.size),
+                        mimicRoundNumber = cur.mimicRoundNumber + 1,
+                        mimicVotesByVoter = emptyMap()
+                    )
+                }
+            }
+            "MIMIC_VOTE" -> {
+                val winner = runCatching { FamilyMemberId.valueOf(packet.votedMemberId) }.getOrNull() ?: return
+                _videoArGameState.update { cur ->
+                    if (sender in cur.mimicVotesByVoter) return@update cur
+                    val nextScore = (cur.scores[winner] ?: 0) + 50
+                    cur.copy(
+                        scores = cur.scores + (winner to nextScore),
+                        mimicVotesByVoter = cur.mimicVotesByVoter + (sender to winner)
+                    )
+                }
+            }
+            "STOP" -> {
+                _callState.update { it.copy(showVideoArGameOverlay = false) }
+                _videoArGameState.update { it.copy(isActive = false) }
+            }
+        }
     }
 
     fun spawnEmojiBurst(emoji: String, senderOverride: FamilyMemberId? = null, broadcast: Boolean = true) {
@@ -2100,6 +2359,14 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             }
         }
 
+        if (_holyMolyInCallVision.value.ownerMember == self) {
+            releaseHolyMolyInCallCamera(broadcast = true)
+        } else {
+            webRtcEngine.stopHolyMolyFrameSampling()
+            _holyMolyInCallVision.value = HolyMolyInCallVisionState()
+        }
+        lastSyncedCallPeerCount = 0
+
         callTimerJob?.cancel()
         lastEndedRoomName = snapshot.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM }
         lastEndedAtMs = System.currentTimeMillis()
@@ -2128,12 +2395,14 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 durationSeconds = 0L,
                 isLocalMicMuted = false,
                 showLiveDrawingOverlay = false,
+                showVideoArGameOverlay = false,
                 activeFilter = ArFilterType.NONE,
                 recentCallLogs = listOf(log) + it.recentCallLogs
             )
         }
         _drawingStrokes.value = emptyList()
         _doodleStamps.value = emptyList()
+        _videoArGameState.value = VideoArGameSyncState()
         publishSelfPresenceNow(isHello = false)
         if (snapshot.durationSeconds > 0L) {
             val caller = _session.value.deviceOwner ?: self
@@ -2772,6 +3041,28 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             updatedAtMs = now
         )
         _playHubState.value = updated
+        // Ensure Holy Moly smoothly joins the newly opened game if Play Buddy mode is ON
+        if (_isHolyMolyInPlayGames.value) {
+            when (game) {
+                PlayTabGame.XOXO -> {
+                    val xoxo = _xoxoState.value
+                    if (!xoxo.isHolyMolyPlaying && xoxo.board.all { it.isEmpty() }) {
+                        setXoxoHolyMolyEnabled(true)
+                    }
+                }
+                PlayTabGame.SNAP_ROPE -> {
+                    val snap = _snapRopeState.value
+                    if (!snap.includeHolyMoly && snap.boardStones.isEmpty()) {
+                        setSnapRopePlayers(listOf(self), includeHolyMoly = true)
+                    }
+                }
+                PlayTabGame.SKY_CATCH -> {
+                    if (!_skyCatchState.value.isHolyMolyPlaying) {
+                        _skyCatchState.value = _skyCatchState.value.copy(isHolyMolyPlaying = true)
+                    }
+                }
+            }
+        }
         publishLiveGameSnapshot(
             key = KinNestSyncRepository.LIVE_KEY_PLAY_HUB,
             sender = self,
@@ -2782,6 +3073,60 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         }
         if (announce) {
             requestLiveGamesSync()
+            notifyHolyMolyGameEvent(
+                eventSummary = "${self.displayName} just switched the Play Area to ${game.displayName}!",
+                highPriority = false
+            )
+        }
+    }
+
+    /**
+     * Toggles Holy Moly participating as an active player across ALL 3 Play Area games
+     * (Sky Catch starship co-pilot, XOXO opponent O, and Snap Rope magnetic player).
+     */
+    fun setHolyMolyInPlayGames(enabled: Boolean) {
+        _isHolyMolyInPlayGames.value = enabled
+        val self = currentSelfMember()
+
+        // 1. Update Sky Catch buddy flag
+        _skyCatchState.value = _skyCatchState.value.copy(
+            isHolyMolyPlaying = enabled,
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+
+        // 2. Update XOXO mode
+        setXoxoHolyMolyEnabled(enabled)
+
+        // 3. Update Snap Rope players (when ON -> instant solo + Holy Moly so kid never waits!)
+        if (enabled) {
+            setSnapRopePlayers(listOf(self), includeHolyMoly = true)
+        } else {
+            setSnapRopePlayers(
+                listOf(FamilyMemberId.ZAYN, FamilyMemberId.MAFITHA, FamilyMemberId.MITHUN),
+                includeHolyMoly = false
+            )
+        }
+
+        val activeGameName = _playHubState.value.activeGame.displayName
+        notifyHolyMolyGameEvent(
+            eventSummary = if (enabled) {
+                "Holy Moly just joined $activeGameName to play with ${self.displayName}!"
+            } else {
+                "Holy Moly stepped back to cheer from the sidelines while the family plays $activeGameName."
+            },
+            highPriority = true
+        )
+    }
+
+    fun setSnapRopeIncludeAllFamilyWithHolyMoly(includeAllFamily: Boolean) {
+        val self = currentSelfMember()
+        if (includeAllFamily) {
+            setSnapRopePlayers(
+                listOf(FamilyMemberId.ZAYN, FamilyMemberId.MAFITHA, FamilyMemberId.MITHUN),
+                includeHolyMoly = true
+            )
+        } else {
+            setSnapRopePlayers(listOf(self), includeHolyMoly = true)
         }
     }
 
@@ -2905,9 +3250,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     // --- Live Shared Snap Rope! Infinity Stones Magnetic Tabletop Engine (2–3 Players) ---
 
-    fun setSnapRopePlayers(members: List<FamilyMemberId>) {
-        val freshPlayers = buildPlayersForMembers(members)
+    fun setSnapRopePlayers(
+        members: List<FamilyMemberId>,
+        includeHolyMoly: Boolean = _isHolyMolyInPlayGames.value
+    ) {
+        val freshPlayers = buildPlayersForMembers(members, includeHolyMoly = includeHolyMoly)
         snapRopeSimJob?.cancel()
+        holyMolySnapRopeTurnJob?.cancel()
         _remoteSnapRopeAim.value = null
         val now = System.currentTimeMillis()
         val updated = SnapRopeGameState(
@@ -2917,7 +3266,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             boardStones = emptyList(),
             nextStoneId = 1,
             phase = SnapRopeTurnPhase.AIMING,
-            lastEventBanner = "${freshPlayers.first().member.displayName} starts! Place an Infinity Stone inside the rope.",
+            lastEventBanner = "${freshPlayers.first().displayLabel} starts! Place an Infinity Stone inside the rope.",
             lastEventPositive = true,
             snappedStoneIds = emptySet(),
             activeReward = null,
@@ -2928,6 +3277,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             pulseWaveId = 0L,
             turnNumber = 1,
             winnerMember = null,
+            winnerIsHolyMoly = false,
+            includeHolyMoly = includeHolyMoly,
             isTieGame = false,
             liveMode = true,
             roundId = now,
@@ -2936,6 +3287,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         _snapRopeState.value = updated
         ensureActivePlayHubGame(PlayTabGame.SNAP_ROPE)
         broadcastSnapRopeState(updated, persist = true)
+        scheduleHolyMolySnapRopeTurnIfNeeded(reducedMotion = false)
     }
 
     fun selectSnapRopeStone(stoneType: MagnetStoneType) {
@@ -2943,7 +3295,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (state.phase != SnapRopeTurnPhase.AIMING) return
         val self = currentSelfMember()
         // Strict multiplayer ownership: only the logged-in user whose turn it is can select their own stones
-        if (state.currentPlayer.member != self) return
+        if (state.currentPlayer.isHolyMoly || state.currentPlayer.member != self) return
         val remaining = state.currentPlayer.pouch[stoneType] ?: 0
         if (remaining <= 0) return
         val updated = state.copy(
@@ -2958,7 +3310,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val state = _snapRopeState.value
         if (state.phase != SnapRopeTurnPhase.AIMING) return
         val self = currentSelfMember()
-        if (state.currentPlayer.member != self) return
+        if (state.currentPlayer.isHolyMoly || state.currentPlayer.member != self) return
         val now = System.currentTimeMillis()
         if (x != null && y != null && now - lastSnapAimSentAtMs < 95L) return
         lastSnapAimSentAtMs = now
@@ -2983,7 +3335,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val state = _snapRopeState.value
         if (state.phase != SnapRopeTurnPhase.AIMING) return
         val self = currentSelfMember()
-        if (state.currentPlayer.member != self) return
+        if (state.currentPlayer.isHolyMoly || state.currentPlayer.member != self) return
         val player = state.currentPlayer
         if (!player.hasMagneticPulse || state.boardStones.size < 2) return
 
@@ -3048,9 +3400,22 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (state.phase != SnapRopeTurnPhase.AIMING) return
         val self = currentSelfMember()
         // Strict multiplayer permission: only the active logged-in player may drop their own stone
-        if (state.currentPlayer.member != self) return
+        if (state.currentPlayer.isHolyMoly || state.currentPlayer.member != self) return
+        executeSnapRopeDrop(normX, normY, reducedMotion, isHolyMolyAction = false)
+    }
 
+    private fun executeSnapRopeDrop(
+        normX: Float,
+        normY: Float,
+        reducedMotion: Boolean,
+        isHolyMolyAction: Boolean
+    ) {
+        val state = _snapRopeState.value
+        if (state.phase != SnapRopeTurnPhase.AIMING) return
         val player = state.currentPlayer
+        if (isHolyMolyAction && !player.isHolyMoly) return
+        if (!isHolyMolyAction && player.isHolyMoly) return
+
         val stoneType = state.selectedStoneType
         val count = player.pouch[stoneType] ?: 0
         if (count <= 0) return
@@ -3077,7 +3442,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             boardStones = state.boardStones + newStone,
             nextStoneId = state.nextStoneId + 1,
             phase = SnapRopeTurnPhase.SIMULATING,
-            lastEventBanner = "${player.member.displayName} placed a ${stoneType.displayName}…",
+            lastEventBanner = "${player.displayLabel} placed a ${stoneType.displayName}…",
             lastEventPositive = true,
             snappedStoneIds = emptySet(),
             activeReward = null,
@@ -3174,11 +3539,11 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 val topScore = latest.players.maxOf { it.score }
                 val topPlayers = latest.players.filter { it.score == topScore }
                 val isTie = topPlayers.size > 1
-                val winner = if (isTie) null else topPlayers.first().member
+                val topWinner = if (isTie) null else topPlayers.first()
                 val finishBanner = if (isTie) {
                     "All Infinity Stones placed! Friendly tie at $topScore pts!"
                 } else {
-                    "All Infinity Stones placed! ${winner!!.displayName} wins with $topScore pts!"
+                    "All Infinity Stones placed! ${topWinner!!.displayLabel} wins with $topScore pts!"
                 }
                 val gameOverState = latest.copy(
                     boardStones = workingBoard,
@@ -3187,7 +3552,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     snappedStoneIds = emptySet(),
                     activeReward = null,
                     phase = SnapRopeTurnPhase.GAME_OVER,
-                    winnerMember = winner,
+                    winnerMember = if (topWinner != null && !topWinner.isHolyMoly) topWinner.member else null,
+                    winnerIsHolyMoly = topWinner?.isHolyMoly == true,
                     isTieGame = isTie,
                     lastEventBanner = finishBanner,
                     lastEventPositive = true,
@@ -3195,12 +3561,16 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 )
                 _snapRopeState.value = gameOverState
                 broadcastSnapRopeState(gameOverState, persist = true)
+                notifyHolyMolyGameEvent(
+                    eventSummary = "Snap Rope match finished! $finishBanner",
+                    highPriority = true
+                )
             } else {
                 val nextPlayer = latest.players[nextIdx]
                 val nextBanner = if (didTightenRope) {
-                    "Rope tightened inward! ${nextPlayer.member.displayName}'s turn!"
+                    "Rope tightened inward! ${nextPlayer.displayLabel}'s turn!"
                 } else {
-                    "Safe drop! ${nextPlayer.member.displayName}'s turn!"
+                    "Safe drop! ${nextPlayer.displayLabel}'s turn!"
                 }
                 val nextTurnState = latest.copy(
                     activePlayerIndex = nextIdx,
@@ -3218,6 +3588,18 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 )
                 _snapRopeState.value = nextTurnState
                 broadcastSnapRopeState(nextTurnState, persist = true)
+                if (didTightenRope) {
+                    notifyHolyMolyGameEvent(
+                        eventSummary = "Whoa, the golden Snap Rope just tightened inward! Stones are getting super close!",
+                        highPriority = false
+                    )
+                } else if (isHolyMolyAction) {
+                    notifyHolyMolyGameEvent(
+                        eventSummary = "Holy Moly safely dropped a ${stoneType.shortName} magnet stone! Now it is ${nextPlayer.displayLabel}'s turn.",
+                        highPriority = false
+                    )
+                }
+                scheduleHolyMolySnapRopeTurnIfNeeded(reducedMotion = reducedMotion)
             }
         }
     }
@@ -3297,6 +3679,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val rewardEvent = SnapRewardEvent(
             eventId = rewardNow,
             collectorMember = activePlayer.member,
+            collectorIsHolyMoly = activePlayer.isHolyMoly,
             pointsEarned = pointsEarned,
             collisionX = collisionX,
             collisionY = collisionY,
@@ -3310,12 +3693,16 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             activeReward = rewardEvent,
             safeTurnsSinceShrink = 0,
             phase = SnapRopeTurnPhase.SNAP_FEEDBACK,
-            lastEventBanner = "SNAP! ${activePlayer.member.displayName} collected ${snappedList.size} Infinity Stones for +$pointsEarned pts!",
+            lastEventBanner = "SNAP! ${activePlayer.displayLabel} collected ${snappedList.size} Infinity Stones for +$pointsEarned pts!",
             lastEventPositive = true,
             lastUpdatedMs = rewardNow
         )
         _snapRopeState.value = snapFeedbackState
         broadcastSnapRopeState(snapFeedbackState, persist = false)
+        notifyHolyMolyGameEvent(
+            eventSummary = "MAGNET SNAP! ${activePlayer.displayLabel} snapped ${snappedList.size} glowing stones together for +$pointsEarned points!",
+            highPriority = true
+        )
 
         delay(if (reducedMotion) 480L else 1250L)
 
@@ -3328,11 +3715,11 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             val topScore = scoredPlayers.maxOf { it.score }
             val topPlayers = scoredPlayers.filter { it.score == topScore }
             val isTie = topPlayers.size > 1
-            val winner = if (isTie) null else topPlayers.first().member
+            val topWinner = if (isTie) null else topPlayers.first()
             val finishBanner = if (isTie) {
                 "All Infinity Stones played! Friendly tie at $topScore pts!"
             } else {
-                "All Infinity Stones played! ${winner!!.displayName} wins with $topScore pts!"
+                "All Infinity Stones played! ${topWinner!!.displayLabel} wins with $topScore pts!"
             }
             val gameOverState = latest.copy(
                 players = scoredPlayers,
@@ -3341,7 +3728,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 activeReward = null,
                 safeTurnsSinceShrink = 0,
                 phase = SnapRopeTurnPhase.GAME_OVER,
-                winnerMember = winner,
+                winnerMember = if (topWinner != null && !topWinner.isHolyMoly) topWinner.member else null,
+                winnerIsHolyMoly = topWinner?.isHolyMoly == true,
                 isTieGame = isTie,
                 lastEventBanner = finishBanner,
                 lastEventPositive = true,
@@ -3350,6 +3738,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             _snapRopeState.value = gameOverState
             broadcastSnapRopeState(gameOverState, persist = true)
             awardIslandBonusStars(15, "Snap Rope match finished! +15 ⭐ for Holy Moly Island!")
+            notifyHolyMolyGameEvent(
+                eventSummary = "Snap Rope match is over! $finishBanner",
+                highPriority = true
+            )
         } else {
             val nextPlayer = scoredPlayers[nextIdx]
             val resolvedState = latest.copy(
@@ -3362,17 +3754,131 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 safeTurnsSinceShrink = 0,
                 phase = SnapRopeTurnPhase.AIMING,
                 turnNumber = latest.turnNumber + 1,
-                lastEventBanner = "${activePlayer.member.displayName} scored +$pointsEarned pts! Now ${nextPlayer.member.displayName}'s turn.",
+                lastEventBanner = "${activePlayer.displayLabel} scored +$pointsEarned pts! Now ${nextPlayer.displayLabel}'s turn.",
                 lastEventPositive = true,
                 lastUpdatedMs = System.currentTimeMillis()
             )
             _snapRopeState.value = resolvedState
             broadcastSnapRopeState(resolvedState, persist = true)
+            scheduleHolyMolySnapRopeTurnIfNeeded(reducedMotion = reducedMotion)
         }
     }
 
+    private fun scheduleHolyMolySnapRopeTurnIfNeeded(reducedMotion: Boolean) {
+        val state = _snapRopeState.value
+        if (state.phase != SnapRopeTurnPhase.AIMING || !state.currentPlayer.isHolyMoly) return
+        val roundSnapshot = state.roundId
+        val turnSnapshot = state.turnNumber
+
+        holyMolySnapRopeTurnJob?.cancel()
+        holyMolySnapRopeTurnJob = viewModelScope.launch {
+            delay(if (reducedMotion) 260L else 520L)
+            val current = _snapRopeState.value
+            if (current.roundId != roundSnapshot || current.turnNumber != turnSnapshot ||
+                current.phase != SnapRopeTurnPhase.AIMING || !current.currentPlayer.isHolyMoly
+            ) return@launch
+
+            val hmPlayer = current.currentPlayer
+            val chosenStone = pickHolyMolySnapRopeStone(hmPlayer.pouch, current.boardStones.size)
+            val chosenState = current.copy(selectedStoneType = chosenStone, lastUpdatedMs = System.currentTimeMillis())
+            _snapRopeState.value = chosenState
+
+            val (targetX, targetY) = pickHolyMolySnapRopeTarget(
+                stoneType = chosenStone,
+                boardStones = current.boardStones,
+                ropeRadiusNorm = current.ropeRadiusNorm
+            )
+
+            // Animate Holy Moly's glowing aim ghost smoothly inside the rope so the kid watches it aim!
+            val steps = if (reducedMotion) 2 else 6
+            val startX = 0f
+            val startY = 0f
+            for (step in 1..steps) {
+                val t = step.toFloat() / steps.toFloat()
+                val ax = startX + (targetX - startX) * t
+                val ay = startY + (targetY - startY) * t
+                _remoteSnapRopeAim.value = SnapRopeAimUpdate(
+                    member = currentSelfMember(),
+                    stoneTypeName = chosenStone.name,
+                    x = ax,
+                    y = ay,
+                    timestampMs = System.currentTimeMillis(),
+                    isHolyMoly = true
+                )
+                delay(if (reducedMotion) 90L else 125L)
+            }
+
+            _remoteSnapRopeAim.value = null
+            executeSnapRopeDrop(
+                normX = targetX,
+                normY = targetY,
+                reducedMotion = reducedMotion,
+                isHolyMolyAction = true
+            )
+        }
+    }
+
+    private fun pickHolyMolySnapRopeStone(
+        pouch: Map<MagnetStoneType, Int>,
+        boardStoneCount: Int
+    ): MagnetStoneType {
+        val available = MagnetStoneType.entries.filter { (pouch[it] ?: 0) > 0 }
+        if (available.isEmpty()) return MagnetStoneType.NORMAL
+        // Use Diamond or Golden when stones are on the board for exciting snaps!
+        if (boardStoneCount >= 2 && kotlin.random.Random.nextFloat() < 0.45f) {
+            return available.maxByOrNull { it.powerTier } ?: available.first()
+        }
+        return available.random()
+    }
+
+    private fun pickHolyMolySnapRopeTarget(
+        stoneType: MagnetStoneType,
+        boardStones: List<PlacedMagnetStone>,
+        ropeRadiusNorm: Float
+    ): Pair<Float, Float> {
+        val maxR = (ropeRadiusNorm - stoneType.stoneRadiusNorm - 0.05f).coerceAtLeast(0.14f)
+        val rng = kotlin.random.Random
+        if (boardStones.isEmpty()) {
+            val angle = rng.nextFloat() * (2f * kotlin.math.PI.toFloat())
+            val r = maxR * (0.35f + rng.nextFloat() * 0.35f)
+            return clampInsideRope(kotlin.math.cos(angle) * r, kotlin.math.sin(angle) * r, stoneType.stoneRadiusNorm, ropeRadiusNorm)
+        }
+        // 35% of the time Holy Moly playfully goes for an exciting snap near an existing stone!
+        if (rng.nextFloat() < 0.35f) {
+            val targetStone = boardStones.maxByOrNull { it.type.points } ?: boardStones.random()
+            val angle = rng.nextFloat() * (2f * kotlin.math.PI.toFloat())
+            val offsetDist = stoneType.stoneRadiusNorm + targetStone.type.stoneRadiusNorm + 0.09f
+            val tx = targetStone.x + kotlin.math.cos(angle) * offsetDist
+            val ty = targetStone.y + kotlin.math.sin(angle) * offsetDist
+            return clampInsideRope(tx, ty, stoneType.stoneRadiusNorm, ropeRadiusNorm)
+        }
+        // Otherwise sample 22 spots inside the rope and pick the safest spacious one
+        var bestX = 0f
+        var bestY = 0f
+        var bestClearance = -1f
+        repeat(22) {
+            val angle = rng.nextFloat() * (2f * kotlin.math.PI.toFloat())
+            val r = maxR * kotlin.math.sqrt(rng.nextFloat())
+            val cx = kotlin.math.cos(angle) * r
+            val cy = kotlin.math.sin(angle) * r
+            val minDist = boardStones.minOf { other ->
+                kotlin.math.hypot(other.x - cx, other.y - cy) - (other.type.stoneRadiusNorm + stoneType.stoneRadiusNorm)
+            }
+            if (minDist > bestClearance) {
+                bestClearance = minDist
+                bestX = cx
+                bestY = cy
+            }
+        }
+        return clampInsideRope(bestX, bestY, stoneType.stoneRadiusNorm, ropeRadiusNorm)
+    }
+
     fun restartSnapRopeGame() {
-        setSnapRopePlayers(listOf(FamilyMemberId.ZAYN, FamilyMemberId.MAFITHA, FamilyMemberId.MITHUN))
+        val current = _snapRopeState.value
+        val includeHm = _isHolyMolyInPlayGames.value || current.includeHolyMoly
+        val humanMembers = current.players.filterNot { it.isHolyMoly }.map { it.member }
+            .ifEmpty { listOf(currentSelfMember()) }
+        setSnapRopePlayers(humanMembers, includeHolyMoly = includeHm)
     }
 
     private fun broadcastSnapRopeState(state: SnapRopeGameState, persist: Boolean) {
@@ -3395,17 +3901,23 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val self = currentSelfMember()
         val now = System.currentTimeMillis()
         val prevBest = _skyCatchState.value.bestFamilyScore
+        val hmActive = _isHolyMolyInPlayGames.value
+        val initialScores = buildMap {
+            put(self.name, 0)
+            if (hmActive) put("HOLY_MOLY", 0)
+        }
         val fresh = SkyCatchLiveState(
             matchId = now,
             phase = SkyCatchLivePhase.PLAYING,
             seed = now,
             hostMember = self,
-            scoreByMember = mapOf(self.name to 0),
+            scoreByMember = initialScores,
             bestFamilyScore = prevBest,
             lives = 3,
             level = 1,
             starsCaught = 0,
             maxCombo = 0,
+            isHolyMolyPlaying = hmActive,
             startedAtMs = now,
             lastUpdatedMs = now
         )
@@ -3413,6 +3925,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         _skyCatchState.value = fresh
         ensureActivePlayHubGame(PlayTabGame.SKY_CATCH)
         broadcastSkyCatchState(fresh, persist = true)
+        notifyHolyMolyGameEvent(
+            eventSummary = "${self.displayName} just blasted off in Sky Catch! Rockets are flying to catch golden stars!",
+            highPriority = true
+        )
     }
 
     fun setSkyCatchPaused(paused: Boolean) {
@@ -3444,6 +3960,39 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         )
         _skyCatchState.value = updated
         broadcastSkyCatchState(updated, persist = true)
+        if (pointsDelta >= 30) {
+            notifyHolyMolyGameEvent(
+                eventSummary = "${self.displayName} caught a glowing Super Rainbow Magnet Gem in Sky Catch for +$pointsDelta points!",
+                highPriority = false
+            )
+        } else if (combo > 0 && combo % 6 == 0) {
+            notifyHolyMolyGameEvent(
+                eventSummary = "${self.displayName} is on an awesome $combo-star combo streak in Sky Catch (total $total points)!",
+                highPriority = false
+            )
+        }
+    }
+
+    fun reportSkyCatchHolyMolyCatch(pointsDelta: Int, itemLabel: String) {
+        val current = _skyCatchState.value
+        if (current.phase != SkyCatchLivePhase.PLAYING) return
+        val nextScores = current.scoreByMember.toMutableMap().apply {
+            put("HOLY_MOLY", (this["HOLY_MOLY"] ?: 0) + pointsDelta)
+        }
+        val total = nextScores.values.sum()
+        val updated = current.copy(
+            scoreByMember = nextScores,
+            bestFamilyScore = maxOf(current.bestFamilyScore, total),
+            starsCaught = current.starsCaught + 1,
+            level = (1 + total / 140).coerceAtMost(10),
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        _skyCatchState.value = updated
+        broadcastSkyCatchState(updated, persist = false)
+        notifyHolyMolyGameEvent(
+            eventSummary = "Holy Moly's starship just zoomed over and caught a $itemLabel (+$pointsDelta pts for our team)!",
+            highPriority = false
+        )
     }
 
     fun reportSkyCatchHeartPickup() {
@@ -3455,6 +4004,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         )
         _skyCatchState.value = updated
         broadcastSkyCatchState(updated, persist = true)
+        notifyHolyMolyGameEvent(
+            eventSummary = "Yay! Caught a glowing heart in Sky Catch for extra energy!",
+            highPriority = false
+        )
     }
 
     fun reportSkyCatchHazardHit() {
@@ -3468,6 +4021,17 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         )
         _skyCatchState.value = updated
         broadcastSkyCatchState(updated, persist = true)
+        if (nextLives <= 0) {
+            notifyHolyMolyGameEvent(
+                eventSummary = "Sky Catch run ended with ${updated.totalFamilyScore} awesome team points! Cheer them on!",
+                highPriority = true
+            )
+        } else {
+            notifyHolyMolyGameEvent(
+                eventSummary = "Oopsie! A grumpy storm cloud zapped the rocket in Sky Catch ($nextLives hearts left)!",
+                highPriority = false
+            )
+        }
     }
 
     fun broadcastSkyCatchRocketPosition(rocketX: Float) {
@@ -3514,8 +4078,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectXoxoPlayers(playerX: FamilyMemberId, playerO: FamilyMemberId) {
         if (playerX == playerO) return
+        holyMolyXoxoTurnJob?.cancel()
         val prev = _xoxoState.value
-        val samePair = setOf(prev.playerX, prev.playerO) == setOf(playerX, playerO)
+        val samePair = !prev.isHolyMolyPlaying && setOf(prev.playerX, prev.playerO) == setOf(playerX, playerO)
         val updated = prev.copy(
             board = List(9) { "" },
             playerX = playerX,
@@ -3529,6 +4094,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             oScore = if (samePair) prev.oScore else 0,
             drawScore = if (samePair) prev.drawScore else 0,
             roundNumber = if (samePair) prev.roundNumber else 1,
+            isHolyMolyPlaying = false,
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
@@ -3536,8 +4102,53 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         broadcastXoxoIfLive(updated)
     }
 
+    fun setXoxoHolyMolyEnabled(enabled: Boolean) {
+        holyMolyXoxoTurnJob?.cancel()
+        val self = currentSelfMember()
+        val prev = _xoxoState.value
+        val fallbackO = FamilyMemberId.entries.first { it != self }
+        val updated = prev.copy(
+            board = List(9) { "" },
+            playerX = if (enabled) self else prev.playerX,
+            playerO = if (enabled) fallbackO else prev.playerO,
+            currentTurn = XoxoMark.X,
+            startingMark = XoxoMark.X,
+            winnerMark = null,
+            winningLine = emptyList(),
+            isDraw = false,
+            xScore = if (prev.isHolyMolyPlaying == enabled) prev.xScore else 0,
+            oScore = if (prev.isHolyMolyPlaying == enabled) prev.oScore else 0,
+            drawScore = if (prev.isHolyMolyPlaying == enabled) prev.drawScore else 0,
+            roundNumber = if (prev.isHolyMolyPlaying == enabled) prev.roundNumber else 1,
+            isHolyMolyPlaying = enabled,
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        _xoxoState.value = updated
+        if (!enabled) {
+            ensureActivePlayHubGame(PlayTabGame.XOXO)
+            broadcastXoxoIfLive(updated)
+        }
+    }
+
     fun swapXoxoSides() {
         val prev = _xoxoState.value
+        if (prev.isHolyMolyPlaying) {
+            // In vs Holy Moly mode, swap who goes first (X or O)
+            holyMolyXoxoTurnJob?.cancel()
+            val nextStart = prev.startingMark.opposite()
+            val updated = prev.copy(
+                board = List(9) { "" },
+                currentTurn = nextStart,
+                startingMark = nextStart,
+                winnerMark = null,
+                winningLine = emptyList(),
+                isDraw = false,
+                lastUpdatedMs = System.currentTimeMillis()
+            )
+            _xoxoState.value = updated
+            scheduleHolyMolyXoxoTurnIfNeeded()
+            return
+        }
         val updated = prev.copy(
             board = List(9) { "" },
             playerX = prev.playerO,
@@ -3572,9 +4183,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (cellIndex !in 0..8) return
         val state = _xoxoState.value
         if (state.isGameOver || state.board[cellIndex].isNotEmpty()) return
+        if (state.isHolyMolyTurn) return
 
         val self = _session.value.deviceOwner ?: _session.value.activeMember ?: FamilyMemberId.MITHUN
-        if (state.playMode == XoxoPlayMode.LIVE_TWO_PHONES && state.currentTurnMember != self) {
+        if (!state.isHolyMolyPlaying && state.playMode == XoxoPlayMode.LIVE_TWO_PHONES && state.currentTurnMember != self) {
             val isParticipant = self == state.playerX || self == state.playerO
             if (isParticipant) {
                 _uiFeedback.tryEmit("Waiting for ${state.currentTurnMember.displayName}'s turn!")
@@ -3583,6 +4195,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             }
             return
         }
+
+        applyXoxoMoveInternal(cellIndex = cellIndex, isHolyMolyAction = false)
+    }
+
+    private fun applyXoxoMoveInternal(cellIndex: Int, isHolyMolyAction: Boolean) {
+        val state = _xoxoState.value
+        if (state.isGameOver || cellIndex !in 0..8 || state.board[cellIndex].isNotEmpty()) return
 
         val nextBoard = state.board.toMutableList()
         nextBoard[cellIndex] = state.currentTurn.name
@@ -3603,11 +4222,101 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
-        ensureActivePlayHubGame(PlayTabGame.XOXO)
-        broadcastXoxoIfLive(updated)
+        if (!updated.isHolyMolyPlaying) {
+            ensureActivePlayHubGame(PlayTabGame.XOXO)
+            broadcastXoxoIfLive(updated)
+        }
+
+        val moverName = if (isHolyMolyAction) "Holy Moly" else updated.displayNameForMark(state.currentTurn)
+        when {
+            winner != null && updated.winnerIsHolyMoly -> {
+                notifyHolyMolyGameEvent(
+                    eventSummary = "Holy Moly got three O's in a row and won XOXO Round ${updated.roundNumber}! Giggle playfully and challenge ${updated.playerX.displayName} to a rematch!",
+                    highPriority = true
+                )
+            }
+            winner != null -> {
+                notifyHolyMolyGameEvent(
+                    eventSummary = "WOOHOO! $moverName got three in a row and WON XOXO Round ${updated.roundNumber}! Give them a huge superhero cheer!",
+                    highPriority = true
+                )
+            }
+            isDraw -> {
+                notifyHolyMolyGameEvent(
+                    eventSummary = "XOXO Round ${updated.roundNumber} ended in a super close tie! Celebrate both players!",
+                    highPriority = true
+                )
+            }
+            isHolyMolyAction -> {
+                notifyHolyMolyGameEvent(
+                    eventSummary = "Holy Moly placed an O on square ${cellIndex + 1} in XOXO! Tell ${updated.playerX.displayName} it's their turn!",
+                    highPriority = false
+                )
+            }
+        }
+
+        if (updated.isHolyMolyTurn) {
+            scheduleHolyMolyXoxoTurnIfNeeded()
+        }
+    }
+
+    private fun scheduleHolyMolyXoxoTurnIfNeeded() {
+        val state = _xoxoState.value
+        if (!state.isHolyMolyTurn) return
+        val roundSnap = state.roundNumber
+        val filledSnap = state.board.count { it.isNotEmpty() }
+
+        holyMolyXoxoTurnJob?.cancel()
+        holyMolyXoxoTurnJob = viewModelScope.launch {
+            delay(740L)
+            val current = _xoxoState.value
+            if (!current.isHolyMolyTurn || current.roundNumber != roundSnap || current.board.count { it.isNotEmpty() } != filledSnap) {
+                return@launch
+            }
+            val moveIdx = pickKidFriendlyHolyMolyXoxoCell(current.board)
+            if (moveIdx != null) {
+                com.example.ui.game.ArcadeAudioEngine.playBoardTap(isPlayerX = false)
+                applyXoxoMoveInternal(cellIndex = moveIdx, isHolyMolyAction = true)
+            }
+        }
+    }
+
+    /**
+     * Playful, kid-friendly XOXO move picker for Holy Moly (plays as O):
+     * Smart enough to feel real and exciting, playful enough so 4–7 year olds win often!
+     */
+    private fun pickKidFriendlyHolyMolyXoxoCell(board: List<String>): Int? {
+        val empty = board.indices.filter { board[it].isEmpty() }
+        if (empty.isEmpty()) return null
+        val rng = kotlin.random.Random
+
+        fun findImmediateWin(mark: String): Int? {
+            for (idx in empty) {
+                val copy = board.toMutableList()
+                copy[idx] = mark
+                if (findWinningLine(copy, mark).isNotEmpty()) return idx
+            }
+            return null
+        }
+
+        // Take winning move ~70% of the time
+        findImmediateWin("O")?.let { winIdx ->
+            if (rng.nextFloat() < 0.70f) return winIdx
+        }
+        // Block player's winning move ~62% of the time so kids get awesome winning moments!
+        findImmediateWin("X")?.let { blockIdx ->
+            if (rng.nextFloat() < 0.62f) return blockIdx
+        }
+        // Center is fun half the time
+        if (4 in empty && rng.nextFloat() < 0.55f) return 4
+        // Prefer corners sometimes, otherwise playful random spot
+        val corners = listOf(0, 2, 6, 8).filter { it in empty }
+        if (corners.isNotEmpty() && rng.nextFloat() < 0.65f) return corners.random()
+        return empty.random()
     }
 
     fun startNextXoxoRound() {
+        holyMolyXoxoTurnJob?.cancel()
         val state = _xoxoState.value
         val nextStarter = state.startingMark.opposite()
         val updated = state.copy(
@@ -3621,11 +4330,16 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
-        ensureActivePlayHubGame(PlayTabGame.XOXO)
-        broadcastXoxoIfLive(updated)
+        if (!updated.isHolyMolyPlaying) {
+            ensureActivePlayHubGame(PlayTabGame.XOXO)
+            broadcastXoxoIfLive(updated)
+        } else if (updated.isHolyMolyTurn) {
+            scheduleHolyMolyXoxoTurnIfNeeded()
+        }
     }
 
     fun resetXoxoMatchScores() {
+        holyMolyXoxoTurnJob?.cancel()
         val state = _xoxoState.value
         val updated = state.copy(
             board = List(9) { "" },
@@ -3641,8 +4355,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastUpdatedMs = System.currentTimeMillis()
         )
         _xoxoState.value = updated
-        ensureActivePlayHubGame(PlayTabGame.XOXO)
-        broadcastXoxoIfLive(updated)
+        if (!updated.isHolyMolyPlaying) {
+            ensureActivePlayHubGame(PlayTabGame.XOXO)
+            broadcastXoxoIfLive(updated)
+        }
     }
 
     private fun findWinningLine(board: List<String>, mark: String): List<Int> {
@@ -3948,7 +4664,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     // HOLY MOLY — 4TH FAMILY MEMBER (GEMINI LIVE VOICE + SHARED FAMILY MEMORY)
     // =========================================================================
 
-    fun startHolyMolyVoiceSession() {
+    fun startHolyMolyVoiceSession(withVideo: Boolean = false) {
         recordUserInteraction()
         val speaker = currentSelfMember()
         val island = _islandState.value
@@ -3957,6 +4673,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             memory = _holyMolyMemory.value,
             islandStars = island.familyStars,
             unlockedToys = island.unlockedToys.toSet(),
+            isVideoCallMode = withVideo,
+            manageSystemAudio = true,
             onMemorySaved = { aboutMember, fact, learnedFrom ->
                 saveHolyMolyMemoryFactInternal(aboutMember, fact, learnedFrom)
             },
@@ -3964,6 +4682,40 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 recordHolyMolyConversationTurn(turn)
             }
         )
+    }
+
+    fun startHolyMolyPlayAreaVoice() {
+        recordUserInteraction()
+        val speaker = currentSelfMember()
+        val island = _islandState.value
+        val activeGameLabel = _playHubState.value.activeGame.displayName
+        holyMolyLiveManager.startVoiceConversation(
+            speaker = speaker,
+            memory = _holyMolyMemory.value,
+            islandStars = island.familyStars,
+            unlockedToys = island.unlockedToys.toSet(),
+            isVideoCallMode = false,
+            manageSystemAudio = true,
+            playAreaGameName = activeGameLabel,
+            onMemorySaved = { aboutMember, fact, learnedFrom ->
+                saveHolyMolyMemoryFactInternal(aboutMember, fact, learnedFrom)
+            },
+            onTurnCompleted = { turn ->
+                recordHolyMolyConversationTurn(turn)
+            }
+        )
+    }
+
+    fun notifyHolyMolyGameEvent(eventSummary: String, highPriority: Boolean = false) {
+        holyMolyLiveManager.sendGameEventCommentary(eventSummary, highPriority = highPriority)
+    }
+
+    fun sendHolyMolyCameraFrame(jpegBytes: ByteArray) {
+        holyMolyLiveManager.sendLiveVideoFrame(jpegBytes)
+    }
+
+    fun setHolyMolyCameraStreaming(active: Boolean) {
+        holyMolyLiveManager.setCameraStreamingActive(active)
     }
 
     fun stopHolyMolyVoiceSession() {
@@ -3975,6 +4727,279 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         )
+    }
+
+    // =========================================================================
+    // HOLY MOLY INSIDE 2- OR 3-CALLER FAMILY VIDEO CALL (EXCLUSIVE 1-CAMERA LOCK)
+    // =========================================================================
+
+    /**
+     * Toggles Holy Moly's live camera access inside an active 2- or 3-person family video call.
+     * Enforces the strict exclusive 1-camera rule:
+     * - First caller who switches it ON becomes the sole [HolyMolyInCallVisionState.ownerMember].
+     * - All other callers are locked out until the owner switches it OFF.
+     * - When the owner switches it OFF, every caller's switch unlocks immediately.
+     */
+    fun toggleHolyMolyInCallCamera() {
+        recordUserInteraction()
+        val self = _session.value.activeMember ?: FamilyMemberId.MITHUN
+        val current = _holyMolyInCallVision.value
+
+        // 1. If WE currently own Holy Moly's camera -> turn it OFF and release the lock!
+        if (current.ownerMember == self) {
+            releaseHolyMolyInCallCamera(broadcast = true)
+            _uiFeedback.tryEmit("Holy Moly camera off — anyone in the call can switch it on now!")
+            return
+        }
+
+        // 2. If ANOTHER caller currently owns it -> strictly locked until they switch it off!
+        val existingOwner = current.ownerMember
+        if (existingOwner != null && existingOwner != self) {
+            _uiFeedback.tryEmit(
+                "🔒 ${existingOwner.displayName.substringBefore(" ")} is sharing their camera with Holy Moly right now. Wait until they switch it off!"
+            )
+            return
+        }
+
+        // 3. Unlocked! Claim exclusive ownership for this caller and start live camera vision!
+        val claimedAt = System.currentTimeMillis()
+        _holyMolyInCallVision.value = HolyMolyInCallVisionState(
+            ownerMember = self,
+            claimedAtMs = claimedAt,
+            isConnecting = true,
+            isSpeaking = false,
+            liveCaption = "",
+            framesSentCount = 0
+        )
+
+        val participantsLabel = _callState.value.participants
+            .map { it.memberId.displayName }
+            .distinct()
+            .joinToString(", ")
+            .ifBlank { self.displayName }
+
+        viewModelScope.launch {
+            // Ensure local WebRTC camera is ON so Holy Moly has a real live camera feed to see
+            if (!_callState.value.isLocalCameraOn) {
+                val camEnabled = webRtcEngine.setCameraEnabled(true)
+                if (!camEnabled) {
+                    _holyMolyInCallVision.value = HolyMolyInCallVisionState()
+                    _uiFeedback.tryEmit("Turn on camera permission first so Holy Moly can see!")
+                    return@launch
+                }
+                _callState.update { state ->
+                    state.copy(
+                        isLocalCameraOn = true,
+                        isVoiceCallMode = false,
+                        participants = state.participants.map {
+                            if (it.memberId == self) it.copy(isCameraEnabled = true) else it
+                        }
+                    )
+                }
+                delay(220L)
+            }
+
+            // Broadcast CLAIM immediately across all WebRTC peers so their toggle locks
+            webRtcEngine.broadcastHolyMolyCallVision(
+                sender = self,
+                action = "CLAIM",
+                owner = self,
+                claimedAtMs = claimedAt,
+                isConnecting = true,
+                isSpeaking = false,
+                liveCaption = ""
+            )
+
+            // Attach zero-conflict WebRTC VideoSink directly to our active localVideoTrack
+            var attached = webRtcEngine.startHolyMolyFrameSampling { jpegBytes ->
+                holyMolyLiveManager.sendLiveVideoFrame(jpegBytes)
+            }
+            if (!attached) {
+                delay(350L)
+                attached = webRtcEngine.startHolyMolyFrameSampling { jpegBytes ->
+                    holyMolyLiveManager.sendLiveVideoFrame(jpegBytes)
+                }
+            }
+
+            val island = _islandState.value
+            holyMolyLiveManager.startVoiceConversation(
+                speaker = self,
+                memory = _holyMolyMemory.value,
+                islandStars = island.familyStars,
+                unlockedToys = island.unlockedToys.toSet(),
+                isVideoCallMode = true,
+                manageSystemAudio = false, // WebRTC already owns MODE_IN_COMMUNICATION & speakerphone
+                inCallParticipantsLabel = participantsLabel,
+                onLiveStatusUpdate = { isConnecting, isSpeaking, caption, framesSent ->
+                    val latest = _holyMolyInCallVision.value
+                    if (latest.ownerMember == self) {
+                        val updated = latest.copy(
+                            isConnecting = isConnecting,
+                            isSpeaking = isSpeaking,
+                            liveCaption = caption,
+                            framesSentCount = framesSent
+                        )
+                        _holyMolyInCallVision.value = updated
+                        viewModelScope.launch {
+                            webRtcEngine.broadcastHolyMolyCallVision(
+                                sender = self,
+                                action = "STATUS",
+                                owner = self,
+                                claimedAtMs = updated.claimedAtMs,
+                                isConnecting = isConnecting,
+                                isSpeaking = isSpeaking,
+                                liveCaption = caption,
+                                framesSentCount = framesSent
+                            )
+                        }
+                    }
+                },
+                onMemorySaved = { aboutMember, fact, learnedFrom ->
+                    saveHolyMolyMemoryFactInternal(aboutMember, fact, learnedFrom)
+                },
+                onTurnCompleted = { turn ->
+                    recordHolyMolyConversationTurn(turn)
+                }
+            )
+        }
+    }
+
+    private fun releaseHolyMolyInCallCamera(broadcast: Boolean) {
+        val self = _session.value.activeMember ?: FamilyMemberId.MITHUN
+        val prevOwner = _holyMolyInCallVision.value.ownerMember
+        webRtcEngine.stopHolyMolyFrameSampling()
+        _holyMolyInCallVision.value = HolyMolyInCallVisionState()
+        holyMolyLiveManager.stopVoiceConversation(
+            onExtractedMemories = { extracted ->
+                extracted.forEach { (about, fact) ->
+                    saveHolyMolyMemoryFactInternal(about, fact, self)
+                }
+            }
+        )
+        if (broadcast && prevOwner == self) {
+            viewModelScope.launch {
+                webRtcEngine.broadcastHolyMolyCallVision(
+                    sender = self,
+                    action = "RELEASE",
+                    owner = self
+                )
+            }
+        }
+    }
+
+    private fun handleIncomingHolyMolyCallVisionPacket(packet: WebRtcDataPacket.HolyMolyCallVisionPacket) {
+        val self = _session.value.activeMember ?: FamilyMemberId.MITHUN
+        val sender = runCatching { FamilyMemberId.valueOf(packet.senderId) }.getOrNull() ?: return
+        if (sender == self) return
+        val remoteOwner = packet.ownerId.takeIf { it.isNotBlank() }?.let {
+            runCatching { FamilyMemberId.valueOf(it) }.getOrNull()
+        }
+
+        when (packet.action.uppercase()) {
+            "CLAIM" -> {
+                val claimedOwner = remoteOwner ?: sender
+                val current = _holyMolyInCallVision.value
+                when {
+                    current.ownerMember == null -> {
+                        _holyMolyInCallVision.value = HolyMolyInCallVisionState(
+                            ownerMember = claimedOwner,
+                            claimedAtMs = packet.claimedAtMs,
+                            isConnecting = packet.isConnecting,
+                            isSpeaking = packet.isSpeaking,
+                            liveCaption = packet.liveCaption,
+                            framesSentCount = packet.framesSentCount
+                        )
+                        _uiFeedback.tryEmit(
+                            "👀 ${claimedOwner.displayName.substringBefore(" ")} turned on Holy Moly's camera!"
+                        )
+                    }
+                    current.ownerMember == self -> {
+                        // Deterministic tie-breaker if two callers tapped simultaneously:
+                        // earliest timestamp wins; exact ms tie breaks alphabetically by member name.
+                        val remoteWins = (packet.claimedAtMs > 0L && packet.claimedAtMs < current.claimedAtMs) ||
+                            (packet.claimedAtMs == current.claimedAtMs && claimedOwner.name < self.name)
+                        if (remoteWins) {
+                            // Yield cleanly without broadcasting RELEASE so winner keeps the lock
+                            releaseHolyMolyInCallCamera(broadcast = false)
+                            _holyMolyInCallVision.value = HolyMolyInCallVisionState(
+                                ownerMember = claimedOwner,
+                                claimedAtMs = packet.claimedAtMs,
+                                isConnecting = packet.isConnecting,
+                                isSpeaking = packet.isSpeaking,
+                                liveCaption = packet.liveCaption,
+                                framesSentCount = packet.framesSentCount
+                            )
+                            _uiFeedback.tryEmit(
+                                "🔒 ${claimedOwner.displayName.substringBefore(" ")} switched on Holy Moly's camera first!"
+                            )
+                        } else {
+                            // Re-assert our winning claim so remote yields to us
+                            viewModelScope.launch {
+                                webRtcEngine.broadcastHolyMolyCallVision(
+                                    sender = self,
+                                    action = "CLAIM",
+                                    owner = self,
+                                    claimedAtMs = current.claimedAtMs,
+                                    isConnecting = current.isConnecting,
+                                    isSpeaking = current.isSpeaking,
+                                    liveCaption = current.liveCaption,
+                                    framesSentCount = current.framesSentCount
+                                )
+                            }
+                        }
+                    }
+                    current.ownerMember == claimedOwner -> {
+                        _holyMolyInCallVision.value = current.copy(
+                            isConnecting = packet.isConnecting,
+                            isSpeaking = packet.isSpeaking,
+                            liveCaption = packet.liveCaption.ifBlank { current.liveCaption },
+                            framesSentCount = maxOf(current.framesSentCount, packet.framesSentCount)
+                        )
+                    }
+                }
+            }
+            "RELEASE" -> {
+                val current = _holyMolyInCallVision.value
+                val releasedOwner = remoteOwner ?: sender
+                if (current.ownerMember == releasedOwner) {
+                    _holyMolyInCallVision.value = HolyMolyInCallVisionState()
+                    _uiFeedback.tryEmit(
+                        "✨ ${releasedOwner.displayName.substringBefore(" ")} switched off Holy Moly's camera — now unlocked!"
+                    )
+                }
+            }
+            "STATUS" -> {
+                val statusOwner = remoteOwner ?: sender
+                val current = _holyMolyInCallVision.value
+                if (current.ownerMember == null || current.ownerMember == statusOwner) {
+                    _holyMolyInCallVision.value = HolyMolyInCallVisionState(
+                        ownerMember = statusOwner,
+                        claimedAtMs = packet.claimedAtMs.takeIf { it > 0L } ?: current.claimedAtMs,
+                        isConnecting = packet.isConnecting,
+                        isSpeaking = packet.isSpeaking,
+                        liveCaption = packet.liveCaption,
+                        framesSentCount = packet.framesSentCount
+                    )
+                }
+            }
+            "SYNC_REQ" -> {
+                val current = _holyMolyInCallVision.value
+                if (current.ownerMember == self) {
+                    viewModelScope.launch {
+                        webRtcEngine.broadcastHolyMolyCallVision(
+                            sender = self,
+                            action = "CLAIM",
+                            owner = self,
+                            claimedAtMs = current.claimedAtMs,
+                            isConnecting = current.isConnecting,
+                            isSpeaking = current.isSpeaking,
+                            liveCaption = current.liveCaption,
+                            framesSentCount = current.framesSentCount
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun toggleHolyMolyMicMute() {
@@ -4156,6 +5181,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         super.onCleared()
         holyMolyLiveManager.release()
         snapRopeSimJob?.cancel()
+        holyMolyXoxoTurnJob?.cancel()
+        holyMolySnapRopeTurnJob?.cancel()
         presenceLoopJob?.cancel()
         realtimeSignaling.disconnectGracefully(offlineMember = _session.value.deviceOwner)
         webRtcEngine.disconnect()

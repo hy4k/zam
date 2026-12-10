@@ -18,6 +18,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,15 +46,20 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.SpeakerPhone
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -77,9 +83,12 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -96,12 +105,16 @@ import com.example.data.model.CallPhase
 import com.example.data.model.CallState
 import com.example.data.model.DoodleBrushStyle
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.HolyMolyInCallVisionState
 import com.example.data.model.LiveStroke
+import com.example.data.model.VideoArGameMode
+import com.example.data.model.VideoArGameSyncState
 import com.example.data.model.haloColor
 import com.example.media.WebRtcTextureVideoView
 import com.example.ui.components.ArDoodleStudioDock
 import com.example.ui.components.CallArDoodleCanvasLayer
 import com.example.ui.components.CallArFilterOverlay
+import com.example.ui.components.CallArVideoGameOverlay
 import com.example.ui.components.EmojiPhysicsBurstOverlay
 import com.example.ui.components.FamilyMemberAvatar
 import com.example.ui.theme.CrimsonDecline
@@ -129,15 +142,25 @@ fun ActiveVideoCallScreen(
     connectedLiveMembers: Set<FamilyMemberId>,
     liveStrokes: List<LiveStroke>,
     doodleStamps: List<ArDoodleStamp>,
+    videoArGameState: VideoArGameSyncState,
+    holyMolyVisionState: HolyMolyInCallVisionState,
     onToggleMic: () -> Unit,
     onToggleCamera: () -> Unit,
     onFlipCamera: () -> Unit,
     onCycleAudioRoute: () -> Unit,
     onInviteMember: (FamilyMemberId) -> Unit,
+    onToggleHolyMolyCamera: () -> Unit,
     onSelectArFilter: (ArFilterType) -> Unit,
     onTriggerEmojiBurst: (String) -> Unit,
     onTriggerScreenTap: () -> Unit,
     onToggleDrawingOverlay: () -> Unit,
+    onToggleVideoArGame: () -> Unit,
+    onSelectVideoArGameMode: (VideoArGameMode) -> Unit,
+    onRestartVideoArGame: (VideoArGameMode) -> Unit,
+    onReportVideoArGameHit: (targetId: Int, pointsDelta: Int) -> Unit,
+    onNextFaceMimicRound: () -> Unit,
+    onVoteFaceMimicWinner: (FamilyMemberId) -> Unit,
+    onCloseVideoArGame: () -> Unit,
     onCommitDrawingStroke: (Color, Float, List<Pair<Float, Float>>, DoodleBrushStyle) -> Unit,
     onPlaceDoodleStamp: (String, Float, Float) -> Unit,
     onUndoDoodle: () -> Unit,
@@ -164,6 +187,7 @@ fun ActiveVideoCallScreen(
     }
     var pendingEnableCameraAfterPerm by remember { mutableStateOf(false) }
     var pendingUnmuteAfterPerm by remember { mutableStateOf(false) }
+    var pendingHolyMolyCamAfterPerm by remember { mutableStateOf(false) }
 
     // AR Doodle Studio local brush state
     var selectedBrush by remember { mutableStateOf(DoodleBrushStyle.NEON_GLOW) }
@@ -192,6 +216,12 @@ fun ActiveVideoCallScreen(
             pendingUnmuteAfterPerm = false
             if (audGranted && callState.isLocalMicMuted) {
                 onToggleMic()
+            }
+        }
+        if (pendingHolyMolyCamAfterPerm) {
+            pendingHolyMolyCamAfterPerm = false
+            if (camGranted && audGranted) {
+                onToggleHolyMolyCamera()
             }
         }
     }
@@ -342,6 +372,7 @@ fun ActiveVideoCallScreen(
                                 profile = primaryProfile,
                                 isLocalSelf = primary.memberId == selfMember,
                                 isSpotlight = orderedParticipants.size > 1,
+                                isSharingToHolyMoly = holyMolyVisionState.ownerMember == primary.memberId,
                                 eglBaseContext = eglBaseContext,
                                 liveVideoTrack = videoTracksByMember[primary.memberId],
                                 isLiveStreamActive = isLiveStreamActive,
@@ -376,6 +407,7 @@ fun ActiveVideoCallScreen(
                                             profile = prof,
                                             isLocalSelf = p.memberId == selfMember,
                                             isSpotlight = false,
+                                            isSharingToHolyMoly = holyMolyVisionState.ownerMember == p.memberId,
                                             eglBaseContext = eglBaseContext,
                                             liveVideoTrack = videoTracksByMember[p.memberId],
                                             isLiveStreamActive = isLiveStreamActive,
@@ -403,7 +435,7 @@ fun ActiveVideoCallScreen(
                     CallArDoodleCanvasLayer(
                         liveStrokes = liveStrokes,
                         doodleStamps = doodleStamps,
-                        isEditMode = callState.showLiveDrawingOverlay,
+                        isEditMode = callState.showLiveDrawingOverlay && !callState.showVideoArGameOverlay,
                         selectedBrush = selectedBrush,
                         selectedColor = selectedDoodleColor,
                         strokeWidthDp = selectedStrokeWidthDp,
@@ -413,6 +445,25 @@ fun ActiveVideoCallScreen(
                         onPlaceStamp = onPlaceDoodleStamp,
                         modifier = Modifier.fillMaxSize()
                     )
+
+                    // Super-Advanced 60fps Synchronized AR Video Arcade Layer right over the live video!
+                    if (callState.showVideoArGameOverlay) {
+                        CallArVideoGameOverlay(
+                            selfMember = selfMember,
+                            participants = participants.map { it.memberId },
+                            gameState = videoArGameState,
+                            reducedMotion = a11y.reducedMotion,
+                            isSoloPreview = false,
+                            onSelectMode = onSelectVideoArGameMode,
+                            onRestartRound = onRestartVideoArGame,
+                            onReportTargetHit = onReportVideoArGameHit,
+                            onApplySuggestedFilter = onSelectArFilter,
+                            onNextFaceMimicRound = onNextFaceMimicRound,
+                            onVoteFaceMimicWinner = onVoteFaceMimicWinner,
+                            onCloseGame = onCloseVideoArGame,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
                     // Subtle live-mode chip when drawing OR quick clear pill when doodles persist
                     if (callState.showLiveDrawingOverlay) {
@@ -476,6 +527,34 @@ fun ActiveVideoCallScreen(
                         }
                     }
                 }
+            }
+
+            // 2.5. Exclusive 1-Camera Holy Moly Live Video Vision Dock (all callers see status; ONLY 1 caller can switch ON at a time!)
+            if (!isVoiceStage && !callState.showLiveDrawingOverlay && !callState.showVideoArGameOverlay) {
+                HolyMolyExclusiveCamBar(
+                    selfMember = selfMember,
+                    visionState = holyMolyVisionState,
+                    reducedMotion = a11y.reducedMotion,
+                    onToggleHolyMolyCam = {
+                        val isLockedByOther = holyMolyVisionState.ownerMember != null &&
+                            holyMolyVisionState.ownerMember != selfMember
+                        if (isLockedByOther) {
+                            // Still invoke so ViewModel emits the friendly lock notice snackbar
+                            onToggleHolyMolyCamera()
+                        } else if (holyMolyVisionState.ownerMember == selfMember) {
+                            onToggleHolyMolyCamera()
+                        } else if (!hasCameraPerm || !hasAudioPerm) {
+                            pendingHolyMolyCamAfterPerm = true
+                            val needed = buildList {
+                                if (!hasCameraPerm) add(Manifest.permission.CAMERA)
+                                if (!hasAudioPerm) add(Manifest.permission.RECORD_AUDIO)
+                            }
+                            permLauncher.launch(needed.toTypedArray())
+                        } else {
+                            onToggleHolyMolyCamera()
+                        }
+                    }
+                )
             }
 
             // 3. Floating AR Doodle Studio Dock (when drawing) OR Funny AR Filter + Reaction Carousel
@@ -662,6 +741,13 @@ fun ActiveVideoCallScreen(
                     onClick = onTriggerScreenTap
                 )
                 if (!isVoiceStage) {
+                    CallClayControlButton(
+                        icon = Icons.Rounded.SportsEsports,
+                        contentDescription = "AR Video Arcade Games",
+                        color = if (callState.showVideoArGameOverlay) Color(0xFF06B6D4) else Color(0xFF0EA5E9).copy(alpha = 0.72f),
+                        testTag = "call_ar_video_game_button",
+                        onClick = onToggleVideoArGame
+                    )
                     CallClayControlButton(
                         icon = Icons.Rounded.Brush,
                         contentDescription = "AR Doodle Studio",
@@ -1074,12 +1160,215 @@ private fun OrbitalStarlightVoiceStage(
     }
 }
 
+/**
+ * Compact, unmistakable Exclusive 1-Camera Holy Moly Vision Dock inside 2- or 3-person video calls.
+ * - Unlocked: any caller can tap "Cam ON" first to let Holy Moly see through their camera.
+ * - Owned by YOU: shows live vision status & captions + a clear "Switch OFF" button to unlock for others.
+ * - Owned by ANOTHER caller: clearly shows who owns Holy Moly's camera + a "Locked" pill until they switch it OFF.
+ */
+@Composable
+private fun HolyMolyExclusiveCamBar(
+    selfMember: FamilyMemberId,
+    visionState: HolyMolyInCallVisionState,
+    reducedMotion: Boolean,
+    onToggleHolyMolyCam: () -> Unit
+) {
+    val owner = visionState.ownerMember
+    val isOwnedByMe = owner == selfMember
+    val isLockedByOther = owner != null && owner != selfMember
+    val ownerFirstName = owner?.displayName?.substringBefore(" ").orEmpty()
+
+    val infinite = rememberInfiniteTransition(label = "hm_incall_pulse")
+    val speakScale by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = if (reducedMotion || !visionState.isSpeaking) 1f else 1.12f,
+        animationSpec = infiniteRepeatable(tween(460, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "hm_speak_scale"
+    )
+
+    val borderBrush = when {
+        isOwnedByMe -> Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFFFFD60A)))
+        isLockedByOther -> Brush.horizontalGradient(listOf(Color(0xFFF59E0B).copy(alpha = 0.7f), Color(0xFF8B5CF6).copy(alpha = 0.65f)))
+        else -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.24f), Color(0xFF38BDF8).copy(alpha = 0.42f)))
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                when {
+                    isOwnedByMe -> Color(0xE60B2A38)
+                    isLockedByOther -> Color(0xDF1E1938)
+                    else -> Color(0xCC121B2E)
+                }
+            )
+            .border(1.5.dp, borderBrush, RoundedCornerShape(22.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .testTag("holy_moly_incall_vision_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        // Holy Moly live avatar with speaking pulse ring
+        Box(
+            modifier = Modifier.size(40.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                contentDescription = "Holy Moly 4th family member",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(38.dp)
+                    .graphicsLayer {
+                        scaleX = speakScale
+                        scaleY = speakScale
+                    }
+                    .clip(CircleShape)
+                    .border(
+                        width = if (visionState.isSpeaking) 2.4.dp else 1.5.dp,
+                        color = when {
+                            visionState.isSpeaking -> Color(0xFFFFD60A)
+                            visionState.isActive -> Color(0xFF00E5FF)
+                            else -> Color.White.copy(alpha = 0.55f)
+                        },
+                        shape = CircleShape
+                    )
+            )
+            if (visionState.isSpeaking) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFFD60A))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = Color(0xFF0B1120),
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+        }
+
+        // Status + real-time synced caption
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = when {
+                        isOwnedByMe && visionState.isConnecting -> "Holy Moly • Connecting…"
+                        isOwnedByMe -> "Holy Moly • Seeing YOUR Cam"
+                        isLockedByOther -> "Holy Moly • $ownerFirstName's Cam"
+                        else -> "Holy Moly Video Cam"
+                    },
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.5.sp
+                    ),
+                    color = when {
+                        isOwnedByMe -> Color(0xFF7DD3FC)
+                        isLockedByOther -> Color(0xFFFDE68A)
+                        else -> Color.White
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = when {
+                    visionState.liveCaption.isNotBlank() -> "“${visionState.liveCaption}”"
+                    isOwnedByMe && visionState.framesSentCount > 0 -> "👀 Live camera active • Switch OFF to pass turn"
+                    isOwnedByMe -> "Opening Holy Moly's eyes on your camera…"
+                    isLockedByOther -> "🔒 Wait until $ownerFirstName switches off to use yours"
+                    else -> "Only 1 caller at a time — switch ON first!"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = Color.White.copy(alpha = 0.80f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Exclusive 1-Camera ON / OFF / LOCKED Toggle Pill (48dp touch height)
+        val buttonBg = when {
+            isOwnedByMe -> CrimsonDecline
+            isLockedByOther -> Color(0xFF334155).copy(alpha = 0.85f)
+            else -> EmeraldAccept
+        }
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = buttonBg,
+            modifier = Modifier
+                .height(48.dp)
+                .border(
+                    width = 1.2.dp,
+                    color = when {
+                        isOwnedByMe -> Color(0xFFFFD1DC)
+                        isLockedByOther -> Color.White.copy(alpha = 0.22f)
+                        else -> Color(0xFFA7F3D0)
+                    },
+                    shape = RoundedCornerShape(18.dp)
+                )
+                .clickable(onClick = onToggleHolyMolyCam)
+                .testTag("holy_moly_incall_cam_toggle")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (isOwnedByMe && visionState.isConnecting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(15.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = when {
+                            isOwnedByMe -> Icons.Rounded.VideocamOff
+                            isLockedByOther -> Icons.Rounded.Lock
+                            else -> Icons.Rounded.Videocam
+                        },
+                        contentDescription = when {
+                            isOwnedByMe -> "Switch off Holy Moly camera"
+                            isLockedByOther -> "Holy Moly camera locked by $ownerFirstName"
+                            else -> "Switch on your camera for Holy Moly"
+                        },
+                        tint = if (isLockedByOther) Color(0xFFCBD5E1) else Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Text(
+                    text = when {
+                        isOwnedByMe -> "Cam OFF"
+                        isLockedByOther -> "Locked"
+                        else -> "Cam ON"
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp
+                    ),
+                    color = if (isLockedByOther) Color(0xFFCBD5E1) else Color.White
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CinemaVideoParticipantTile(
     participant: CallParticipantState,
     profile: UserProfileEntity?,
     isLocalSelf: Boolean,
     isSpotlight: Boolean,
+    isSharingToHolyMoly: Boolean = false,
     eglBaseContext: EglBase.Context?,
     liveVideoTrack: VideoTrack?,
     isLiveStreamActive: Boolean,
@@ -1101,8 +1390,18 @@ private fun CinemaVideoParticipantTile(
             .clip(RoundedCornerShape(26.dp))
             .background(Color(0xFF161D2F))
             .border(
-                width = if (tapPulseActive) 4.5.dp else if (participant.isSpeaking) 3.dp else 1.4.dp,
-                color = if (tapPulseActive) WalkieAmber else if (participant.isSpeaking) halo else Color.White.copy(alpha = 0.20f),
+                width = when {
+                    tapPulseActive -> 4.5.dp
+                    isSharingToHolyMoly -> 3.4.dp
+                    participant.isSpeaking -> 3.dp
+                    else -> 1.4.dp
+                },
+                color = when {
+                    tapPulseActive -> WalkieAmber
+                    isSharingToHolyMoly -> Color(0xFF00E5FF)
+                    participant.isSpeaking -> halo
+                    else -> Color.White.copy(alpha = 0.20f)
+                },
                 shape = RoundedCornerShape(26.dp)
             )
             .clickable(onClick = onTapTile)
@@ -1172,6 +1471,37 @@ private fun CinemaVideoParticipantTile(
             reducedMotion = reducedMotion,
             modifier = Modifier.fillMaxSize()
         )
+
+        // Holy Moly live camera eyes badge top-left when this caller holds the exclusive camera lock
+        if (isSharingToHolyMoly) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xDD0B2A38))
+                    .border(1.2.dp, Color(0xFF00E5FF), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("holy_moly_owner_tile_badge")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Visibility,
+                    contentDescription = "Holy Moly is seeing this camera",
+                    tint = Color(0xFFFFD60A),
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Holy Moly Sees Cam",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.5.sp
+                    ),
+                    color = Color.White
+                )
+            }
+        }
 
         // Muted indicator pill in top-right corner
         if (participant.isMuted) {

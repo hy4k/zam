@@ -105,6 +105,8 @@ data class HolyMolyLiveUiState(
     val status: HolyMolyVoiceStatus = HolyMolyVoiceStatus.IDLE,
     val isMicMuted: Boolean = false,
     val isSpeakerphoneOn: Boolean = true,
+    val isCameraStreaming: Boolean = false,
+    val framesSentCount: Int = 0,
     val liveUserTranscript: String = "",
     val liveModelTranscript: String = "",
     val isSendingText: Boolean = false,
@@ -112,3 +114,21 @@ data class HolyMolyLiveUiState(
     val statusHint: String = "Tap the mic to talk with Holy Moly!",
     val lastSavedMemoryBanner: String? = null
 )
+
+/**
+ * Shared exclusive 1-camera lock state when Holy Moly joins a 2- or 3-person family video call.
+ * Only ONE caller (the first to switch it ON) can share their camera with Holy Moly at a time.
+ * Every other caller's Holy Moly Cam switch stays locked until [ownerMember] switches it OFF.
+ */
+data class HolyMolyInCallVisionState(
+    val ownerMember: FamilyMemberId? = null,
+    val claimedAtMs: Long = 0L,
+    val isConnecting: Boolean = false,
+    val isSpeaking: Boolean = false,
+    val liveCaption: String = "",
+    val framesSentCount: Int = 0
+) {
+    val isActive: Boolean
+        get() = ownerMember != null
+}
+

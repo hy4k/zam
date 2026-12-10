@@ -239,6 +239,7 @@ data class CallState(
     val audioRoute: AudioRoute = AudioRoute.SPEAKER,
     val activeFilter: ArFilterType = ArFilterType.NONE,
     val showLiveDrawingOverlay: Boolean = false,
+    val showVideoArGameOverlay: Boolean = false,
     val durationSeconds: Long = 0L,
     val networkQualityLabel: String = "Family video & voice",
     val activeEmojiBursts: List<EmojiBurstEvent> = emptyList(),
@@ -294,20 +295,39 @@ data class XoxoGameState(
     val drawScore: Int = 0,
     val roundNumber: Int = 1,
     val playMode: XoxoPlayMode = XoxoPlayMode.LIVE_TWO_PHONES,
+    val isHolyMolyPlaying: Boolean = false,
     val lastUpdatedMs: Long = 0L
 ) {
     val currentTurnMember: FamilyMemberId
         get() = if (currentTurn == XoxoMark.X) playerX else playerO
 
+    val isHolyMolyTurn: Boolean
+        get() = isHolyMolyPlaying && !isGameOver && currentTurn == XoxoMark.O
+
+    val winnerIsHolyMoly: Boolean
+        get() = isHolyMolyPlaying && winnerMark == XoxoMark.O
+
     val winnerMember: FamilyMemberId?
         get() = when (winnerMark) {
             XoxoMark.X -> playerX
-            XoxoMark.O -> playerO
+            XoxoMark.O -> if (isHolyMolyPlaying) null else playerO
             null -> null
         }
 
     val isGameOver: Boolean
         get() = winnerMark != null || isDraw
+
+    fun displayNameForMark(mark: XoxoMark): String = when {
+        isHolyMolyPlaying && mark == XoxoMark.O -> "Holy Moly"
+        mark == XoxoMark.X -> playerX.displayName
+        else -> playerO.displayName
+    }
+
+    fun titleForMark(mark: XoxoMark): String = when {
+        isHolyMolyPlaying && mark == XoxoMark.O -> "Holy Moly"
+        mark == XoxoMark.X -> playerX.title
+        else -> playerO.title
+    }
 }
 
 @Serializable
@@ -344,6 +364,7 @@ data class SkyCatchLiveState(
     val level: Int = 1,
     val starsCaught: Int = 0,
     val maxCombo: Int = 0,
+    val isHolyMolyPlaying: Boolean = true,
     val startedAtMs: Long = 0L,
     val lastUpdatedMs: Long = 0L
 ) {
@@ -366,7 +387,8 @@ data class SnapRopeAimUpdate(
     val stoneTypeName: String,
     val x: Float?,
     val y: Float?,
-    val timestampMs: Long = 0L
+    val timestampMs: Long = 0L,
+    val isHolyMoly: Boolean = false
 )
 
 

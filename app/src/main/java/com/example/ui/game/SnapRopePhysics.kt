@@ -117,6 +117,7 @@ data class PlacedMagnetStone(
 data class SnapRewardEvent(
     val eventId: Long = 0L,
     val collectorMember: FamilyMemberId = FamilyMemberId.ZAYN,
+    val collectorIsHolyMoly: Boolean = false,
     val pointsEarned: Int = 0,
     val collisionX: Float = 0f,
     val collisionY: Float = 0f,
@@ -130,9 +131,12 @@ data class SnapRopePlayer(
     val score: Int = 0,
     val pouch: Map<MagnetStoneType, Int> = defaultStartingPouch(),
     val collectedCount: Int = 0,
-    val hasMagneticPulse: Boolean = true
+    val hasMagneticPulse: Boolean = true,
+    val isHolyMoly: Boolean = false
 ) {
     val totalStonesLeft: Int get() = pouch.values.sum()
+    val displayLabel: String get() = if (isHolyMoly) "Holy Moly" else member.displayName
+    val shortLabel: String get() = if (isHolyMoly) "Holy Moly" else member.title
 }
 
 data class MagneticTensionLink(
@@ -168,6 +172,8 @@ data class SnapRopeGameState(
     val pulseWaveId: Long = 0L,
     val turnNumber: Int = 1,
     val winnerMember: FamilyMemberId? = null,
+    val winnerIsHolyMoly: Boolean = false,
+    val includeHolyMoly: Boolean = false,
     val isTieGame: Boolean = false,
     val liveMode: Boolean = true,
     val roundId: Long = 1L,
@@ -196,14 +202,25 @@ fun defaultThreePlayers(): List<SnapRopePlayer> = listOf(
     SnapRopePlayer(FamilyMemberId.MITHUN)
 )
 
-fun buildPlayersForMembers(members: List<FamilyMemberId>): List<SnapRopePlayer> {
+fun buildPlayersForMembers(
+    members: List<FamilyMemberId>,
+    includeHolyMoly: Boolean = false
+): List<SnapRopePlayer> {
     val distinct = members.distinct()
-    val resolved = if (distinct.size >= 2) distinct.take(3) else listOf(
-        FamilyMemberId.ZAYN,
-        FamilyMemberId.MAFITHA,
-        FamilyMemberId.MITHUN
-    )
-    return resolved.map { SnapRopePlayer(it) }
+    val humans = when {
+        includeHolyMoly && distinct.isNotEmpty() -> distinct.take(3).map { SnapRopePlayer(it) }
+        distinct.size >= 2 -> distinct.take(3).map { SnapRopePlayer(it) }
+        else -> listOf(
+            SnapRopePlayer(FamilyMemberId.ZAYN),
+            SnapRopePlayer(FamilyMemberId.MAFITHA),
+            SnapRopePlayer(FamilyMemberId.MITHUN)
+        )
+    }
+    return if (includeHolyMoly) {
+        humans + SnapRopePlayer(member = FamilyMemberId.MITHUN, isHolyMoly = true)
+    } else {
+        humans
+    }
 }
 
 /**

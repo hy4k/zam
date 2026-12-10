@@ -68,6 +68,9 @@ class WebRtcMediaManager(context: Context) {
     var localVideoTrack: VideoTrack? = null
         private set
 
+    @Volatile
+    private var holyMolyFrameSink: WebRtcHolyMolyFrameSink? = null
+
     fun ensureFactory(): PeerConnectionFactory {
         factory?.let { return it }
         if (webrtcInitialized.compareAndSet(false, true)) {
@@ -174,6 +177,36 @@ class WebRtcMediaManager(context: Context) {
 
     fun setLocalVideoEnabled(enabled: Boolean) {
         localVideoTrack?.setEnabled(enabled)
+        if (!enabled) {
+            stopHolyMolyFrameSampling()
+        }
+    }
+
+    /**
+     * Attaches a lightweight throttled [WebRtcHolyMolyFrameSink] directly to the active
+     * WebRTC [localVideoTrack] so Holy Moly sees live frames from this caller's camera
+     * without ever opening a second conflicting Camera2 session.
+     */
+    fun startHolyMolyFrameSampling(onJpegFrame: (ByteArray) -> Unit): Boolean {
+        stopHolyMolyFrameSampling()
+        val track = localVideoTrack ?: return false
+        val sink = WebRtcHolyMolyFrameSink(intervalMs = 1_250L, onJpegFrame = onJpegFrame)
+        holyMolyFrameSink = sink
+        return runCatching {
+            track.addSink(sink)
+            true
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to attach Holy Moly frame sink", err)
+            holyMolyFrameSink = null
+            sink.release()
+        }.getOrDefault(false)
+    }
+
+    fun stopHolyMolyFrameSampling() {
+        val sink = holyMolyFrameSink ?: return
+        holyMolyFrameSink = null
+        runCatching { localVideoTrack?.removeSink(sink) }
+        sink.release()
     }
 
     suspend fun switchCamera(): Boolean {
@@ -254,6 +287,7 @@ class WebRtcMediaManager(context: Context) {
     }
 
     fun releaseLocalMedia() {
+        stopHolyMolyFrameSampling()
         runCatching { videoCapturer?.stopCapture() }
         runCatching { videoCapturer?.dispose() }
         videoCapturer = null

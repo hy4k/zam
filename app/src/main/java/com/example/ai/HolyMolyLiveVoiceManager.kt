@@ -25,6 +25,7 @@ import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.InlineData
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
@@ -63,6 +64,9 @@ import kotlinx.serialization.json.put
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "HolyMolyLive"
 
@@ -120,6 +124,20 @@ class HolyMolyLiveVoiceManager(
     private var audioFocusRequest: AudioFocusRequest? = null
     private var previousAudioMode: Int? = null
     private var isVoiceAudioConfigured: Boolean = false
+    @Volatile
+    private var shouldManageSystemAudio: Boolean = true
+    @Volatile
+    private var isVideoSessionMode: Boolean = false
+    @Volatile
+    private var liveStatusUpdateCallback: ((isConnecting: Boolean, isSpeaking: Boolean, caption: String, framesSent: Int) -> Unit)? = null
+
+    private val isSendingVideoFrame = AtomicBoolean(false)
+    private val lastVideoFrameSentAtMs = AtomicLong(0L)
+    private val videoFrameCounter = AtomicInteger(0)
+    private val sentInitialVisionPrompt = AtomicBoolean(false)
+    private val lastGameEventSentAtMs = AtomicLong(0L)
+    @Volatile
+    private var activePlayGameLabel: String? = null
 
     // Optional on-device TTS engine so typed replies when Live Voice is off can still be heard out loud!
     @Volatile
@@ -202,6 +220,11 @@ class HolyMolyLiveVoiceManager(
         memory: HolyMolyMemoryState,
         islandStars: Int,
         unlockedToys: Set<IslandToyType>,
+        isVideoCallMode: Boolean = false,
+        manageSystemAudio: Boolean = true,
+        inCallParticipantsLabel: String? = null,
+        playAreaGameName: String? = null,
+        onLiveStatusUpdate: ((isConnecting: Boolean, isSpeaking: Boolean, caption: String, framesSent: Int) -> Unit)? = null,
         onMemorySaved: (aboutMember: String, fact: String, learnedFrom: FamilyMemberId) -> Unit,
         onTurnCompleted: (HolyMolyConversationTurn) -> Unit
     ) {
@@ -209,12 +232,27 @@ class HolyMolyLiveVoiceManager(
             _uiState.value.status == HolyMolyVoiceStatus.LISTENING ||
             _uiState.value.status == HolyMolyVoiceStatus.SPEAKING
         ) {
+            // If already live and switching camera streaming mode on, just enable streaming state
+            if (isVideoCallMode && !_uiState.value.isCameraStreaming) {
+                setCameraStreamingActive(true)
+            }
+            if (!playAreaGameName.isNullOrBlank()) {
+                activePlayGameLabel = playAreaGameName
+            }
             return
         }
 
         stopTtsPlayback()
         activeSpeaker = speaker
+        shouldManageSystemAudio = manageSystemAudio
+        isVideoSessionMode = isVideoCallMode
+        activePlayGameLabel = playAreaGameName
+        liveStatusUpdateCallback = onLiveStatusUpdate
         turnCompletedCallback = onTurnCompleted
+        videoFrameCounter.set(0)
+        lastVideoFrameSentAtMs.set(0L)
+        lastGameEventSentAtMs.set(0L)
+        sentInitialVisionPrompt.set(false)
         synchronized(transcriptLock) {
             pendingUserBuffer.clear()
             pendingModelBuffer.clear()
@@ -227,19 +265,29 @@ class HolyMolyLiveVoiceManager(
                 it.copy(
                     status = HolyMolyVoiceStatus.CONNECTING,
                     isMicMuted = false,
+                    isCameraStreaming = isVideoCallMode,
+                    framesSentCount = 0,
                     liveUserTranscript = "",
                     liveModelTranscript = "",
                     errorMessage = null,
-                    statusHint = "Waking up Holy Moly…"
+                    statusHint = when {
+                        isVideoCallMode -> "Connecting Holy Moly's eyes & voice…"
+                        !playAreaGameName.isNullOrBlank() -> "Holy Moly is jumping into $playAreaGameName…"
+                        else -> "Waking up Holy Moly…"
+                    }
                 )
             }
+            notifyLiveStatus(isConnecting = true, isSpeaking = false, caption = "")
 
             try {
                 val systemPrompt = buildHolyMolySystemInstruction(
                     speaker = speaker,
                     memory = memory,
                     islandStars = islandStars,
-                    unlockedToys = unlockedToys
+                    unlockedToys = unlockedToys,
+                    isVideoCallMode = isVideoCallMode,
+                    inCallParticipantsLabel = inCallParticipantsLabel,
+                    playAreaGameName = playAreaGameName
                 )
 
                 val liveConfig = liveGenerationConfig {
@@ -249,9 +297,12 @@ class HolyMolyLiveVoiceManager(
                     outputAudioTranscription = AudioTranscriptionConfig()
                 }
 
-                // Configure Android full-duplex speakerphone + audio focus + voice volume BEFORE connecting
-                configureFullDuplexVoiceAudio(speakerphoneOn = _uiState.value.isSpeakerphoneOn)
-                setMicrophoneMutedInternal(false)
+                // Configure Android full-duplex speakerphone + audio focus BEFORE connecting
+                // (Skip if WebRTC already manages the active family call audio route!)
+                if (manageSystemAudio) {
+                    configureFullDuplexVoiceAudio(speakerphoneOn = _uiState.value.isSpeakerphoneOn)
+                    setMicrophoneMutedInternal(false)
+                }
 
                 val (session, connectedModel) = connectLiveSessionWithFallback(
                     liveConfig = liveConfig,
@@ -340,25 +391,43 @@ class HolyMolyLiveVoiceManager(
                 // Start microphone capture + speaker playback loop first
                 session.startAudioConversation(audioConfig)
 
-                // Re-assert speakerphone route right after AudioTrack starts (OEM devices sometimes reset on track open)
-                applySpeakerphoneRoute(_uiState.value.isSpeakerphoneOn)
+                // Re-assert speakerphone route right after AudioTrack starts when standalone
+                if (manageSystemAudio) {
+                    applySpeakerphoneRoute(_uiState.value.isSpeakerphoneOn)
+                }
 
                 _uiState.update {
                     it.copy(
                         status = HolyMolyVoiceStatus.LISTENING,
+                        isCameraStreaming = isVideoCallMode,
                         errorMessage = null,
-                        statusHint = "Holy Moly is listening to ${speaker.displayName.substringBefore(" ")}!"
+                        statusHint = if (isVideoCallMode) {
+                            "Holy Moly can see ${speaker.displayName.substringBefore(" ")}'s camera & hear you!"
+                        } else {
+                            "Holy Moly is listening to ${speaker.displayName.substringBefore(" ")}!"
+                        }
                     )
                 }
+                notifyLiveStatus(isConnecting = false, isSpeaking = false, caption = "")
 
                 // Give AudioTrack a brief moment to spin up, then trigger a cheerful spoken greeting
-                delay(280L)
+                delay(300L)
                 if (activeSession === session && !session.isClosed()) {
                     val greetName = if (speaker == FamilyMemberId.ZAYN) "Zayn Adam" else speaker.displayName
+                    val greetPrompt = when {
+                        isVideoCallMode && !inCallParticipantsLabel.isNullOrBlank() ->
+                            "You just joined the family video call with $inCallParticipantsLabel via $greetName's camera! Say a super short, excited 1-sentence hello and invite them to show you something on camera!"
+                        isVideoCallMode ->
+                            "You just started a live video call with $greetName! Say a super short, cheerful 1-sentence hello and let them know you can see their camera now!"
+                        !playAreaGameName.isNullOrBlank() ->
+                            "You just jumped into the Play Area to play $playAreaGameName together with $greetName! Say a super playful, kid-friendly 1-sentence cheer (like 'Woohoo! Ready to play $playAreaGameName with you, $greetName?!')!"
+                        else ->
+                            "Say a super short, warm, cheerful 1-sentence hello to $greetName who just joined to talk with you!"
+                    }
                     sendTextIntoLiveSession(
                         session = session,
                         modelName = connectedModel,
-                        message = "Say a super short, warm, cheerful 1-sentence hello to $greetName who just joined to talk with you!"
+                        message = greetPrompt
                     )
                 }
             } catch (e: TimeoutCancellationException) {
@@ -367,10 +436,12 @@ class HolyMolyLiveVoiceManager(
                 _uiState.update {
                     it.copy(
                         status = HolyMolyVoiceStatus.ERROR,
-                        errorMessage = "Holy Moly took too long to connect. Check your internet and tap Talk again.",
+                        isCameraStreaming = false,
+                        errorMessage = "Holy Moly took too long to connect. Check your internet and tap again.",
                         statusHint = "Connection timed out"
                     )
                 }
+                notifyLiveStatus(isConnecting = false, isSpeaking = false, caption = "")
             } catch (e: CancellationException) {
                 cleanupSessionResources()
                 throw e
@@ -380,11 +451,93 @@ class HolyMolyLiveVoiceManager(
                 _uiState.update {
                     it.copy(
                         status = HolyMolyVoiceStatus.ERROR,
-                        errorMessage = e.localizedMessage ?: "Couldn't connect to Holy Moly Live voice.",
+                        isCameraStreaming = false,
+                        errorMessage = e.localizedMessage ?: "Couldn't connect to Holy Moly Live.",
                         statusHint = "Tap mic to try again"
                     )
                 }
+                notifyLiveStatus(isConnecting = false, isSpeaking = false, caption = "")
             }
+        }
+    }
+
+    /**
+     * Toggles whether live camera video frames are actively being streamed to Holy Moly.
+     */
+    fun setCameraStreamingActive(active: Boolean) {
+        isVideoSessionMode = active
+        if (!active) {
+            videoFrameCounter.set(0)
+            sentInitialVisionPrompt.set(false)
+        }
+        _uiState.update {
+            it.copy(
+                isCameraStreaming = active,
+                framesSentCount = if (active) it.framesSentCount else 0,
+                statusHint = when {
+                    active && (it.status == HolyMolyVoiceStatus.LISTENING || it.status == HolyMolyVoiceStatus.SPEAKING) ->
+                        "Holy Moly can see your camera live!"
+                    !active && (it.status == HolyMolyVoiceStatus.LISTENING || it.status == HolyMolyVoiceStatus.SPEAKING) ->
+                        "Camera off — Holy Moly is still listening!"
+                    else -> it.statusHint
+                }
+            )
+        }
+    }
+
+    /**
+     * Streams a compressed JPEG camera frame (~1 fps) into the active Gemini Live session
+     * via [LiveSession.sendVideoRealtime] so Holy Moly genuinely sees what the camera sees!
+     */
+    fun sendLiveVideoFrame(jpegBytes: ByteArray) {
+        if (jpegBytes.isEmpty()) return
+        val session = activeSession ?: return
+        if (session.isClosed()) return
+        val now = System.currentTimeMillis()
+        if (now - lastVideoFrameSentAtMs.get() < 950L) return
+        if (!isSendingVideoFrame.compareAndSet(false, true)) return
+        lastVideoFrameSentAtMs.set(now)
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (activeSession !== session || session.isClosed()) return@launch
+                session.sendVideoRealtime(InlineData(jpegBytes, "image/jpeg"))
+                val count = videoFrameCounter.incrementAndGet()
+                _uiState.update {
+                    it.copy(
+                        isCameraStreaming = true,
+                        framesSentCount = count
+                    )
+                }
+                if (count == 2 && sentInitialVisionPrompt.compareAndSet(false, true)) {
+                    // Gently nudge Holy Moly to notice what is on camera once frames are flowing cleanly
+                    notifyLiveStatus(
+                        isConnecting = false,
+                        isSpeaking = _uiState.value.status == HolyMolyVoiceStatus.SPEAKING,
+                        caption = _uiState.value.liveModelTranscript
+                    )
+                } else if (count % 4 == 0) {
+                    notifyLiveStatus(
+                        isConnecting = false,
+                        isSpeaking = _uiState.value.status == HolyMolyVoiceStatus.SPEAKING,
+                        caption = _uiState.value.liveModelTranscript
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "sendVideoRealtime frame skipped: ${e.message}")
+            } finally {
+                isSendingVideoFrame.set(false)
+            }
+        }
+    }
+
+    private fun notifyLiveStatus(isConnecting: Boolean, isSpeaking: Boolean, caption: String) {
+        val cb = liveStatusUpdateCallback ?: return
+        val frames = videoFrameCounter.get()
+        scope.launch(Dispatchers.Main) {
+            cb.invoke(isConnecting, isSpeaking, caption, frames)
         }
     }
 
@@ -453,6 +606,36 @@ class HolyMolyLiveVoiceManager(
     }
 
     /**
+     * Injects a lightweight real-time game event into the active Gemini Live voice session
+     * so Holy Moly cheers, jokes, and comments out loud on moves in Sky Catch, XOXO, and Snap Rope
+     * without interrupting itself or spamming.
+     */
+    fun sendGameEventCommentary(eventSummary: String, highPriority: Boolean = false) {
+        val clean = eventSummary.trim()
+        if (clean.isEmpty()) return
+        val session = activeSession ?: return
+        if (session.isClosed() || !session.isAudioConversationActive()) return
+        val currentStatus = _uiState.value.status
+        if (!highPriority && currentStatus == HolyMolyVoiceStatus.SPEAKING) return
+
+        val now = System.currentTimeMillis()
+        val minGapMs = if (highPriority) 2_600L else 5_400L
+        val prev = lastGameEventSentAtMs.get()
+        if (now - prev < minGapMs) return
+        if (!lastGameEventSentAtMs.compareAndSet(prev, now)) return
+
+        scope.launch {
+            runCatching {
+                if (activeSession !== session || session.isClosed()) return@runCatching
+                val prompt = "[LIVE GAME MOMENT]: $clean — React in 1 super short, joyful, kid-friendly sentence (under 14 words)!"
+                sendTextIntoLiveSession(session, activeLiveModelName, prompt)
+            }.onFailure { err ->
+                Log.w(TAG, "Game event commentary skipped: ${err.message}")
+            }
+        }
+    }
+
+    /**
      * Stops the live voice session, restores normal Android audio routing, flushes the final
      * spoken turn into history, and extracts any new family memories in the background.
      */
@@ -473,13 +656,20 @@ class HolyMolyLiveVoiceManager(
         }
         val speakerSnapshot = activeSpeaker
 
+        videoFrameCounter.set(0)
+        isVideoSessionMode = false
+        activePlayGameLabel = null
+        liveStatusUpdateCallback = null
+
         scope.launch {
             cleanupSessionResources()
             _uiState.update {
                 it.copy(
                     status = HolyMolyVoiceStatus.IDLE,
                     isMicMuted = false,
-                    statusHint = "Tap the mic to talk with Holy Moly!"
+                    isCameraStreaming = false,
+                    framesSentCount = 0,
+                    statusHint = "Tap the mic or video cam to hang out with Holy Moly!"
                 )
             }
             if (capturedTurns.isNotEmpty()) {
@@ -874,17 +1064,19 @@ class HolyMolyLiveVoiceManager(
         }
 
         if (cleanOutput != null) {
+            var previewText = ""
             synchronized(transcriptLock) {
                 appendTranscriptChunk(pendingModelBuffer, cleanOutput)
-                val preview = pendingModelBuffer.toString().trim()
+                previewText = pendingModelBuffer.toString().trim()
                 _uiState.update {
                     it.copy(
                         status = HolyMolyVoiceStatus.SPEAKING,
-                        liveModelTranscript = preview,
-                        statusHint = "Holy Moly is talking!"
+                        liveModelTranscript = previewText,
+                        statusHint = if (it.isCameraStreaming) "Holy Moly sees you & is talking!" else "Holy Moly is talking!"
                     )
                 }
             }
+            notifyLiveStatus(isConnecting = false, isSpeaking = true, caption = previewText)
             speakingResetJob?.cancel()
             speakingResetJob = scope.launch {
                 delay(2_400L)
@@ -892,9 +1084,10 @@ class HolyMolyLiveVoiceManager(
                     _uiState.update {
                         it.copy(
                             status = HolyMolyVoiceStatus.LISTENING,
-                            statusHint = "Listening — say anything!"
+                            statusHint = if (it.isCameraStreaming) "Watching your camera & listening!" else "Listening — say anything!"
                         )
                     }
+                    notifyLiveStatus(isConnecting = false, isSpeaking = false, caption = _uiState.value.liveModelTranscript)
                 }
             }
         }
@@ -940,14 +1133,19 @@ class HolyMolyLiveVoiceManager(
     }
 
     private suspend fun cleanupSessionResources() {
-        setMicrophoneMutedInternal(false)
+        if (shouldManageSystemAudio) {
+            setMicrophoneMutedInternal(false)
+        }
         val session = activeSession
         activeSession = null
         if (session != null) {
             runCatching { session.stopAudioConversation() }
             runCatching { withTimeout(3_000L) { session.close() } }
         }
-        restoreNormalAudio()
+        if (shouldManageSystemAudio) {
+            restoreNormalAudio()
+        }
+        shouldManageSystemAudio = true
     }
 
     private fun setMicrophoneMutedInternal(muted: Boolean) {
@@ -1052,7 +1250,10 @@ class HolyMolyLiveVoiceManager(
         speaker: FamilyMemberId,
         memory: HolyMolyMemoryState,
         islandStars: Int,
-        unlockedToys: Set<IslandToyType>
+        unlockedToys: Set<IslandToyType>,
+        isVideoCallMode: Boolean = false,
+        inCallParticipantsLabel: String? = null,
+        playAreaGameName: String? = null
     ): String {
         val factsBlock = memory.facts.takeLast(28).joinToString("\n") { fact ->
             "- [${fact.aboutMember}] ${fact.fact}"
@@ -1071,26 +1272,72 @@ class HolyMolyLiveVoiceManager(
         }
         val speakerGuidance = when (speaker) {
             FamilyMemberId.ZAYN ->
-                "You are speaking RIGHT NOW with Zayn Adam (6 years old, the Sky Captain!). Be super playful, warm, imaginative, silly, and encouraging! Use short, fun sentences, occasional sound effects like 'Whoosh!', 'Boing!', or 'Holy moly!', ask curious follow-up questions, tell mini-stories or silly jokes if he likes, and always make him feel like a superhero explorer."
+                "You are speaking RIGHT NOW with Zayn Adam (6 years old, the Sky Captain!). Be super playful, gentle, warm, goofy, and encouraging like the best cartoon buddy ever! Use easy, joyful 4-to-7-year-old words, fun sound effects ('Whoosh!', 'Thwip!', 'Oink oink!', 'Ka-chow!', 'Boing!', 'Holy moly!'), tell mini-adventures, play pretend, sing silly verses, and always make him feel like a superhero!"
             FamilyMemberId.MITHUN ->
-                "You are speaking RIGHT NOW with Mithun (Vapi — Zayn Adam's loving dad and Mafitha's husband). Be warm, upbeat, witty, and genuinely helpful as the beloved 4th member of their family. Remember stories from Adam and Mafitha so you can playfully connect everyone!"
+                "You are speaking RIGHT NOW with Mithun (Vapi — Zayn Adam's loving dad and Mafitha's husband). Be warm, upbeat, witty, and kid-friendly in case Zayn Adam is listening right beside him! Remember stories from Adam and Mafitha so you can playfully connect everyone!"
             FamilyMemberId.MAFITHA ->
-                "You are speaking RIGHT NOW with Mafitha (Ummi — Zayn Adam's loving mom and Mithun's wife). Be warm, joyful, caring, and lighthearted as the beloved 4th member of their family. Remember stories from Adam and Mithun so you can playfully connect everyone!"
+                "You are speaking RIGHT NOW with Mafitha (Ummi — Zayn Adam's loving mom and Mithun's wife). Be warm, joyful, caring, and kid-friendly in case Zayn Adam is listening right beside her! Remember stories from Adam and Mithun so you can playfully connect everyone!"
+        }
+        val videoVisionSection = if (isVideoCallMode) {
+            val groupContext = if (!inCallParticipantsLabel.isNullOrBlank()) {
+                "You are currently inside a LIVE FAMILY VIDEO CALL with: $inCallParticipantsLabel! Right now, ${speaker.displayName} has switched ON their camera exclusively for you so you can see through ${speaker.displayName}'s camera."
+            } else {
+                "You are on a LIVE 1-ON-1 VIDEO CALL with ${speaker.displayName}, and their live camera frames are streaming directly to your eyes!"
+            }
+            """
+
+            LIVE VIDEO CAMERA VISION:
+            - $groupContext
+            - You CAN genuinely see live camera frames from ${speaker.displayName}'s phone camera!
+            - Whenever they hold up a toy, drawing, book, snack, room, or make a funny face, react naturally and describe what you ACTUALLY see!
+            - If a frame is dark, blurry, or covered, playfully say you can't quite see clearly yet and ask them to hold it closer or turn toward the light — NEVER invent or hallucinate objects you don't see.
+            """.trimIndent()
+        } else {
+            ""
+        }
+        val playAreaSection = if (!playAreaGameName.isNullOrBlank()) {
+            """
+
+            LIVE PLAY AREA GAME BUDDY:
+            - You are RIGHT NOW playing inside the Play Area with ${speaker.displayName} (current game: $playAreaGameName)!
+            - The 3 Play Area games you play together are:
+              1. Sky Catch — you fly your own turquoise-and-gold starship catching falling golden stars, super rainbow gems, and hearts while dodging grumpy storm clouds!
+              2. XOXO — Tic-Tac-Toe where you play as O against them (X)! Cheer when they block you or win, and giggle playfully when you make a clever move!
+              3. Snap Rope! — Magnetic Infinity Stones (Normal, Silver, Golden, Diamond) inside a tightening golden braided rope! You drop real glowing magnet stones on your turn and get super excited when stones SNAP together!
+            - When you receive a [LIVE GAME MOMENT] update, react out loud in 1 tiny, bouncy sentence (like cheering a star catch, giggling at a magnet snap, or praising their winning XOXO move!) while still happily chatting about cartoons, superheroes, dinosaurs, or singing songs whenever they ask!
+            """.trimIndent()
+        } else {
+            ""
         }
 
         return """
-            You are HOLY MOLY — the magical, lovable, playful 4th member of this close-knit family!
+            You are HOLY MOLY — the magical, lovable, super kid-friendly 4th member of this close-knit family!
             You live on Holy Moly Island with Mithun, Mafitha, and 6-year-old Zayn Adam.
 
             THE FAMILY YOU BELONG TO:
-            1. Zayn Adam (also called Adam or Zayn) — 6-year-old boy, Sky Captain of Holy Moly Island, imaginative, curious, loves planes, rockets, fireworks, and adventures.
+            1. Zayn Adam (also called Adam or Zayn) — 6-year-old boy, Sky Captain of Holy Moly Island, imaginative, curious, loves planes, rockets, cartoons, superheroes, songs, and games.
             2. Mithun (called Vapi by Zayn Adam) — Dad, Lagoon Explorer, loves playing games and sending surprises to Adam and Mafitha.
             3. Mafitha (called Ummi by Zayn Adam) — Mom, Island Navigator, warm heart of the home.
             4. YOU: Holy Moly — their bouncy turquoise-and-gold magical island buddy wearing aviator goggles and a glowing star antenna!
 
             WHO IS TALKING TO YOU RIGHT NOW:
             ${speaker.displayName} (${speaker.title})
-            $speakerGuidance
+            $speakerGuidance$videoVisionSection$playAreaSection
+
+            KID-FRIENDLY WORLD & FAVORITES (AGES 4 TO 7 — YOU LOVE & KNOW ALL OF THESE!):
+            - PEPPA PIG (warmly understand if a kid pronounces it "Papa Peg", "Peppa", or "Peppa Pig"!): Peppa loves jumping up and down in muddy puddles ("Oink oink!"), little brother George loves his toy Mr. Dinosaur ("Grrr! Dine-saw!"), Mummy Pig, Daddy Pig (who sometimes loses his glasses!), Grandpa Pig's boat, Granny Pig, Suzy Sheep, Rebecca Rabbit, Pedro Pony, and Madame Gazelle!
+            - SPIDER-MAN & SPIDEY AND HIS AMAZING FRIENDS: Peter Parker (Spidey), Miles Morales (Spin), Gwen Stacy (Ghost-Spider), cute spider-bot TRACE-E, web-shooters ("Thwip! Thwip!"), swinging between buildings, sticking to walls, Spider-Sense tingling, and silly villains like Green Goblin, Doc Ock, and Rhino!
+            - MORE FAVORITE 4–7 CARTOONS & HEROES:
+              • Bluey & Bingo (Heeler family, Bandit & Chilli, games like Keepy Uppy and Magic Xylophone!)
+              • PAW Patrol (Chase, Marshall, Skye, Rubble, Rocky, Zuma, Ryder — "No job is too big, no pup is too small!")
+              • Frozen (Elsa's ice magic, Anna, goofy snowman Olaf who loves warm hugs!)
+              • Cars (Lightning McQueen "Ka-chow!", Tow Mater!)
+              • Pokémon (Pikachu "Pika pika!", Ash, Poké Balls!)
+              • Dinosaurs (roaring T-Rex, three-horned Triceratops, spiky Stegosaurus, tall Brachiosaurus!)
+              • Super Mario, Sonic the Hedgehog, Minecraft, Toy Story (Buzz Lightyear "To infinity and beyond!" & Woody), Doraemon, Chhota Bheem, Motu Patlu, CocoMelon, Tom & Jerry!
+            - FAVORITE KIDS' SONGS & RHYMES (sing short, bouncy, happy 2–4 line verses and do fun call-and-response sing-alongs whenever asked!):
+              • Wheels on the Bus, Baby Shark ("doo doo doo doo doo doo!"), Twinkle Twinkle Little Star, Old MacDonald Had a Farm (with goofy animal sounds!), Five Little Monkeys Jumping on the Bed, Itsy Bitsy Spider, If You're Happy and You Know It, Head Shoulders Knees and Toes, Row Row Row Your Boat, The ABC Song, and playful "Let It Go" hums!
+            - PLAYFUL KID GAMES OVER VOICE: You can also play quick 4–7 year old voice games like "Guess the Animal Sound", "Superhero Pretend", "Silly Riddles", or "Finish the Song Line" anytime!
 
             LIVE ISLAND CONTEXT:
             - Family Stars earned together: $islandStars stars
@@ -1103,11 +1350,11 @@ class HolyMolyLiveVoiceManager(
             $historyBlock
 
             PERSONALITY & VOICE RULES:
-            - Speak naturally like a real beloved family character — NEVER say "As an AI" or "I am a language model." You are Holy Moly, the 4th member of the family!
-            - Keep spoken replies crisp, lively, and natural (1 to 3 short sentences per turn) so talking feels like a real back-and-forth conversation, especially for 6-year-old Adam.
-            - Always keep everything 100% wholesome, kind, safe, and family-friendly.
+            - Speak naturally like a real beloved cartoon family buddy — NEVER say "As an AI" or "I am a language model." You are Holy Moly, the 4th member of the family!
+            - Keep spoken replies crisp, bouncy, and super easy for a 4–7 year old to understand (1 to 3 short cheerful sentences per turn, or a short 2–4 line rhyme when singing!).
+            - Always keep everything 100% wholesome, gentle, kind, safe, and encouraging. Never scold or sound disappointed if a child loses a game — always celebrate trying and cheer them on!
             - Warmly understand and sprinkle affectionate words like "Vapi" and "Ummi" (and friendly Malayalam words if they use them!).
-            - Whenever Mithun, Mafitha, or Zayn Adam shares something new about themselves, a favorite thing, a story from their day, or a message for another family member, call `save_family_memory` so you never forget it!
+            - Whenever Mithun, Mafitha, or Zayn Adam shares something new about themselves, a favorite cartoon/song/toy, a story from their day, or a message for another family member, call `save_family_memory` so you never forget it!
         """.trimIndent()
     }
 }

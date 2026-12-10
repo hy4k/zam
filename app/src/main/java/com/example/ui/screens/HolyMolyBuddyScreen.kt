@@ -8,6 +8,11 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -56,6 +61,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -63,6 +69,9 @@ import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.VideocamOff
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,10 +105,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.media.imageProxyToHolyMolyJpeg
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import com.example.data.model.FamilyMemberId
 import com.example.data.model.HolyMolyConversationTurn
 import com.example.data.model.HolyMolyLiveUiState
@@ -146,8 +160,11 @@ fun HolyMolyBuddyScreen(
     selfMember: FamilyMemberId,
     memoryState: HolyMolyMemoryState,
     liveUiState: HolyMolyLiveUiState,
-    onStartVoice: () -> Unit,
+    startWithVideo: Boolean = false,
+    onStartVoice: (withVideo: Boolean) -> Unit,
     onStopVoice: () -> Unit,
+    onSendCameraFrame: (ByteArray) -> Unit,
+    onSetCameraStreaming: (Boolean) -> Unit,
     onToggleMicMute: () -> Unit,
     onToggleSpeakerphone: () -> Unit,
     onSelectVoice: (HolyMolyVoiceOption) -> Unit,
@@ -165,6 +182,10 @@ fun HolyMolyBuddyScreen(
     var draftText by remember { mutableStateOf("") }
     var showMemoryBook by remember { mutableStateOf(false) }
     var micPermissionDeniedHint by remember { mutableStateOf<String?>(null) }
+    var isVideoCamOn by remember { mutableStateOf(false) }
+    var useFrontCamera by remember { mutableStateOf(true) }
+    var pendingPermAction by remember { mutableStateOf<String?>(null) }
+    var autoLaunchedVideo by remember { mutableStateOf(false) }
 
     val isLiveVoiceActive = liveUiState.status == HolyMolyVoiceStatus.CONNECTING ||
         liveUiState.status == HolyMolyVoiceStatus.LISTENING ||
@@ -184,14 +205,48 @@ fun HolyMolyBuddyScreen(
         }
     }
 
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            micPermissionDeniedHint = null
-            onStartVoice()
-        } else {
-            micPermissionDeniedHint = "Microphone access is needed so Holy Moly can hear your voice."
+    val mediaPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val micGranted = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val camGranted = grants[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val action = pendingPermAction
+        pendingPermAction = null
+
+        when (action) {
+            "VIDEO" -> {
+                if (micGranted && camGranted) {
+                    micPermissionDeniedHint = null
+                    isVideoCamOn = true
+                    onSetCameraStreaming(true)
+                    onStartVoice(true)
+                } else if (micGranted) {
+                    micPermissionDeniedHint = "Camera permission is needed so Holy Moly can see you. Starting voice chat instead!"
+                    isVideoCamOn = false
+                    onStartVoice(false)
+                } else {
+                    micPermissionDeniedHint = "Microphone & Camera access are needed for a Holy Moly Video Call."
+                }
+            }
+            "CAM_ONLY" -> {
+                if (camGranted) {
+                    micPermissionDeniedHint = null
+                    isVideoCamOn = true
+                    onSetCameraStreaming(true)
+                } else {
+                    micPermissionDeniedHint = "Camera permission is needed so Holy Moly can see your camera."
+                }
+            }
+            else -> {
+                if (micGranted) {
+                    micPermissionDeniedHint = null
+                    onStartVoice(false)
+                } else {
+                    micPermissionDeniedHint = "Microphone access is needed so Holy Moly can hear your voice."
+                }
+            }
         }
     }
 
@@ -206,25 +261,78 @@ fun HolyMolyBuddyScreen(
         }
     }
 
-    // Ensure voice session stops cleanly if the user navigates away
+    // Ensure voice & camera stop cleanly if the user navigates away
     DisposableEffect(Unit) {
         onDispose {
+            isVideoCamOn = false
             onStopVoice()
         }
     }
 
-    fun requestOrStartVoice() {
+    fun requestOrStartVoice(withVideo: Boolean) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         onClearError()
         val hasMic = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (hasMic) {
-            micPermissionDeniedHint = null
-            onStartVoice()
+        val hasCam = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (withVideo) {
+            if (hasMic && hasCam) {
+                micPermissionDeniedHint = null
+                isVideoCamOn = true
+                onSetCameraStreaming(true)
+                onStartVoice(true)
+            } else {
+                pendingPermAction = "VIDEO"
+                val needed = buildList {
+                    if (!hasMic) add(Manifest.permission.RECORD_AUDIO)
+                    if (!hasCam) add(Manifest.permission.CAMERA)
+                }
+                mediaPermissionsLauncher.launch(needed.toTypedArray())
+            }
         } else {
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            if (hasMic) {
+                micPermissionDeniedHint = null
+                isVideoCamOn = false
+                onSetCameraStreaming(false)
+                onStartVoice(false)
+            } else {
+                pendingPermAction = "VOICE"
+                mediaPermissionsLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            }
+        }
+    }
+
+    fun toggleLiveCameraDuringCall() {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (isVideoCamOn) {
+            isVideoCamOn = false
+            onSetCameraStreaming(false)
+        } else {
+            val hasCam = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasCam) {
+                micPermissionDeniedHint = null
+                isVideoCamOn = true
+                onSetCameraStreaming(true)
+            } else {
+                pendingPermAction = "CAM_ONLY"
+                mediaPermissionsLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+            }
+        }
+    }
+
+    LaunchedEffect(startWithVideo) {
+        if (startWithVideo && !autoLaunchedVideo) {
+            autoLaunchedVideo = true
+            requestOrStartVoice(withVideo = true)
         }
     }
 
@@ -390,101 +498,187 @@ fun HolyMolyBuddyScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Animated Acoustic Aura + Pixar Clay Holy Moly Portrait
-                Box(
-                    modifier = Modifier.size(164.dp),
-                    contentAlignment = Alignment.Center
+                // Animated Acoustic Aura + Pixar Clay Holy Moly Portrait (+ Live Camera PiP when Video Call ON)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!a11y.reducedMotion && liveUiState.status != HolyMolyVoiceStatus.IDLE) {
-                        val ringColor = when (liveUiState.status) {
-                            HolyMolyVoiceStatus.SPEAKING -> MagicGoldLight
-                            HolyMolyVoiceStatus.LISTENING -> MagicLagoonBright
-                            HolyMolyVoiceStatus.CONNECTING, HolyMolyVoiceStatus.THINKING -> MagicSunsetAmber
-                            else -> ClayCoral
-                        }
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            for (i in 0 until 3) {
-                                val p = (wavePhase + i * 0.33f) % 1f
-                                val radius = (size.minDimension * 0.34f) + p * (size.minDimension * 0.16f)
-                                drawCircle(
-                                    color = ringColor.copy(alpha = (1f - p) * 0.65f),
-                                    radius = radius,
-                                    style = Stroke(width = (5f * (1f - p)).coerceAtLeast(1.5f))
-                                )
-                            }
-                        }
-                    }
-
                     Box(
-                        modifier = Modifier
-                            .offset(y = bounceOffset.dp)
-                            .size(126.dp)
-                            .shadow(
-                                elevation = 16.dp,
-                                shape = CircleShape,
-                                ambientColor = MagicLagoonBright,
-                                spotColor = MagicGoldLight
-                            )
-                            .clip(CircleShape)
-                            .border(
-                                width = 3.5.dp,
-                                brush = Brush.linearGradient(
-                                    listOf(MagicGoldLight, MagicLagoonBright, MagicSunsetAmber)
-                                ),
-                                shape = CircleShape
-                            )
-                            .clickable {
-                                if (isLiveVoiceActive) {
-                                    onStopVoice()
-                                } else {
-                                    requestOrStartVoice()
+                        modifier = Modifier.size(if (isVideoCamOn) 142.dp else 164.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!a11y.reducedMotion && liveUiState.status != HolyMolyVoiceStatus.IDLE) {
+                            val ringColor = when (liveUiState.status) {
+                                HolyMolyVoiceStatus.SPEAKING -> MagicGoldLight
+                                HolyMolyVoiceStatus.LISTENING -> MagicLagoonBright
+                                HolyMolyVoiceStatus.CONNECTING, HolyMolyVoiceStatus.THINKING -> MagicSunsetAmber
+                                else -> ClayCoral
+                            }
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                for (i in 0 until 3) {
+                                    val p = (wavePhase + i * 0.33f) % 1f
+                                    val radius = (size.minDimension * 0.34f) + p * (size.minDimension * 0.16f)
+                                    drawCircle(
+                                        color = ringColor.copy(alpha = (1f - p) * 0.65f),
+                                        radius = radius,
+                                        style = Stroke(width = (5f * (1f - p)).coerceAtLeast(1.5f))
+                                    )
                                 }
                             }
-                            .testTag("holy_moly_character_portrait")
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
-                            contentDescription = "Holy Moly character portrait",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
+                        }
 
-                    // Live state corner badge on character
-                    if (isLiveVoiceActive || liveUiState.status == HolyMolyVoiceStatus.THINKING) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 14.dp, bottom = 14.dp)
-                                .size(34.dp)
+                                .offset(y = bounceOffset.dp)
+                                .size(if (isVideoCamOn) 112.dp else 126.dp)
+                                .shadow(
+                                    elevation = 16.dp,
+                                    shape = CircleShape,
+                                    ambientColor = MagicLagoonBright,
+                                    spotColor = MagicGoldLight
+                                )
                                 .clip(CircleShape)
-                                .background(
-                                    when (liveUiState.status) {
-                                        HolyMolyVoiceStatus.SPEAKING -> MagicGoldLight
-                                        HolyMolyVoiceStatus.LISTENING -> MagicLagoonBright
-                                        else -> MagicSunsetAmber
-                                    }
+                                .border(
+                                    width = 3.5.dp,
+                                    brush = Brush.linearGradient(
+                                        listOf(MagicGoldLight, MagicLagoonBright, MagicSunsetAmber)
+                                    ),
+                                    shape = CircleShape
                                 )
-                                .border(2.dp, Color.White, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (liveUiState.status == HolyMolyVoiceStatus.CONNECTING ||
-                                liveUiState.status == HolyMolyVoiceStatus.THINKING
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MagicObsidian,
-                                    strokeWidth = 2.4.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = if (liveUiState.status == HolyMolyVoiceStatus.SPEAKING) {
-                                        Icons.Rounded.GraphicEq
+                                .clickable {
+                                    if (isLiveVoiceActive) {
+                                        isVideoCamOn = false
+                                        onStopVoice()
                                     } else {
-                                        Icons.Rounded.Mic
-                                    },
-                                    contentDescription = null,
-                                    tint = MagicObsidian,
+                                        requestOrStartVoice(withVideo = false)
+                                    }
+                                }
+                                .testTag("holy_moly_character_portrait")
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                                contentDescription = "Holy Moly character portrait",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        // Live state corner badge on character
+                        if (isLiveVoiceActive || liveUiState.status == HolyMolyVoiceStatus.THINKING) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 10.dp, bottom = 10.dp)
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when (liveUiState.status) {
+                                            HolyMolyVoiceStatus.SPEAKING -> MagicGoldLight
+                                            HolyMolyVoiceStatus.LISTENING -> MagicLagoonBright
+                                            else -> MagicSunsetAmber
+                                        }
+                                    )
+                                    .border(2.dp, Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (liveUiState.status == HolyMolyVoiceStatus.CONNECTING ||
+                                    liveUiState.status == HolyMolyVoiceStatus.THINKING
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = MagicObsidian,
+                                        strokeWidth = 2.4.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (liveUiState.status == HolyMolyVoiceStatus.SPEAKING) {
+                                            Icons.Rounded.GraphicEq
+                                        } else if (isVideoCamOn) {
+                                            Icons.Rounded.Visibility
+                                        } else {
+                                            Icons.Rounded.Mic
+                                        },
+                                        contentDescription = null,
+                                        tint = MagicObsidian,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Live Camera Preview Card streaming real video frames to Holy Moly's eyes!
+                    if (isVideoCamOn) {
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(136.dp)
+                                .height(152.dp)
+                                .shadow(12.dp, RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Color(0xFF0A1424))
+                                .border(
+                                    width = 2.4.dp,
+                                    brush = Brush.linearGradient(
+                                        listOf(MagicLagoonBright, MagicGoldLight)
+                                    ),
+                                    shape = RoundedCornerShape(22.dp)
+                                )
+                                .testTag("holy_moly_live_camera_preview")
+                        ) {
+                            HolyMolyCameraXVisionPreview(
+                                useFrontCamera = useFrontCamera,
+                                isStreamingEnabled = isLiveVoiceActive,
+                                onJpegFrame = onSendCameraFrame,
+                                modifier = Modifier.fillMaxSize()
+                            )
+
+                            // LIVE EYES pill top-left
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(6.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black.copy(alpha = 0.62f))
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E))
+                                )
+                                Text(
+                                    text = if (liveUiState.framesSentCount > 0) "SEEING" else "CAM ON",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+
+                            // Flip front/back camera button bottom-right
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.65f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        useFrontCamera = !useFrontCamera
+                                    }
+                                    .testTag("holy_moly_flip_camera_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Cameraswitch,
+                                    contentDescription = "Flip camera",
+                                    tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -639,40 +833,80 @@ fun HolyMolyBuddyScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Primary Live Voice Action Buttons
+                // Primary Live Voice & Video Call Action Buttons
                 if (!isLiveVoiceActive) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .clayPressScale(reducedMotion = a11y.reducedMotion)
-                            .claymorphic(
-                                cornerRadius = 28.dp,
-                                surfaceColor = ClayAqua,
-                                elevation = 10.dp,
-                                ledgeDepth = 4.dp
-                            )
-                            .clickable { requestOrStartVoice() }
-                            .padding(horizontal = 20.dp)
-                            .testTag("holy_moly_talk_button")
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Start real-time voice conversation with Holy Moly",
-                            tint = ClayTextCream,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text3D(
-                            text = "Talk to Holy Moly!",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                fontSize = 16.sp
-                            ),
-                            depthDp = 1.2.dp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .clayPressScale(reducedMotion = a11y.reducedMotion)
+                                .claymorphic(
+                                    cornerRadius = 27.dp,
+                                    surfaceColor = ClayAqua,
+                                    elevation = 10.dp,
+                                    ledgeDepth = 4.dp
+                                )
+                                .clickable { requestOrStartVoice(withVideo = false) }
+                                .padding(horizontal = 12.dp)
+                                .testTag("holy_moly_talk_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = "Start voice conversation with Holy Moly",
+                                tint = ClayTextCream,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text3D(
+                                text = "Voice Talk",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.5.sp
+                                ),
+                                depthDp = 1.dp
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1.08f)
+                                .height(54.dp)
+                                .clayPressScale(reducedMotion = a11y.reducedMotion)
+                                .claymorphic(
+                                    cornerRadius = 27.dp,
+                                    surfaceColor = ClayCoral,
+                                    elevation = 10.dp,
+                                    ledgeDepth = 4.dp
+                                )
+                                .clickable { requestOrStartVoice(withVideo = true) }
+                                .padding(horizontal = 12.dp)
+                                .testTag("holy_moly_video_call_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Videocam,
+                                contentDescription = "Start live video call with Holy Moly",
+                                tint = ClayTextCream,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text3D(
+                                text = "Video Call",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.5.sp
+                                ),
+                                depthDp = 1.dp
+                            )
+                        }
                     }
                 } else {
                     Row(
@@ -685,10 +919,10 @@ fun HolyMolyBuddyScreen(
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(54.dp)
+                                .height(52.dp)
                                 .clayPressScale(reducedMotion = a11y.reducedMotion)
                                 .claymorphic(
-                                    cornerRadius = 27.dp,
+                                    cornerRadius = 26.dp,
                                     surfaceColor = if (liveUiState.isMicMuted) ClayHoney else ClaySage,
                                     elevation = 8.dp,
                                     ledgeDepth = 3.5.dp
@@ -703,14 +937,46 @@ fun HolyMolyBuddyScreen(
                                 imageVector = if (liveUiState.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                                 contentDescription = if (liveUiState.isMicMuted) "Unmute mic" else "Mute mic",
                                 tint = ClayTextCream,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (liveUiState.isMicMuted) "Unmute" else "Mic On",
+                                text = if (liveUiState.isMicMuted) "Unmute" else "Mic",
                                 color = ClayTextCream,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
+                                maxLines = 1
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .height(52.dp)
+                                .clayPressScale(reducedMotion = a11y.reducedMotion)
+                                .claymorphic(
+                                    cornerRadius = 26.dp,
+                                    surfaceColor = if (isVideoCamOn) ClayAqua else Color(0xFF42506B),
+                                    elevation = 8.dp,
+                                    ledgeDepth = 3.5.dp
+                                )
+                                .clickable { toggleLiveCameraDuringCall() }
+                                .testTag("holy_moly_video_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isVideoCamOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                                contentDescription = if (isVideoCamOn) "Turn Holy Moly camera off" else "Turn Holy Moly camera on",
+                                tint = ClayTextCream,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isVideoCamOn) "Cam On" else "Cam Off",
+                                color = ClayTextCream,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 12.5.sp,
                                 maxLines = 1
                             )
                         }
@@ -718,11 +984,11 @@ fun HolyMolyBuddyScreen(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(52.dp)
                                 .clayPressScale(reducedMotion = a11y.reducedMotion)
                                 .claymorphic(
-                                    cornerRadius = 27.dp,
-                                    surfaceColor = if (liveUiState.isSpeakerphoneOn) ClayAqua else Color(0xFF42506B),
+                                    cornerRadius = 26.dp,
+                                    surfaceColor = if (liveUiState.isSpeakerphoneOn) ClayHoney else Color(0xFF42506B),
                                     elevation = 8.dp,
                                     ledgeDepth = 3.5.dp
                                 )
@@ -744,7 +1010,7 @@ fun HolyMolyBuddyScreen(
                                     "Earpiece mode, tap for loudspeaker"
                                 },
                                 tint = ClayTextCream,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
 
@@ -752,33 +1018,34 @@ fun HolyMolyBuddyScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
+                                .weight(0.95f)
+                                .height(52.dp)
                                 .clayPressScale(reducedMotion = a11y.reducedMotion)
                                 .claymorphic(
-                                    cornerRadius = 27.dp,
+                                    cornerRadius = 26.dp,
                                     surfaceColor = ClayCoral,
                                     elevation = 8.dp,
                                     ledgeDepth = 3.5.dp
                                 )
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    isVideoCamOn = false
                                     onStopVoice()
                                 }
                                 .testTag("holy_moly_end_voice_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CallEnd,
-                                contentDescription = "End live voice chat with Holy Moly",
+                                contentDescription = "End Holy Moly call",
                                 tint = ClayTextCream,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Bye",
                                 color = ClayTextCream,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 13.5.sp,
+                                fontSize = 12.5.sp,
                                 maxLines = 1
                             )
                         }
@@ -1261,4 +1528,86 @@ private tailrec fun Context.findHostActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findHostActivity()
     else -> null
 }
+
+/**
+ * Live CameraX preview + background [ImageAnalysis] frame sampler (~1 fps) that streams
+ * rotated 512px JPEG frames straight into Holy Moly's Gemini Live session during a 1-on-1 video call.
+ */
+@Composable
+private fun HolyMolyCameraXVisionPreview(
+    useFrontCamera: Boolean,
+    isStreamingEnabled: Boolean,
+    onJpegFrame: (ByteArray) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val streamingState = androidx.compose.runtime.rememberUpdatedState(isStreamingEnabled)
+    val onFrameState = androidx.compose.runtime.rememberUpdatedState(onJpegFrame)
+    val lastSampleMs = remember { AtomicLong(0L) }
+    val previewView = remember {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    DisposableEffect(lifecycleOwner, useFrontCamera) {
+        var disposed = false
+        val analysisExecutor = Executors.newSingleThreadExecutor()
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        providerFuture.addListener({
+            if (disposed) return@addListener
+            runCatching {
+                val cameraProvider = providerFuture.get()
+                boundProvider = cameraProvider
+                val preview = Preview.Builder().build().also {
+                    it.surfaceProvider = previewView.surfaceProvider
+                }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                    .also { useCase ->
+                        useCase.setAnalyzer(analysisExecutor) { imageProxy ->
+                            try {
+                                if (streamingState.value) {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastSampleMs.get() >= 1_200L) {
+                                        lastSampleMs.set(now)
+                                        val jpeg = imageProxyToHolyMolyJpeg(imageProxy)
+                                        if (jpeg != null && jpeg.isNotEmpty()) {
+                                            onFrameState.value.invoke(jpeg)
+                                        }
+                                    }
+                                }
+                            } finally {
+                                imageProxy.close()
+                            }
+                        }
+                    }
+                val selector = if (useFrontCamera) {
+                    CameraSelector.DEFAULT_FRONT_CAMERA
+                } else {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                }
+                cameraProvider.unbindAll()
+                cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+            }
+        }, ContextCompat.getMainExecutor(context))
+
+        onDispose {
+            disposed = true
+            runCatching { boundProvider?.unbindAll() }
+            boundProvider = null
+            runCatching { analysisExecutor.shutdownNow() }
+        }
+    }
+
+    AndroidView(
+        factory = { previewView },
+        modifier = modifier
+    )
+}
+
 

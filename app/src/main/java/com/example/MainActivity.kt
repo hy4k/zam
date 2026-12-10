@@ -54,6 +54,7 @@ import com.example.data.model.FamilyMemberId
 import com.example.data.model.MessageType
 import com.example.data.model.PlayTabGame
 import com.example.data.model.SkyCatchLivePhase
+import com.example.data.model.VideoArGameMode
 import com.example.data.model.VoiceLanguage
 import com.example.security.configureAppCheck
 import com.example.telecom.FamilyTelecomManager
@@ -74,6 +75,7 @@ import com.example.ui.screens.HomeTreehouseScreen
 import com.example.ui.screens.IncomingCallOverlayScreen
 import com.example.ui.screens.ParentalSettingsScreen
 import com.example.ui.screens.PlayChestScreen
+import com.example.ui.screens.VideoArSoloArenaScreen
 import com.example.ui.theme.KinNestAccessibilityConfig
 import com.example.ui.theme.KinNestTheme
 
@@ -150,6 +152,7 @@ private fun KinNestAppRoot(
     val syncState by viewModel.offlineSyncState.collectAsStateWithLifecycle()
     val strokes by viewModel.drawingStrokes.collectAsStateWithLifecycle()
     val doodleStamps by viewModel.doodleStamps.collectAsStateWithLifecycle()
+    val videoArGameState by viewModel.videoArGameState.collectAsStateWithLifecycle()
     val isWalkieRecording by viewModel.isWalkieRecording.collectAsStateWithLifecycle()
     val memberPresence by viewModel.memberPresence.collectAsStateWithLifecycle()
     val playHubState by viewModel.playHubState.collectAsStateWithLifecycle()
@@ -161,6 +164,8 @@ private fun KinNestAppRoot(
     val islandState by viewModel.islandState.collectAsStateWithLifecycle()
     val holyMolyMemory by viewModel.holyMolyMemory.collectAsStateWithLifecycle()
     val holyMolyLiveUiState by viewModel.holyMolyLiveUiState.collectAsStateWithLifecycle()
+    val holyMolyInCallVision by viewModel.holyMolyInCallVision.collectAsStateWithLifecycle()
+    val isHolyMolyInPlayGames by viewModel.isHolyMolyInPlayGames.collectAsStateWithLifecycle()
     val latestIslandFirework by viewModel.latestIslandFirework.collectAsStateWithLifecycle()
     val isSendingParachute by viewModel.isSendingParachute.collectAsStateWithLifecycle()
     val isLiveStreamActive by viewModel.isLiveStreamActive.collectAsStateWithLifecycle()
@@ -469,9 +474,25 @@ private fun KinNestAppRoot(
                                                             onCompleteIslandMission = viewModel::completeIslandMission,
                                                             onUnlockIslandToy = viewModel::unlockIslandToy,
                                                             onTriggerIslandToy = viewModel::triggerIslandToy,
+                                                            onStartIndividualVoiceCall = { target ->
+                                                                viewModel.startFamilyCall(
+                                                                    targets = listOf(target),
+                                                                    videoEnabled = false
+                                                                )
+                                                            },
+                                                            onStartGroupVoiceCall = {
+                                                                viewModel.startFamilyCall(
+                                                                    targets = listOf(
+                                                                        FamilyMemberId.MITHUN,
+                                                                        FamilyMemberId.MAFITHA,
+                                                                        FamilyMemberId.ZAYN
+                                                                    ),
+                                                                    videoEnabled = false
+                                                                )
+                                                            },
                                                             onOpenHolyMolyBuddy = {
                                                                 viewModel.recordUserInteraction()
-                                                                navController.navigate(KinNestRoute.HolyMolyBuddy) {
+                                                                navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = false)) {
                                                                     launchSingleTop = true
                                                                 }
                                                             },
@@ -505,25 +526,27 @@ private fun KinNestAppRoot(
                                                                     videoEnabled = true
                                                                 )
                                                             },
-                                                            onStartGroupVoiceCall = {
-                                                                viewModel.startFamilyCall(
+                                                            onStartHolyMolyVideoCall = {
+                                                                viewModel.recordUserInteraction()
+                                                                navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = true)) {
+                                                                    launchSingleTop = true
+                                                                }
+                                                            },
+                                                            onStartGroupVideoCallWithArGame = { mode ->
+                                                                viewModel.startFamilyVideoCallWithArGame(
                                                                     targets = listOf(
                                                                         FamilyMemberId.MITHUN,
                                                                         FamilyMemberId.MAFITHA,
                                                                         FamilyMemberId.ZAYN
                                                                     ),
-                                                                    videoEnabled = false
+                                                                    mode = mode
                                                                 )
                                                             },
-                                                            onStartIndividualVoiceCall = { target ->
-                                                                viewModel.startFamilyCall(
-                                                                    targets = listOf(target),
-                                                                    videoEnabled = false
-                                                                )
-                                                            },
-                                                            onCallHolyMolyBuddy = {
+                                                            onLaunchSoloVideoArGame = { mode ->
                                                                 viewModel.recordUserInteraction()
-                                                                navController.navigate(KinNestRoute.HolyMolyBuddy) {
+                                                                navController.navigate(
+                                                                    KinNestRoute.VideoArSoloArena(initialModeName = mode.name)
+                                                                ) {
                                                                     launchSingleTop = true
                                                                 }
                                                             },
@@ -556,7 +579,7 @@ private fun KinNestAppRoot(
                                                             onReactMessage = viewModel::reactToMessage,
                                                             onOpenHolyMolyBuddy = {
                                                                 viewModel.recordUserInteraction()
-                                                                navController.navigate(KinNestRoute.HolyMolyBuddy) {
+                                                                navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = false)) {
                                                                     launchSingleTop = true
                                                                 }
                                                             },
@@ -572,6 +595,8 @@ private fun KinNestAppRoot(
                                                             remoteSnapRopeAim = remoteSnapRopeAim,
                                                             skyCatchState = skyCatchState,
                                                             skyCatchRemoteRockets = skyCatchRemoteRockets,
+                                                            holyMolyLiveUiState = holyMolyLiveUiState,
+                                                            isHolyMolyInPlayGames = isHolyMolyInPlayGames,
                                                             selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN,
                                                             profiles = profiles,
                                                             memberPresence = memberPresence,
@@ -585,7 +610,13 @@ private fun KinNestAppRoot(
                                                                 viewModel.selectActivePlayGame(game)
                                                             },
                                                             onRequestLiveSync = viewModel::requestLiveGamesSync,
+                                                            onToggleHolyMolyInPlayGames = viewModel::setHolyMolyInPlayGames,
+                                                            onStartHolyMolyPlayVoice = viewModel::startHolyMolyPlayAreaVoice,
+                                                            onStopHolyMolyPlayVoice = viewModel::stopHolyMolyVoiceSession,
+                                                            onToggleHolyMolyMicMute = viewModel::toggleHolyMolyMicMute,
+                                                            onToggleSnapRopeAllFamilyWithHolyMoly = viewModel::setSnapRopeIncludeAllFamilyWithHolyMoly,
                                                             onSelectPlayers = viewModel::selectXoxoPlayers,
+                                                            onToggleXoxoVsHolyMoly = viewModel::setXoxoHolyMolyEnabled,
                                                             onSwapSides = viewModel::swapXoxoSides,
                                                             onChangePlayMode = viewModel::setXoxoPlayMode,
                                                             onMakeMove = { idx ->
@@ -620,6 +651,7 @@ private fun KinNestAppRoot(
                                                             },
                                                             onSetSkyCatchPaused = viewModel::setSkyCatchPaused,
                                                             onReportSkyCatchCatch = viewModel::reportSkyCatchCatch,
+                                                            onReportSkyCatchHolyMolyCatch = viewModel::reportSkyCatchHolyMolyCatch,
                                                             onReportSkyCatchHeartPickup = viewModel::reportSkyCatchHeartPickup,
                                                             onReportSkyCatchHazardHit = viewModel::reportSkyCatchHazardHit,
                                                             onBroadcastSkyCatchRocket = viewModel::broadcastSkyCatchRocketPosition
@@ -648,15 +680,25 @@ private fun KinNestAppRoot(
                             connectedLiveMembers = connectedLiveMembers,
                             liveStrokes = strokes,
                             doodleStamps = doodleStamps,
+                            videoArGameState = videoArGameState,
+                            holyMolyVisionState = holyMolyInCallVision,
                             onToggleMic = viewModel::toggleMicMute,
                             onToggleCamera = viewModel::toggleCameraEnabled,
                             onFlipCamera = viewModel::flipCamera,
                             onCycleAudioRoute = viewModel::cycleAudioRoute,
                             onInviteMember = viewModel::inviteThirdMemberMidCall,
+                            onToggleHolyMolyCamera = viewModel::toggleHolyMolyInCallCamera,
                             onSelectArFilter = viewModel::setArFilter,
                             onTriggerEmojiBurst = { viewModel.spawnEmojiBurst(it) },
                             onTriggerScreenTap = viewModel::triggerScreenTapRipple,
                             onToggleDrawingOverlay = viewModel::toggleInCallDrawingOverlay,
+                            onToggleVideoArGame = viewModel::toggleVideoArGameOverlay,
+                            onSelectVideoArGameMode = { mode -> viewModel.startVideoArGameRound(mode) },
+                            onRestartVideoArGame = { mode -> viewModel.startVideoArGameRound(mode) },
+                            onReportVideoArGameHit = viewModel::reportVideoArGameTargetHit,
+                            onNextFaceMimicRound = viewModel::nextFaceMimicRound,
+                            onVoteFaceMimicWinner = viewModel::voteFaceMimicWinner,
+                            onCloseVideoArGame = { viewModel.closeVideoArGameOverlay(broadcast = true) },
                             onCommitDrawingStroke = { color, width, pts, style ->
                                 viewModel.addDrawingStroke(color, width, pts, style)
                             },
@@ -737,13 +779,17 @@ private fun KinNestAppRoot(
                         )
                     }
 
-                    composable<KinNestRoute.HolyMolyBuddy> {
+                    composable<KinNestRoute.HolyMolyBuddy> { backStackEntry ->
+                        val route = backStackEntry.toRoute<KinNestRoute.HolyMolyBuddy>()
                         HolyMolyBuddyScreen(
                             selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.ZAYN,
                             memoryState = holyMolyMemory,
                             liveUiState = holyMolyLiveUiState,
-                            onStartVoice = viewModel::startHolyMolyVoiceSession,
+                            startWithVideo = route.startWithVideo,
+                            onStartVoice = { withVideo -> viewModel.startHolyMolyVoiceSession(withVideo = withVideo) },
                             onStopVoice = viewModel::stopHolyMolyVoiceSession,
+                            onSendCameraFrame = viewModel::sendHolyMolyCameraFrame,
+                            onSetCameraStreaming = viewModel::setHolyMolyCameraStreaming,
                             onToggleMicMute = viewModel::toggleHolyMolyMicMute,
                             onToggleSpeakerphone = viewModel::toggleHolyMolySpeakerphone,
                             onSelectVoice = viewModel::selectHolyMolyVoice,
@@ -754,6 +800,31 @@ private fun KinNestAppRoot(
                             onClearMemoryBanner = viewModel::clearHolyMolySavedMemoryBanner,
                             onBack = {
                                 viewModel.stopHolyMolyVoiceSession()
+                                navController.popBackStack()
+                            }
+                        )
+                    }
+
+                    composable<KinNestRoute.VideoArSoloArena> { backStackEntry ->
+                        val route = backStackEntry.toRoute<KinNestRoute.VideoArSoloArena>()
+                        val initialMode = runCatching {
+                            VideoArGameMode.valueOf(route.initialModeName)
+                        }.getOrDefault(VideoArGameMode.METEOR_BLITZ)
+                        VideoArSoloArenaScreen(
+                            selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.ZAYN,
+                            initialMode = initialMode,
+                            onInviteFamilyToVideoGame = { mode ->
+                                navController.popBackStack()
+                                viewModel.startFamilyVideoCallWithArGame(
+                                    targets = listOf(
+                                        FamilyMemberId.MITHUN,
+                                        FamilyMemberId.MAFITHA,
+                                        FamilyMemberId.ZAYN
+                                    ),
+                                    mode = mode
+                                )
+                            },
+                            onBack = {
                                 navController.popBackStack()
                             }
                         )

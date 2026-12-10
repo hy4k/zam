@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -113,6 +115,7 @@ private val FireworkNeonPalettes: List<List<Color>> = listOf(
  */
 @Composable
 fun HolyMolyIslandCanvas(
+    selfMember: FamilyMemberId,
     islandState: HolyMolyIslandState,
     latestFirework: IslandFireworkEvent?,
     profiles: List<UserProfileEntity>,
@@ -121,6 +124,8 @@ fun HolyMolyIslandCanvas(
     onTapSkyFirework: (Float, Float) -> Unit,
     onTapParachuteDrop: (ParachuteDropItem) -> Unit,
     onTapIslandToy: (IslandToyType) -> Unit,
+    onStartIndividualVoiceCall: (FamilyMemberId) -> Unit,
+    onStartGroupVoiceCall: () -> Unit,
     onTapHolyMolyBuddy: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -440,59 +445,130 @@ fun HolyMolyIslandCanvas(
             )
         }
 
-        // 6. Live Family Avatars Hanging Out on Holy Moly Island Beach (All 4 Members!)
+        // 6. Live Family Avatars on Holy Moly Island Beach — 1-Tap Voice Calling right on the circled profile pics!
         val avatarPositions = mapOf(
-            FamilyMemberId.MITHUN to Pair(0.14f, 0.81f),
-            FamilyMemberId.ZAYN to Pair(0.38f, 0.79f),
-            FamilyMemberId.MAFITHA to Pair(0.86f, 0.81f)
+            FamilyMemberId.MITHUN to Pair(0.14f, 0.80f),
+            FamilyMemberId.ZAYN to Pair(0.38f, 0.78f),
+            FamilyMemberId.MAFITHA to Pair(0.86f, 0.80f)
         )
         FamilyMemberId.entries.forEach { member ->
             val (ax, ay) = avatarPositions[member] ?: Pair(0.5f, 0.8f)
             val presence = memberPresence[member] ?: MemberPresenceStatus(member)
             val isOnline = presence.isOnline
+            val isSelf = member == selfMember
             val profile = profiles.firstOrNull { it.memberId == member.name }
-            val hopPx = if (!reducedMotion && isOnline) {
+            val hopPx = if (!reducedMotion && (isOnline || isSelf)) {
                 (sin(ambientPhase * 1.8f + member.ordinal * 2f) * 5f).roundToInt()
             } else {
                 0
             }
             val pxX = (widthPx * ax).roundToInt()
             val pxY = (heightPx * ay).roundToInt() + hopPx
+            val ringColor = if (isSelf) MagicGoldLight else presence.availability.statusColor()
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .offset { IntOffset(pxX - 28.dp.roundToPx(), pxY - 30.dp.roundToPx()) }
-                    .alpha(if (isOnline) 1f else 0.72f)
-                    .testTag("island_avatar_${member.name.lowercase()}")
+                    .offset { IntOffset(pxX - 31.dp.roundToPx(), pxY - 34.dp.roundToPx()) }
+                    .alpha(if (isOnline || isSelf) 1f else 0.88f)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (isSelf) {
+                            onStartGroupVoiceCall()
+                        } else {
+                            onStartIndividualVoiceCall(member)
+                        }
+                    }
+                    .testTag(if (isSelf) "island_voice_call_all" else "island_voice_call_${member.name.lowercase()}")
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(46.dp)
-                        .shadow(if (isOnline) 10.dp else 4.dp, CircleShape, ambientColor = presence.availability.statusColor())
-                        .clip(CircleShape)
-                        .background(if (isOnline) MagicPaperCream else Color(0xFFD7E3E8))
-                        .border(2.5.dp, presence.availability.statusColor(), CircleShape)
-                        .padding(2.dp)
+                    modifier = Modifier.size(58.dp)
                 ) {
-                    FamilyMemberAvatar(
-                        member = member,
-                        customPhotoUri = profile?.customPhotoUri,
-                        size = 40.dp,
-                        showBadge = false
-                    )
+                    // Subtle pulsing sonar ring when Online or ready to Ring All
+                    if (!reducedMotion && (isOnline || isSelf)) {
+                        Box(
+                            modifier = Modifier
+                                .size((54f * cratePulse).dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = 1.6.dp,
+                                    color = if (isSelf) MagicGoldLight.copy(alpha = 0.55f) else Color(0xFF22C55E).copy(alpha = 0.55f),
+                                    shape = CircleShape
+                                )
+                        )
+                    }
+
+                    // Circled Profile Picture
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .shadow(if (isOnline || isSelf) 12.dp else 6.dp, CircleShape, ambientColor = ringColor)
+                            .clip(CircleShape)
+                            .background(if (isOnline || isSelf) MagicPaperCream else Color(0xFFD7E3E8))
+                            .border(2.6.dp, ringColor, CircleShape)
+                            .padding(2.dp)
+                    ) {
+                        FamilyMemberAvatar(
+                            member = member,
+                            customPhotoUri = profile?.customPhotoUri,
+                            size = 44.dp,
+                            showBadge = false
+                        )
+                    }
+
+                    // Gleaming Voice Call Badge pinned on the circled avatar rim
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(22.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(
+                                if (isSelf) {
+                                    Brush.linearGradient(listOf(MagicGoldLight, MagicSunsetAmber))
+                                } else {
+                                    Brush.linearGradient(listOf(Color(0xFF22C55E), Color(0xFF06B6D4)))
+                                }
+                            )
+                            .border(1.5.dp, Color.White, CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = if (isSelf) Icons.Rounded.PhoneInTalk else Icons.Rounded.Call,
+                            contentDescription = if (isSelf) {
+                                "Start 3-way family voice call"
+                            } else {
+                                "Voice call ${member.displayName}"
+                            },
+                            tint = if (isSelf) MagicObsidian else Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
                 }
+
                 Box(
                     modifier = Modifier
-                        .offset(y = (-4).dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MagicObsidian.copy(alpha = 0.78f))
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .offset(y = (-5).dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(
+                            if (isSelf) MagicObsidian.copy(alpha = 0.86f) else MagicObsidian.copy(alpha = 0.80f)
+                        )
+                        .border(
+                            width = 0.8.dp,
+                            color = if (isSelf) MagicGoldLight.copy(alpha = 0.7f) else Color(0xFF22C55E).copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(9.dp)
+                        )
+                        .padding(horizontal = 6.dp, vertical = 1.5.dp)
                 ) {
                     Text(
-                        text = if (isOnline) member.displayName.substringBefore(" ") else "${member.displayName.substringBefore(" ")} zZ",
-                        color = MagicPaperCream,
+                        text = if (isSelf) {
+                            "Ring All"
+                        } else {
+                            member.displayName.substringBefore(" ")
+                        },
+                        color = if (isSelf) MagicGoldLight else MagicPaperCream,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1

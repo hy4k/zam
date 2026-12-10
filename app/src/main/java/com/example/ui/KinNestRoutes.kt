@@ -20,7 +20,10 @@ sealed interface KinNestRoute {
     data object ParentalSettings : KinNestRoute
 
     @Serializable
-    data object HolyMolyBuddy : KinNestRoute
+    data class HolyMolyBuddy(val startWithVideo: Boolean = false) : KinNestRoute
+
+    @Serializable
+    data class VideoArSoloArena(val initialModeName: String = "METEOR_BLITZ") : KinNestRoute
 }
 
 /**
@@ -34,7 +37,7 @@ enum class WorkspaceTab(
     val malayalamLabel: String
 ) {
     HOME(0, "Island", "Holy Moly Island", "Holy Moly Island Family World", "ദ്വീപ്"),
-    CALL(1, "Ring", "Ring Ring", "Ring Ring Video and Voice Calls", "വിളി"),
+    CALL(1, "Video", "Magic Video", "Magic Video Studio and AR Arcade", "വീഡിയോ"),
     CHAT(2, "Chatter", "Chatter Box", "Chatter Box Family Chat", "വർത്തമാനം"),
     PLAY(3, "Play", "Play Zone", "Play Zone XOXO Game", "കളി")
 }

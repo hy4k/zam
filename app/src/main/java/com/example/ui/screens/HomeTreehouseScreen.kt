@@ -116,6 +116,8 @@ fun HomeTreehouseScreen(
     onCompleteIslandMission: (String) -> Unit,
     onUnlockIslandToy: (IslandToyType) -> Unit,
     onTriggerIslandToy: (IslandToyType) -> Unit,
+    onStartIndividualVoiceCall: (FamilyMemberId) -> Unit,
+    onStartGroupVoiceCall: () -> Unit,
     onOpenHolyMolyBuddy: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -412,6 +414,7 @@ fun HomeTreehouseScreen(
 
         // 2. Centerpiece Living Interactive World: Holy Moly Island!
         HolyMolyIslandCanvas(
+            selfMember = selfMember,
             islandState = islandState,
             latestFirework = latestIslandFirework,
             profiles = profiles,
@@ -430,6 +433,8 @@ fun HomeTreehouseScreen(
             onTapIslandToy = { toy ->
                 onTriggerIslandToy(toy)
             },
+            onStartIndividualVoiceCall = onStartIndividualVoiceCall,
+            onStartGroupVoiceCall = onStartGroupVoiceCall,
             onTapHolyMolyBuddy = onOpenHolyMolyBuddy,
             modifier = Modifier
                 .widthIn(max = 560.dp)

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,13 +66,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FamilyMemberId
 import com.example.data.model.SnapRopeAimUpdate
@@ -123,6 +127,7 @@ fun SnapRopeGame(
     onAimChange: (Float?, Float?) -> Unit,
     onDropAt: (Float, Float) -> Unit,
     onTriggerMagneticPulse: () -> Unit,
+    onToggleAllFamilyWithHolyMoly: (Boolean) -> Unit = {},
     onRestart: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -130,11 +135,11 @@ fun SnapRopeGame(
     var localAimPointNorm by remember { mutableStateOf<Offset?>(null) }
 
     val currentPlayer = state.currentPlayer
-    // Strict multiplayer ownership: ONLY the logged-in user whose turn it is may act
-    val isMyTurn = currentPlayer.member == selfMember
+    // Strict multiplayer ownership: ONLY the logged-in user whose turn it is may act (never during Holy Moly's turn!)
+    val isMyTurn = !currentPlayer.isHolyMoly && currentPlayer.member == selfMember
     // Always display ONLY the logged-in user's own Infinity Stone pouch
     val myPlayer = remember(state.players, selfMember) {
-        state.players.firstOrNull { it.member == selfMember } ?: SnapRopePlayer(selfMember)
+        state.players.firstOrNull { !it.isHolyMoly && it.member == selfMember } ?: SnapRopePlayer(selfMember)
     }
 
     // Clear local aiming preview whenever turn or phase changes
@@ -244,11 +249,15 @@ fun SnapRopeGame(
     } else {
         state.selectedStoneType
     }
-    val remoteAimingName = if (!isMyTurn && remoteAimPoint != null) remoteAim?.member?.displayName else null
+    val remoteAimingName = if (!isMyTurn && remoteAimPoint != null) {
+        if (remoteAim?.isHolyMoly == true) "Holy Moly" else remoteAim?.member?.displayName
+    } else null
 
-    val collectorTargetNormX = remember(state.activeReward?.collectorMember, state.players) {
-        val collector = state.activeReward?.collectorMember
-        val idx = state.players.indexOfFirst { it.member == collector }
+    val collectorTargetNormX = remember(state.activeReward, state.players) {
+        val reward = state.activeReward
+        val idx = if (reward == null) -1 else state.players.indexOfFirst { p ->
+            if (reward.collectorIsHolyMoly) p.isHolyMoly else (!p.isHolyMoly && p.member == reward.collectorMember)
+        }
         val count = state.players.size.coerceAtLeast(1)
         if (idx < 0) 0f else {
             val fraction = (idx + 0.5f) / count.toFloat()
@@ -270,27 +279,87 @@ fun SnapRopeGame(
                 modifier = Modifier
                     .widthIn(max = 520.dp)
                     .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (state.players.size >= 4) 5.dp else 7.dp)
             ) {
                 state.players.forEachIndexed { idx, player ->
                     val isCurrent = idx == state.activePlayerIndex && state.phase != SnapRopeTurnPhase.GAME_OVER
-                    val isWinner = state.winnerMember == player.member
-                    val isCelebrating = state.activeReward?.collectorMember == player.member
-                    val cardColor = when (player.member) {
-                        FamilyMemberId.ZAYN -> ClayHoney
-                        FamilyMemberId.MAFITHA -> ClayCoral
-                        FamilyMemberId.MITHUN -> ClayAqua
+                    val isWinner = if (state.winnerIsHolyMoly) player.isHolyMoly else (!player.isHolyMoly && state.winnerMember == player.member)
+                    val isCelebrating = if (state.activeReward?.collectorIsHolyMoly == true) {
+                        player.isHolyMoly
+                    } else {
+                        !player.isHolyMoly && state.activeReward?.collectorMember == player.member
+                    }
+                    val cardColor = when {
+                        player.isHolyMoly -> Color(0xFF16A085)
+                        player.member == FamilyMemberId.ZAYN -> ClayHoney
+                        player.member == FamilyMemberId.MAFITHA -> ClayCoral
+                        else -> ClayAqua
                     }
                     SnapRopePlayerScoreCard(
                         player = player,
-                        profile = profiles.firstOrNull { it.memberId == player.member.name },
+                        profile = if (player.isHolyMoly) null else profiles.firstOrNull { it.memberId == player.member.name },
                         isCurrent = isCurrent,
                         isWinner = isWinner,
                         isCelebrating = isCelebrating,
                         reducedMotion = reducedMotion,
                         clayColor = cardColor,
+                        compact = state.players.size >= 4,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+        }
+
+        // Optional 1-tap Solo + Holy Moly vs All Family + Holy Moly mode pill
+        if (state.includeHolyMoly) {
+            item {
+                val isAllFamily = state.players.count { !it.isHolyMoly } > 1
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(ArenaTraySurface.copy(alpha = 0.85f))
+                            .border(1.dp, NeonCyan.copy(alpha = 0.28f), CircleShape)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (!isAllFamily) Color(0xFF16A085) else Color.Transparent)
+                                .clickable { onToggleAllFamilyWithHolyMoly(false) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .testTag("snap_rope_mode_solo_hm")
+                        ) {
+                            Text3D(
+                                text = "Me + Holy Moly",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                textColor = if (!isAllFamily) Color.White else Color(0xFFCBD5E1),
+                                depthDp = 0.dp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (isAllFamily) VibrantViolet else Color.Transparent)
+                                .clickable { onToggleAllFamilyWithHolyMoly(true) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .testTag("snap_rope_mode_family_hm")
+                        ) {
+                            Text3D(
+                                text = "All Family + Holy Moly",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                textColor = if (isAllFamily) Color.White else Color(0xFFCBD5E1),
+                                depthDp = 0.dp
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -301,7 +370,8 @@ fun SnapRopeGame(
                 state.phase == SnapRopeTurnPhase.GAME_OVER -> state.lastEventBanner
                 state.phase == SnapRopeTurnPhase.SNAP_FEEDBACK -> state.lastEventBanner
                 state.phase == SnapRopeTurnPhase.SIMULATING -> state.lastEventBanner
-                !isMyTurn -> "Waiting for ${currentPlayer.member.displayName}'s turn…"
+                currentPlayer.isHolyMoly -> "Holy Moly is aiming a glowing stone…"
+                !isMyTurn -> "Waiting for ${currentPlayer.displayLabel}'s turn…"
                 state.ropeShrinkCount > 0 && state.safeTurnsSinceShrink == 0 ->
                     "Rope tightened! Your turn — drop an Infinity Stone!"
                 else -> "Your turn! Tap or drag an Infinity Stone into the rope"
@@ -309,6 +379,7 @@ fun SnapRopeGame(
             val bannerColor = when {
                 state.phase == SnapRopeTurnPhase.GAME_OVER -> ClayHoney
                 state.phase == SnapRopeTurnPhase.SNAP_FEEDBACK -> ClaySage
+                currentPlayer.isHolyMoly -> Color(0xFF16A085)
                 !isMyTurn -> Color(0xFF283552)
                 else -> VibrantViolet
             }
@@ -389,7 +460,7 @@ fun SnapRopeGame(
                 collectorTargetNormX = collectorTargetNormX,
                 canInteract = canInteract,
                 waitingLabel = if (!isMyTurn && state.phase == SnapRopeTurnPhase.AIMING) {
-                    "Waiting for ${currentPlayer.member.displayName}'s turn…"
+                    if (currentPlayer.isHolyMoly) "Holy Moly is aiming…" else "Waiting for ${currentPlayer.displayLabel}'s turn…"
                 } else {
                     "Tap or drag inside the rope!"
                 },
@@ -443,7 +514,7 @@ fun SnapRopeGame(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text3D(
-                                text = "${myPlayer.member.displayName}'s Stones",
+                                text = "${myPlayer.displayLabel}'s Stones",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 13.sp
@@ -454,7 +525,7 @@ fun SnapRopeGame(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text3D(
-                                text = if (isMyTurn) "Select & drag into the rope" else "Locked • ${currentPlayer.member.title}'s turn",
+                                text = if (isMyTurn) "Select & drag into the rope" else "Locked • ${currentPlayer.shortLabel}'s turn",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 10.5.sp
@@ -1471,12 +1542,14 @@ private fun SnapRopePlayerScoreCard(
     isCelebrating: Boolean,
     reducedMotion: Boolean,
     clayColor: Color,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val playerKey = if (player.isHolyMoly) "holy_moly" else player.member.name.lowercase()
     val animatedScore by animateIntAsState(
         targetValue = player.score,
         animationSpec = tween(durationMillis = if (reducedMotion) 120 else 650, easing = FastOutSlowInEasing),
-        label = "snap_score_counter_${player.member.name}"
+        label = "snap_score_counter_$playerKey"
     )
     val scale by animateFloatAsState(
         targetValue = when {
@@ -1485,7 +1558,7 @@ private fun SnapRopePlayerScoreCard(
             else -> 0.97f
         },
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
-        label = "snap_player_scale_${player.member.name}"
+        label = "snap_player_scale_$playerKey"
     )
 
     Box(
@@ -1510,26 +1583,38 @@ private fun SnapRopePlayerScoreCard(
                     )
                 } else Modifier
             )
-            .padding(horizontal = 7.dp, vertical = 6.dp)
-            .testTag("snap_rope_score_${player.member.name.lowercase()}")
+            .padding(horizontal = if (compact) 5.dp else 7.dp, vertical = 6.dp)
+            .testTag("snap_rope_score_$playerKey")
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
-            FamilyMemberAvatar(
-                member = player.member,
-                customPhotoUri = profile?.customPhotoUri,
-                size = 28.dp,
-                showBadge = false
-            )
+            if (player.isHolyMoly) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                    contentDescription = "Holy Moly",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(if (compact) 24.dp else 28.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, ClayHoneyLight, CircleShape)
+                )
+            } else {
+                FamilyMemberAvatar(
+                    member = player.member,
+                    customPhotoUri = profile?.customPhotoUri,
+                    size = if (compact) 24.dp else 28.dp,
+                    showBadge = false
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text3D(
-                    text = player.member.title,
+                    text = player.shortLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.sp
+                        fontSize = if (compact) 9.5.sp else 11.sp
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1539,7 +1624,7 @@ private fun SnapRopePlayerScoreCard(
                     text = "$animatedScore pts",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.Black,
-                        fontSize = 13.5.sp,
+                        fontSize = if (compact) 11.5.sp else 13.5.sp,
                         fontFeatureSettings = "tnum"
                     ),
                     textColor = ClayVanillaLight,

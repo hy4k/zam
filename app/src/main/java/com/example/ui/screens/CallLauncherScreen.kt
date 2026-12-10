@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -26,13 +27,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BluetoothAudio
-import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hearing
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.SpeakerPhone
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,18 +40,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +75,7 @@ import com.example.data.model.FamilyMemberId
 import com.example.data.model.MemberPresenceStatus
 import com.example.data.model.PresenceAvailability
 import com.example.data.model.UserSessionState
+import com.example.data.model.VideoArGameMode
 import com.example.data.model.statusColor
 import com.example.ui.components.ClayTextOnLight
 import com.example.ui.components.FamilyMemberAvatar
@@ -80,24 +88,22 @@ import com.example.ui.theme.ClayHoney
 import com.example.ui.theme.ClayHoneyDeep
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayPeach
-import com.example.ui.theme.ClaySage
 import com.example.ui.theme.ClaySageDeep
 import com.example.ui.theme.ClayTealShadow
 import com.example.ui.theme.ClayTextCream
-import com.example.ui.theme.ClayVanilla
 import com.example.ui.theme.ClayVanillaLight
 import com.example.ui.theme.LocalKinNestAccessibility
-import com.example.ui.theme.VibrantViolet
 import com.example.ui.theme.clayDisc3D
 import com.example.ui.theme.clayPressScale
 import com.example.ui.theme.claymorphic
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Page 2 — "Magic Lens Booth & Starlight Radio Switchboard"
- * Unique Pixar 3D Matte Clay Video & Voice Call Launcher with live cinema viewfinder
- * accents, acoustic wave ribbons, pulsing Online sonar rings, and Holy Moly live voice!
+ * Page 2 — "Magic Video Studio & Live AR Video Arcade"
+ * Dedicated Video Call Launcher (voice calling now lives directly on the Landing Page's
+ * circled profile pics!) paired with our super-advanced, 60fps Live AR Video Game Arena.
  */
 @Composable
 fun CallLauncherScreen(
@@ -108,26 +114,29 @@ fun CallLauncherScreen(
     onCycleMyPresenceStatus: () -> Unit,
     onStartGroupVideoCall: () -> Unit,
     onStartIndividualVideoCall: (FamilyMemberId) -> Unit,
-    onStartGroupVoiceCall: () -> Unit,
-    onStartIndividualVoiceCall: (FamilyMemberId) -> Unit,
-    onCallHolyMolyBuddy: () -> Unit,
+    onStartHolyMolyVideoCall: () -> Unit,
+    onStartGroupVideoCallWithArGame: (VideoArGameMode) -> Unit,
+    onLaunchSoloVideoArGame: (VideoArGameMode) -> Unit,
     onCycleAudioRoute: () -> Unit
 ) {
     val self = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN
     val otherMembers = FamilyMemberId.entries.filterNot { it == self }
     val a11y = LocalKinNestAccessibility.current
+    val haptic = LocalHapticFeedback.current
 
-    val infinite = rememberInfiniteTransition(label = "switchboard_anim")
+    var selectedArGame by remember { mutableStateOf(VideoArGameMode.METEOR_BLITZ) }
+
+    val infinite = rememberInfiniteTransition(label = "magic_video_studio_anim")
     val wavePhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
-        label = "switchboard_wave"
+        animationSpec = infiniteRepeatable(tween(4600, easing = LinearEasing), RepeatMode.Restart),
+        label = "studio_wave"
     )
     val sonarPulse by infinite.animateFloat(
         initialValue = 0.94f,
         targetValue = if (a11y.reducedMotion) 1f else 1.12f,
-        animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "online_sonar_pulse"
     )
 
@@ -239,13 +248,13 @@ fun CallLauncherScreen(
         }
 
         // =====================================================================
-        // TOP HALF (50%) — MAGIC VIDEO BOOTH (Cinema Viewfinder + AR Masks Ready)
+        // TOP DECK — MAGIC VIDEO BOOTH (Dedicated Family Video Calls)
         // =====================================================================
         Box(
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .weight(1f)
+                .weight(0.92f)
                 .claymorphic(
                     cornerRadius = 34.dp,
                     surfaceColor = ClayPeach,
@@ -255,23 +264,20 @@ fun CallLauncherScreen(
                 )
                 .clip(RoundedCornerShape(34.dp))
                 .drawBehind {
-                    // Subtle cinema lens viewfinder brackets & drifting warm bokeh dots
                     val bracketLen = 18.dp.toPx()
                     val pad = 12.dp.toPx()
-                    val stroke = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                    val strokeWidth = 2.4.dp.toPx()
                     val bracketColor = ClayCoral.copy(alpha = 0.24f)
-                    // Top-left & Top-right viewfinder corners
-                    drawLine(bracketColor, Offset(pad, pad + bracketLen), Offset(pad, pad), stroke.width, StrokeCap.Round)
-                    drawLine(bracketColor, Offset(pad, pad), Offset(pad + bracketLen, pad), stroke.width, StrokeCap.Round)
-                    drawLine(bracketColor, Offset(size.width - pad, pad + bracketLen), Offset(size.width - pad, pad), stroke.width, StrokeCap.Round)
-                    drawLine(bracketColor, Offset(size.width - pad, pad), Offset(size.width - pad - bracketLen, pad), stroke.width, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(pad, pad + bracketLen), Offset(pad, pad), strokeWidth, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(pad, pad), Offset(pad + bracketLen, pad), strokeWidth, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(size.width - pad, pad + bracketLen), Offset(size.width - pad, pad), strokeWidth, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(size.width - pad, pad), Offset(size.width - pad - bracketLen, pad), strokeWidth, StrokeCap.Round)
 
-                    // Floating pastel cinema bokeh orbs
                     val drift = if (a11y.reducedMotion) 0f else sin(wavePhase * 2f * PI.toFloat()) * 6.dp.toPx()
                     drawCircle(Color.White.copy(alpha = 0.22f), radius = 38.dp.toPx(), center = Offset(size.width * 0.88f, size.height * 0.22f + drift))
                     drawCircle(ClayHoney.copy(alpha = 0.14f), radius = 26.dp.toPx(), center = Offset(size.width * 0.14f, size.height * 0.78f - drift))
                 }
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp)
                 .testTag("video_call_half_section")
         ) {
             Column(
@@ -295,7 +301,7 @@ fun CallLauncherScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Videocam,
-                            contentDescription = "Video Call",
+                            contentDescription = "Magic Video Call",
                             tint = ClayTextCream,
                             modifier = Modifier
                                 .offset(y = (-1).dp)
@@ -313,7 +319,7 @@ fun CallLauncherScreen(
                             depthDp = 1.6.dp
                         )
                         ClayTextOnLight(
-                            text = "Funny AR masks & live doodles",
+                            text = "Funny AR masks, doodles & live video",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.SemiBold
                             ),
@@ -336,10 +342,10 @@ fun CallLauncherScreen(
                     }
                 }
 
-                // 3 Compact, Sculpted 3D Clay Squircle Video Buttons
+                // 4 Sculpted 3D Clay Squircle Video Tiles (All 3 + Holy Moly + Other Family Members)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CompactStudioClayCallTile(
@@ -347,6 +353,7 @@ fun CallLauncherScreen(
                         statusSubtitle = groupStatusLabel,
                         clayColor = ClayAqua,
                         badgeIcon = Icons.Rounded.Groups,
+                        customAvatarResId = null,
                         member = null,
                         profile = null,
                         availability = groupAvailability,
@@ -355,6 +362,22 @@ fun CallLauncherScreen(
                         testTag = "launch_3way_call_button",
                         modifier = Modifier.weight(1f),
                         onClick = onStartGroupVideoCall
+                    )
+
+                    CompactStudioClayCallTile(
+                        title = "Holy Moly",
+                        statusSubtitle = "Live Cam",
+                        clayColor = Color(0xFF7C3AED),
+                        badgeIcon = null,
+                        customAvatarResId = R.drawable.img_avatar_holy_moly_1796646224637,
+                        member = null,
+                        profile = null,
+                        availability = PresenceAvailability.ONLINE,
+                        callTypeIcon = Icons.Rounded.Videocam,
+                        sonarScale = sonarPulse,
+                        testTag = "call_1on1_holy_moly_video",
+                        modifier = Modifier.weight(1f),
+                        onClick = onStartHolyMolyVideoCall
                     )
 
                     otherMembers.forEachIndexed { idx, target ->
@@ -366,6 +389,7 @@ fun CallLauncherScreen(
                             statusSubtitle = presence.shortBadgeLabel(),
                             clayColor = clayTint,
                             badgeIcon = null,
+                            customAvatarResId = null,
                             member = target,
                             profile = prof,
                             availability = presence.availability,
@@ -381,165 +405,269 @@ fun CallLauncherScreen(
         }
 
         // =====================================================================
-        // BOTTOM HALF (50%) — STARLIGHT VOICE RADIO (Animated Soundwave Ribbon)
+        // BOTTOM DECK — HOLOGRAPHIC LIVE AR VIDEO ARCADE (Super-Advanced Feature!)
         // =====================================================================
         Box(
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .weight(1f)
-                .claymorphic(
-                    cornerRadius = 34.dp,
-                    surfaceColor = ClayVanilla,
-                    elevation = 16.dp,
-                    shadowTint = ClayTealShadow,
-                    ledgeDepth = 7.dp
-                )
+                .weight(1.08f)
+                .shadow(18.dp, RoundedCornerShape(34.dp), ambientColor = Color(0xFF7C3AED), spotColor = Color(0xFF06B6D4))
                 .clip(RoundedCornerShape(34.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF0D142E), Color(0xFF1B1242), Color(0xFF0B1124))
+                    )
+                )
+                .border(
+                    width = 1.8.dp,
+                    brush = Brush.linearGradient(
+                        listOf(Color(0xFF00F0FF).copy(alpha = 0.72f), Color(0xFFA855F7).copy(alpha = 0.65f), Color(0xFFFF3B8D).copy(alpha = 0.72f))
+                    ),
+                    shape = RoundedCornerShape(34.dp)
+                )
                 .drawBehind {
-                    // Gently animated twin acoustic soundwave ribbons across the radio deck
-                    val midY = size.height * 0.44f
-                    val phaseRad = if (a11y.reducedMotion) 0f else wavePhase * 2f * PI.toFloat()
+                    // Animated Holographic AR Radar Rings & Drifting Neon Star Sparks
+                    val cx = size.width * 0.84f
+                    val cy = size.height * 0.24f
+                    val spin = if (a11y.reducedMotion) 0f else wavePhase * 120f
+                    listOf(28.dp.toPx(), 54.dp.toPx(), 82.dp.toPx()).forEachIndexed { idx, r ->
+                        drawCircle(
+                            color = if (idx % 2 == 0) Color(0xFF00F0FF).copy(alpha = 0.14f) else Color(0xFFFF3B8D).copy(alpha = 0.11f),
+                            radius = r,
+                            center = Offset(cx, cy),
+                            style = Stroke(
+                                width = 1.4.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 12f), spin * (idx + 1))
+                            )
+                        )
+                    }
+                    // Subtle glowing ambient orb bottom-left
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFF7C3AED).copy(alpha = 0.28f), Color.Transparent),
+                            center = Offset(size.width * 0.16f, size.height * 0.85f),
+                            radius = 110.dp.toPx()
+                        ),
+                        radius = 110.dp.toPx(),
+                        center = Offset(size.width * 0.16f, size.height * 0.85f)
+                    )
+                    // Twinkling holographic AR dots
+                    val phaseRad = wavePhase * 2f * PI.toFloat()
                     listOf(
-                        Triple(ClayAqua.copy(alpha = 0.22f), 11.dp.toPx(), 0f),
-                        Triple(ClayHoney.copy(alpha = 0.18f), 8.dp.toPx(), 1.8f)
-                    ).forEach { (waveColor, amp, shift) ->
-                        val path = Path()
-                        val steps = 36
-                        for (i in 0..steps) {
-                            val x = size.width * (i.toFloat() / steps)
-                            val y = midY + sin((i.toFloat() / steps) * 4f * PI.toFloat() + phaseRad + shift) * amp
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        }
-                        drawPath(
-                            path = path,
-                            color = waveColor,
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                        0.12f to 0.22f, 0.45f to 0.12f, 0.74f to 0.36f,
+                        0.26f to 0.64f, 0.88f to 0.68f
+                    ).forEachIndexed { i, (nx, ny) ->
+                        val alpha = 0.25f + 0.55f * ((cos(phaseRad + i * 1.4f) + 1f) / 2f)
+                        drawCircle(
+                            color = if (i % 2 == 0) Color(0xFFFFD60A).copy(alpha = alpha) else Color(0xFF00F0FF).copy(alpha = alpha),
+                            radius = (2.2f + (i % 2) * 1.3f).dp.toPx(),
+                            center = Offset(size.width * nx, size.height * ny)
                         )
                     }
                 }
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)
-                .testTag("voice_call_half_section")
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("video_ar_arcade_deck")
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
+                // Arcade Deck Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(44.dp)
-                            .clayDisc3D(
-                                surfaceColor = ClayAqua,
-                                elevation = 8.dp,
-                                ledgeDepth = 3.5.dp
-                            ),
-                        contentAlignment = Alignment.Center
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFF7C3AED)))
+                            )
+                            .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PhoneInTalk,
-                            contentDescription = "Voice Call",
-                            tint = ClayTextCream,
-                            modifier = Modifier
-                                .offset(y = (-1).dp)
-                                .size(22.dp)
+                            imageVector = Icons.Rounded.SportsEsports,
+                            contentDescription = "AR Video Arcade",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        ClayTextOnLight(
-                            text = "Starlight Voice",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 22.sp
-                            ),
-                            textColor = ClayDeepTealInk,
-                            depthDp = 1.6.dp
+                        Text(
+                            text = "AR Video Arcade",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
                         )
-                        ClayTextOnLight(
-                            text = "Cozy family radio & Moly AI chat",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            textColor = ClayMutedInk,
-                            depthDp = 0.7.dp
+                        Text(
+                            text = "60fps live camera games & family sync",
+                            color = Color(0xFF93C5FD),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = ClayAqua.copy(alpha = 0.16f),
-                        modifier = Modifier.border(1.dp, ClayAqua.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        color = Color(0x3300F0FF),
+                        modifier = Modifier.border(1.dp, Color(0xFF00F0FF).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                     ) {
                         Text(
-                            text = "🎙️ LIVE",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = ClayAquaDeep,
+                            text = selectedArGame.badgeText,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFF7DD3FC),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
 
-                // 4 Compact, Sculpted 3D Clay Squircle Voice Buttons (All 3 + 2 Family + Holy Moly!)
+                // 3 Selectable Neon Holographic Video Game Cards
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CompactStudioClayCallTile(
-                        title = "All 3",
-                        statusSubtitle = groupStatusLabel,
-                        clayColor = ClayHoney,
-                        badgeIcon = Icons.Rounded.Groups,
-                        member = null,
-                        profile = null,
-                        availability = groupAvailability,
-                        callTypeIcon = Icons.Rounded.Call,
-                        sonarScale = if (groupAvailability == PresenceAvailability.ONLINE) sonarPulse else 1f,
-                        testTag = "launch_3way_voice_call_button",
-                        modifier = Modifier.weight(1f),
-                        onClick = onStartGroupVoiceCall
-                    )
+                    VideoArGameMode.entries.forEach { mode ->
+                        val selected = selectedArGame == mode
+                        val accentGradient = when (mode) {
+                            VideoArGameMode.METEOR_BLITZ -> listOf(Color(0xFFFF3B8D), Color(0xFF7C3AED))
+                            VideoArGameMode.FACE_MIMIC -> listOf(Color(0xFFFFD60A), Color(0xFFFF7A00))
+                            VideoArGameMode.BUBBLE_STORM -> listOf(Color(0xFF00F0FF), Color(0xFF3B82F6))
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clayPressScale(reducedMotion = a11y.reducedMotion)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    if (selected) {
+                                        Brush.verticalGradient(
+                                            listOf(accentGradient[0].copy(alpha = 0.34f), accentGradient[1].copy(alpha = 0.24f))
+                                        )
+                                    } else {
+                                        Brush.verticalGradient(
+                                            listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.04f))
+                                        )
+                                    }
+                                )
+                                .border(
+                                    width = if (selected) 1.8.dp else 1.dp,
+                                    brush = if (selected) {
+                                        Brush.linearGradient(accentGradient)
+                                    } else {
+                                        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f)))
+                                    },
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedArGame = mode
+                                }
+                                .padding(horizontal = 6.dp, vertical = 10.dp)
+                                .testTag("select_ar_video_game_${mode.name.lowercase()}")
+                        ) {
+                            Text(text = mode.emoji, fontSize = 24.sp)
+                            Text(
+                                text = mode.shortTitle,
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.78f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
 
-                    otherMembers.forEachIndexed { idx, target ->
-                        val prof = profiles.firstOrNull { it.memberId == target.name }
-                        val presence = memberPresence[target] ?: MemberPresenceStatus(target)
-                        val clayTint = if (idx == 0) ClaySage else VibrantViolet
-                        CompactStudioClayCallTile(
-                            title = target.displayName.substringBefore(" "),
-                            statusSubtitle = presence.shortBadgeLabel(),
-                            clayColor = clayTint,
-                            badgeIcon = null,
-                            member = target,
-                            profile = prof,
-                            availability = presence.availability,
-                            callTypeIcon = Icons.Rounded.Call,
-                            sonarScale = if (presence.availability == PresenceAvailability.ONLINE) sonarPulse else 1f,
-                            testTag = "voice_call_1on1_${target.name.lowercase()}",
-                            modifier = Modifier.weight(1f),
-                            onClick = { onStartIndividualVoiceCall(target) }
+                // Selected Game Spotlight Description
+                Text(
+                    text = "${selectedArGame.emoji} ${selectedArGame.tagline}",
+                    color = Color(0xFFE2E8F0),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                // Twin Launch Buttons: Solo Live Camera Arena OR Video Call + AR Game Together!
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clayPressScale(reducedMotion = a11y.reducedMotion)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.horizontalGradient(listOf(Color(0xFF06B6D4), Color(0xFF6366F1)))
+                            )
+                            .border(1.2.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLaunchSoloVideoArGame(selectedArGame)
+                            }
+                            .testTag("launch_solo_ar_video_game_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Play solo on live camera",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Solo Cam",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black
                         )
                     }
 
-                    // 4th Family Member: Call Holy Moly Live Voice!
-                    CompactStudioClayCallTile(
-                        title = "Moly ✨",
-                        statusSubtitle = "Awake",
-                        clayColor = ClayAqua,
-                        badgeIcon = null,
-                        member = null,
-                        profile = null,
-                        customAvatarRes = R.drawable.img_avatar_holy_moly_1796646224637,
-                        availability = PresenceAvailability.ONLINE,
-                        callTypeIcon = Icons.Rounded.Mic,
-                        sonarScale = sonarPulse,
-                        testTag = "voice_call_holy_moly",
-                        modifier = Modifier.weight(1f),
-                        onClick = onCallHolyMolyBuddy
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(50.dp)
+                            .clayPressScale(reducedMotion = a11y.reducedMotion)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.horizontalGradient(listOf(Color(0xFFFF3B8D), Color(0xFFFF8C42)))
+                            )
+                            .border(1.2.dp, Color(0xFFFFF59D).copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onStartGroupVideoCallWithArGame(selectedArGame)
+                            }
+                            .testTag("launch_group_video_ar_game_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = "Start family video call with live AR game",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Video + Play",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
                 }
             }
         }
@@ -554,6 +682,7 @@ private fun CompactStudioClayCallTile(
     statusSubtitle: String,
     clayColor: Color,
     badgeIcon: ImageVector?,
+    customAvatarResId: Int? = null,
     member: FamilyMemberId?,
     profile: UserProfileEntity?,
     availability: PresenceAvailability,
@@ -561,7 +690,6 @@ private fun CompactStudioClayCallTile(
     sonarScale: Float,
     testTag: String,
     modifier: Modifier = Modifier,
-    customAvatarRes: Int? = null,
     onClick: () -> Unit
 ) {
     val a11y = LocalKinNestAccessibility.current
@@ -597,7 +725,6 @@ private fun CompactStudioClayCallTile(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            // Subtle pulsing sonar ring for Online family members & Holy Moly
             if (availability == PresenceAvailability.ONLINE && !a11y.reducedMotion) {
                 Box(
                     modifier = Modifier
@@ -612,35 +739,27 @@ private fun CompactStudioClayCallTile(
                 )
             }
 
-            if (member != null) {
+            if (customAvatarResId != null) {
+                Image(
+                    painter = painterResource(id = customAvatarResId),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .offset(y = (-2).dp)
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, Color(0xFFFFD60A), CircleShape)
+                )
+            } else if (member != null) {
                 FamilyMemberAvatar(
                     member = member,
                     customPhotoUri = profile?.customPhotoUri,
                     badge = badge,
-                    size = 54.dp,
+                    size = 50.dp,
                     showBadge = false,
                     availability = availability,
                     modifier = Modifier.offset(y = (-2).dp)
                 )
-            } else if (customAvatarRes != null) {
-                Box(
-                    modifier = Modifier
-                        .offset(y = (-2).dp)
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(ClayVanillaLight)
-                        .border(2.2.dp, ClayVanillaLight, CircleShape)
-                        .padding(2.dp)
-                        .clip(CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(id = customAvatarRes),
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
             } else if (badgeIcon != null) {
                 Box(
                     modifier = Modifier
@@ -668,7 +787,6 @@ private fun CompactStudioClayCallTile(
                 }
             }
 
-            // Crisp Cream Corner Call-Type Emblem
             Surface(
                 shape = CircleShape,
                 color = ClayVanillaLight,
