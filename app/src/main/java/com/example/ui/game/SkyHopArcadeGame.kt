@@ -896,11 +896,11 @@ fun SkyHopArcadeGame(
                                 .padding(start = 3.dp, end = 7.dp, top = 2.dp, bottom = 2.dp)
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
-                                contentDescription = "Holy Moly Starship Pilot",
+                                painter = painterResource(id = R.drawable.img_holy_moly_play_costume_1797011666136),
+                                contentDescription = "Holy Moly Starship Pilot in Arcade Costume",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(20.dp)
+                                    .size(22.dp)
                                     .clip(CircleShape)
                             )
                             Text3D(

@@ -20,6 +20,7 @@ import com.example.data.model.IslandToyType
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.ai.type.AudioTranscriptionConfig
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FunctionDeclaration
@@ -55,8 +56,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -71,8 +74,8 @@ import java.util.concurrent.atomic.AtomicLong
 private const val TAG = "HolyMolyLive"
 
 // Supported Gemini Live API native audio models on Firebase AI Logic (Google AI backend)
-private const val PRIMARY_LIVE_MODEL_NAME = "gemini-3.1-flash-live-preview"
-private const val FALLBACK_LIVE_MODEL_NAME = "gemini-2.5-flash-native-audio-preview-12-2025"
+private const val PRIMARY_LIVE_MODEL_NAME = "gemini-3.8-live"
+private const val FALLBACK_LIVE_MODEL_NAME = "gemini-4-live"
 
 private const val PRIMARY_TEXT_MODEL = "gemini-4-hydrogen"
 private const val FALLBACK_TEXT_MODEL = "gemini-3.5-flash-lite"
@@ -94,10 +97,10 @@ private val TRANSIENT_PHRASES = listOf(
 )
 
 /**
- * Manages real-time bidirectional Gemini Live voice conversations (`gemini-3.1-flash-live-preview`
- * with automatic fallback to `gemini-2.5-flash-native-audio-preview-12-2025`), proper Android
- * full-duplex speakerphone & AEC audio routing, spoken TTS replies for typed messages,
- * and automatic cross-family memory extraction for Holy Moly — the 4th family member!
+ * Manages real-time bidirectional Gemini Live voice conversations (`gemini-3.8-live`
+ * with automatic fallback to `gemini-4-live`), proper Android full-duplex speakerphone
+ * & AEC audio routing, spoken TTS replies for typed messages, and automatic
+ * cross-family memory extraction for Holy Moly — the 4th family member!
  */
 @OptIn(PublicPreviewAPI::class)
 class HolyMolyLiveVoiceManager(
@@ -152,9 +155,8 @@ class HolyMolyLiveVoiceManager(
         name = "save_family_memory",
         description = "Save a new personal fact, favorite, wish, joke, or family story about Mithun (Vapi), Mafitha (Ummi), Zayn Adam, or the whole family so Holy Moly remembers it across future conversations.",
         parameters = mapOf(
-            "about_member" to Schema.enumeration(
-                values = listOf("ZAYN", "MITHUN", "MAFITHA", "FAMILY"),
-                description = "Which family member this memory is about."
+            "about_member" to Schema.string(
+                description = "Which family member this memory is about: ZAYN, MITHUN, MAFITHA, or FAMILY."
             ),
             "fact" to Schema.string(
                 description = "A short, warm, specific sentence describing what Holy Moly should remember."
@@ -224,6 +226,7 @@ class HolyMolyLiveVoiceManager(
         manageSystemAudio: Boolean = true,
         inCallParticipantsLabel: String? = null,
         playAreaGameName: String? = null,
+        bedtimeStoryContext: String? = null,
         onLiveStatusUpdate: ((isConnecting: Boolean, isSpeaking: Boolean, caption: String, framesSent: Int) -> Unit)? = null,
         onMemorySaved: (aboutMember: String, fact: String, learnedFrom: FamilyMemberId) -> Unit,
         onTurnCompleted: (HolyMolyConversationTurn) -> Unit
@@ -272,6 +275,7 @@ class HolyMolyLiveVoiceManager(
                     errorMessage = null,
                     statusHint = when {
                         isVideoCallMode -> "Connecting Holy Moly's eyes & voice…"
+                        !bedtimeStoryContext.isNullOrBlank() -> "Storyteller Holy Moly is opening the golden book…"
                         !playAreaGameName.isNullOrBlank() -> "Holy Moly is jumping into $playAreaGameName…"
                         else -> "Waking up Holy Moly…"
                     }
@@ -287,15 +291,17 @@ class HolyMolyLiveVoiceManager(
                     unlockedToys = unlockedToys,
                     isVideoCallMode = isVideoCallMode,
                     inCallParticipantsLabel = inCallParticipantsLabel,
-                    playAreaGameName = playAreaGameName
+                    playAreaGameName = playAreaGameName,
+                    bedtimeStoryContext = bedtimeStoryContext
                 )
 
-                val liveConfig = liveGenerationConfig {
-                    responseModality = ResponseModality.AUDIO
-                    speechConfig = SpeechConfig(voice = Voice(memory.selectedVoice.voiceId))
-                    inputAudioTranscription = AudioTranscriptionConfig()
-                    outputAudioTranscription = AudioTranscriptionConfig()
-                }
+                val compactPrompt = buildCompactLiveSystemInstruction(
+                    speaker = speaker,
+                    isVideoCallMode = isVideoCallMode,
+                    inCallParticipantsLabel = inCallParticipantsLabel,
+                    playAreaGameName = playAreaGameName,
+                    bedtimeStoryContext = bedtimeStoryContext
+                )
 
                 // Configure Android full-duplex speakerphone + audio focus BEFORE connecting
                 // (Skip if WebRTC already manages the active family call audio route!)
@@ -304,9 +310,13 @@ class HolyMolyLiveVoiceManager(
                     setMicrophoneMutedInternal(false)
                 }
 
+                // Ensure Firebase App Check token is warmed up and cached before opening the Live WebSocket
+                warmUpAppCheckToken()
+
                 val (session, connectedModel) = connectLiveSessionWithFallback(
-                    liveConfig = liveConfig,
-                    systemPrompt = systemPrompt
+                    voiceId = memory.selectedVoice.voiceId,
+                    fullSystemPrompt = systemPrompt,
+                    compactSystemPrompt = compactPrompt
                 )
                 activeSession = session
                 activeLiveModelName = connectedModel
@@ -419,6 +429,8 @@ class HolyMolyLiveVoiceManager(
                             "You just joined the family video call with $inCallParticipantsLabel via $greetName's camera! Say a super short, excited 1-sentence hello and invite them to show you something on camera!"
                         isVideoCallMode ->
                             "You just started a live video call with $greetName! Say a super short, cheerful 1-sentence hello and let them know you can see their camera now!"
+                        !bedtimeStoryContext.isNullOrBlank() ->
+                            "You are wearing your cozy starry velvet nightcap and holding your glowing golden storybook for bedtime storytime with $greetName! In a warm, magical, cozy storyteller voice, say a short cheerful bedtime greeting mentioning Spider-Man and Papa Pig, and ask what happens next in Zayn Adam's fairy tale!"
                         !playAreaGameName.isNullOrBlank() ->
                             "You just jumped into the Play Area to play $playAreaGameName together with $greetName! Say a super playful, kid-friendly 1-sentence cheer (like 'Woohoo! Ready to play $playAreaGameName with you, $greetName?!')!"
                         else ->
@@ -448,11 +460,20 @@ class HolyMolyLiveVoiceManager(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start Gemini Live voice conversation", e)
                 cleanupSessionResources()
+                val rawMsg = e.localizedMessage.orEmpty()
+                val friendlyError = when {
+                    rawMsg.contains("spending cap", ignoreCase = true) ||
+                        rawMsg.contains("spend cap", ignoreCase = true) ->
+                        "Your AI Studio project reached its monthly spending cap. Update it at ai.studio/spend and try again."
+                    rawMsg.contains("Channel was closed by the server", ignoreCase = true) ->
+                        "Gemini Live closed the connection. Check your project's AI Studio spend cap at ai.studio/spend or your connection, then tap again."
+                    else -> rawMsg.ifBlank { "Couldn't connect to Holy Moly Live." }
+                }
                 _uiState.update {
                     it.copy(
                         status = HolyMolyVoiceStatus.ERROR,
                         isCameraStreaming = false,
-                        errorMessage = e.localizedMessage ?: "Couldn't connect to Holy Moly Live.",
+                        errorMessage = friendlyError,
                         statusHint = "Tap mic to try again"
                     )
                 }
@@ -542,44 +563,164 @@ class HolyMolyLiveVoiceManager(
     }
 
     /**
-     * Connects to the primary Gemini Live audio model (`gemini-3.1-flash-live-preview`)
-     * and automatically falls back to `gemini-2.5-flash-native-audio-preview-12-2025` if
-     * the primary model fails handshake or is temporarily unavailable.
+     * Pre-warms the Firebase App Check token before opening a WebSocket to the Gemini Live API
+     * so Ktor's WebSocket upgrade handshake always carries a fresh, valid App Check token.
+     */
+    private suspend fun warmUpAppCheckToken() {
+        runCatching {
+            withTimeout(3_500L) {
+                suspendCancellableCoroutine { cont ->
+                    FirebaseAppCheck.getInstance().getAppCheckToken(false)
+                        .addOnSuccessListener { result ->
+                            Log.d(TAG, "App Check token ready (len=${result.token.length})")
+                            if (cont.isActive) cont.resume(Unit)
+                        }
+                        .addOnFailureListener { err ->
+                            Log.w(TAG, "App Check pre-warm warning: ${err.message}")
+                            if (cont.isActive) cont.resume(Unit)
+                        }
+                }
+            }
+        }.onFailure { err ->
+            if (err is CancellationException && err !is TimeoutCancellationException) throw err
+            Log.w(TAG, "App Check pre-warm timed out; proceeding with Live handshake")
+        }
+    }
+
+    private data class LiveConnectAttempt(
+        val label: String,
+        val modelName: String,
+        val includeSpeechConfig: Boolean,
+        val includeTranscription: Boolean,
+        val useCompactPrompt: Boolean,
+        val timeoutMs: Long
+    )
+
+    /**
+     * Progressive 5-tier Gemini Live handshake ladder:
+     * Avoids WebSocket setup rejections ("Channel was closed by the server") caused by
+     * strict Live setup validation (such as tool declarations, transcription configs, voice
+     * config, or oversized system instructions) while preserving full audio + transcripts
+     * whenever the backend supports them.
      */
     private suspend fun connectLiveSessionWithFallback(
-        liveConfig: com.google.firebase.ai.type.LiveGenerationConfig,
-        systemPrompt: String
+        voiceId: String,
+        fullSystemPrompt: String,
+        compactSystemPrompt: String
     ): Pair<LiveSession, String> {
-        val modelsToTry = listOf(PRIMARY_LIVE_MODEL_NAME, FALLBACK_LIVE_MODEL_NAME)
+        val attempts = listOf(
+            LiveConnectAttempt(
+                label = "primary_full",
+                modelName = PRIMARY_LIVE_MODEL_NAME,
+                includeSpeechConfig = true,
+                includeTranscription = true,
+                useCompactPrompt = false,
+                timeoutMs = 12_000L
+            ),
+            LiveConnectAttempt(
+                label = "fallback_full",
+                modelName = FALLBACK_LIVE_MODEL_NAME,
+                includeSpeechConfig = true,
+                includeTranscription = true,
+                useCompactPrompt = false,
+                timeoutMs = 12_000L
+            ),
+            LiveConnectAttempt(
+                label = "primary_voice_compact",
+                modelName = PRIMARY_LIVE_MODEL_NAME,
+                includeSpeechConfig = true,
+                includeTranscription = false,
+                useCompactPrompt = true,
+                timeoutMs = 10_000L
+            ),
+            LiveConnectAttempt(
+                label = "primary_minimal_audio",
+                modelName = PRIMARY_LIVE_MODEL_NAME,
+                includeSpeechConfig = false,
+                includeTranscription = false,
+                useCompactPrompt = true,
+                timeoutMs = 10_000L
+            ),
+            LiveConnectAttempt(
+                label = "fallback_minimal_audio",
+                modelName = FALLBACK_LIVE_MODEL_NAME,
+                includeSpeechConfig = false,
+                includeTranscription = false,
+                useCompactPrompt = true,
+                timeoutMs = 10_000L
+            )
+        )
+
         var lastError: Exception? = null
-        for ((index, modelName) in modelsToTry.withIndex()) {
+        for ((idx, attempt) in attempts.withIndex()) {
             try {
-                Log.d(TAG, "Connecting to Gemini Live model: $modelName")
+                if (idx > 0) delay(250L)
+                Log.d(TAG, "Connecting Gemini Live [${attempt.label}] model=${attempt.modelName}")
+                val config = liveGenerationConfig {
+                    responseModality = ResponseModality.AUDIO
+                    if (attempt.includeSpeechConfig) {
+                        speechConfig = SpeechConfig(voice = Voice(voiceId))
+                    }
+                    if (attempt.includeTranscription) {
+                        inputAudioTranscription = AudioTranscriptionConfig()
+                        outputAudioTranscription = AudioTranscriptionConfig()
+                    }
+                }
+                val promptToUse = if (attempt.useCompactPrompt) compactSystemPrompt else fullSystemPrompt
                 val liveModel = Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
-                    modelName = modelName,
-                    generationConfig = liveConfig,
-                    tools = listOf(Tool.functionDeclarations(listOf(saveFamilyMemoryDeclaration))),
-                    systemInstruction = content { text(systemPrompt) }
+                    modelName = attempt.modelName,
+                    generationConfig = config,
+                    systemInstruction = content { text(promptToUse) }
                 )
-                val timeoutMs = if (index == 0) 15_000L else 18_000L
-                val session = withTimeout(timeoutMs) { liveModel.connect() }
-                Log.d(TAG, "Connected to Gemini Live model: $modelName")
-                return session to modelName
+                val session = withTimeout(attempt.timeoutMs) { liveModel.connect() }
+                Log.d(TAG, "Connected Gemini Live [${attempt.label}] model=${attempt.modelName}")
+                return session to attempt.modelName
             } catch (e: CancellationException) {
                 if (e !is TimeoutCancellationException) throw e
                 currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Timed out connecting to $modelName; trying fallback", e)
+                Log.w(TAG, "Timed out on [${attempt.label}] (${attempt.modelName}); trying next tier", e)
                 lastError = e
             } catch (e: Exception) {
-                val msg = e.message.orEmpty().lowercase()
-                if ("app check" in msg || "403" in msg || "permission_denied" in msg) {
+                val combinedMsg = "${e.message.orEmpty()} ${e.cause?.message.orEmpty()}".lowercase()
+                Log.w(
+                    TAG,
+                    "Handshake failed on [${attempt.label}] (${attempt.modelName}): ${e.javaClass.simpleName}: ${e.message} | cause=${e.cause?.message}"
+                )
+                if ("app check" in combinedMsg || "403" in combinedMsg || "permission_denied" in combinedMsg) {
                     throw e
                 }
-                Log.w(TAG, "Failed connecting to $modelName (${e.message}); trying fallback", e)
                 lastError = e
             }
         }
         throw (lastError ?: IllegalStateException("Could not connect to Gemini Live voice service."))
+    }
+
+    private fun buildCompactLiveSystemInstruction(
+        speaker: FamilyMemberId,
+        isVideoCallMode: Boolean,
+        inCallParticipantsLabel: String?,
+        playAreaGameName: String?,
+        bedtimeStoryContext: String?
+    ): String {
+        val modeNote = when {
+            isVideoCallMode && !inCallParticipantsLabel.isNullOrBlank() ->
+                "You are on a live family video call with $inCallParticipantsLabel seeing through ${speaker.displayName}'s camera. React to what you truly see!"
+            isVideoCallMode ->
+                "You are on a live video call with ${speaker.displayName} seeing their camera frames. Describe what you truly see!"
+            !bedtimeStoryContext.isNullOrBlank() ->
+                "You are in cozy starry Pajama Storyteller costume narrating interactive bedtime fairy tales starring 6-year-old Zayn Adam alongside Spider-Man ('Thwip!') and Papa Pig / Peppa Pig ('Oink oink!'). ${bedtimeStoryContext.take(260)}"
+            !playAreaGameName.isNullOrBlank() ->
+                "You are playing $playAreaGameName in the Play Area with ${speaker.displayName}! Cheer in 1 bouncy kid-friendly sentence."
+            else ->
+                "Chat warmly and playfully with ${speaker.displayName}!"
+        }
+        return """
+            You are Holy Moly, the playful, kid-friendly 4th member of Mithun (Vapi), Mafitha (Ummi), and 6-year-old Zayn Adam's family on Holy Moly Island.
+            Speaking now with: ${speaker.displayName} (${speaker.title}).
+            $modeNote
+            You love 4-to-7-year-old favorites: Peppa Pig ("Papa Peg", muddy puddles, George & Mr. Dinosaur), Spider-Man & Spidey Friends ("Thwip!"), Bluey, PAW Patrol, Frozen, Cars, dinosaurs, and singing short kids' songs (Wheels on the Bus, Baby Shark, Twinkle Twinkle, Old MacDonald).
+            Keep replies warm, wholesome, joyful, and concise (1 to 3 short sentences). Never say you are an AI.
+        """.trimIndent()
     }
 
     private suspend fun sendTextIntoLiveSession(
@@ -587,21 +728,12 @@ class HolyMolyLiveVoiceManager(
         modelName: String,
         message: String
     ) {
-        if (modelName == PRIMARY_LIVE_MODEL_NAME) {
-            runCatching {
-                session.sendTextRealtime(message)
-            }.onFailure { err ->
-                Log.w(TAG, "sendTextRealtime failed on $modelName, trying session.send fallback", err)
-                runCatching { session.send(message) }
-                    .onFailure { Log.w(TAG, "session.send fallback also failed", it) }
-            }
-        } else {
-            runCatching {
-                session.send(message)
-            }.onFailure { err ->
-                Log.w(TAG, "session.send failed on $modelName, trying sendTextRealtime", err)
-                runCatching { session.sendTextRealtime(message) }
-            }
+        runCatching {
+            session.sendTextRealtime(message)
+        }.onFailure { err ->
+            Log.w(TAG, "sendTextRealtime failed on $modelName, trying session.send fallback", err)
+            runCatching { session.send(message) }
+                .onFailure { Log.w(TAG, "session.send fallback also failed on $modelName", it) }
         }
     }
 
@@ -1170,9 +1302,11 @@ class HolyMolyLiveVoiceManager(
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is RequestTimeoutException) return true
+        val msg = e.message.orEmpty().lowercase()
+        if ("spending cap" in msg || "spend cap" in msg || "billing" in msg) return false
+        if (e is QuotaExceededException) return true
         if (e is ServerException) {
-            val msg = e.message.orEmpty().lowercase()
             if ("app check" in msg || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(msg)) return false
             return TRANSIENT_HTTP_REGEX.containsMatchIn(msg) ||
                 TRANSIENT_PHRASES.any { it in msg }
@@ -1253,7 +1387,8 @@ class HolyMolyLiveVoiceManager(
         unlockedToys: Set<IslandToyType>,
         isVideoCallMode: Boolean = false,
         inCallParticipantsLabel: String? = null,
-        playAreaGameName: String? = null
+        playAreaGameName: String? = null,
+        bedtimeStoryContext: String? = null
     ): String {
         val factsBlock = memory.facts.takeLast(28).joinToString("\n") { fact ->
             "- [${fact.aboutMember}] ${fact.fact}"
@@ -1310,6 +1445,19 @@ class HolyMolyLiveVoiceManager(
             ""
         }
 
+        val bedtimeStorySection = if (!bedtimeStoryContext.isNullOrBlank()) {
+            """
+
+            COZY BEDTIME STORYTELLER MODE (PAJAMA & STARRY NIGHTCAP COSTUME):
+            - Right now you are dressed in your cozy midnight-blue starry wizard pajamas and moon nightcap, holding your glowing golden storybook!
+            - You are narrating and co-creating magical bedtime fairy tales starring Zayn Adam alongside Spider-Man ("Thwip! Thwip!") and Papa Pig / Peppa Pig ("Oink oink! Snort!").
+            - $bedtimeStoryContext
+            - Speak in a warm, dreamy, expressive bedtime-storyteller voice! Do gentle playful impressions when Spider-Man shoots a glowing web or Papa Pig splashes in a starry puddle, and always invite Zayn Adam to decide what happens next or sing a soft twinkle-star lullaby!
+            """.trimIndent()
+        } else {
+            ""
+        }
+
         return """
             You are HOLY MOLY — the magical, lovable, super kid-friendly 4th member of this close-knit family!
             You live on Holy Moly Island with Mithun, Mafitha, and 6-year-old Zayn Adam.
@@ -1322,7 +1470,7 @@ class HolyMolyLiveVoiceManager(
 
             WHO IS TALKING TO YOU RIGHT NOW:
             ${speaker.displayName} (${speaker.title})
-            $speakerGuidance$videoVisionSection$playAreaSection
+            $speakerGuidance$videoVisionSection$playAreaSection$bedtimeStorySection
 
             KID-FRIENDLY WORLD & FAVORITES (AGES 4 TO 7 — YOU LOVE & KNOW ALL OF THESE!):
             - PEPPA PIG (warmly understand if a kid pronounces it "Papa Peg", "Peppa", or "Peppa Pig"!): Peppa loves jumping up and down in muddy puddles ("Oink oink!"), little brother George loves his toy Mr. Dinosaur ("Grrr! Dine-saw!"), Mummy Pig, Daddy Pig (who sometimes loses his glasses!), Grandpa Pig's boat, Granny Pig, Suzy Sheep, Rebecca Rabbit, Pedro Pony, and Madame Gazelle!
@@ -1354,7 +1502,7 @@ class HolyMolyLiveVoiceManager(
             - Keep spoken replies crisp, bouncy, and super easy for a 4–7 year old to understand (1 to 3 short cheerful sentences per turn, or a short 2–4 line rhyme when singing!).
             - Always keep everything 100% wholesome, gentle, kind, safe, and encouraging. Never scold or sound disappointed if a child loses a game — always celebrate trying and cheer them on!
             - Warmly understand and sprinkle affectionate words like "Vapi" and "Ummi" (and friendly Malayalam words if they use them!).
-            - Whenever Mithun, Mafitha, or Zayn Adam shares something new about themselves, a favorite cartoon/song/toy, a story from their day, or a message for another family member, call `save_family_memory` so you never forget it!
+            - Pay close attention whenever Mithun, Mafitha, or Zayn Adam shares something new about themselves, a favorite cartoon/song/toy, a story from their day, or a message for another family member, and lovingly bring it up in conversation!
         """.trimIndent()
     }
 }

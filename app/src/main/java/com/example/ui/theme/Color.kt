@@ -225,3 +225,21 @@ val LightBackgroundBottom = ClayTealWallBottom
 val LightSurfaceClay = ClayVanillaLight
 val LightOnSurface = ClayDeepTealInk
 val LightOnSurfaceMuted = ClayMutedInk
+
+// Bedtime Storyteller Luxury Ivory & Botanical Forest Palette (Reference-Matched)
+val StoryCanvasIvory = Color(0xFFF2EBDC)
+val StoryCardIvory = Color(0xFFFAF6EC)
+val StoryRecessedSand = Color(0xFFE7DCC5)
+val StoryCaramelShadow = Color(0xFFC49A6C)
+val StoryCaramelAccent = Color(0xFFE2A66B)
+val StoryForestDeep = Color(0xFF1B2B25)
+val StoryForestMid = Color(0xFF283D35)
+val StoryForestInk = Color(0xFF14211C)
+val StoryMutedOlive = Color(0xFF66766E)
+val StoryHairlineSand = Color(0xFFD8CCB3)
+val StoryAmberGlow = Color(0xFFF2BE7E)
+val StorySpiderRed = Color(0xFFC95A4B)
+val StoryPapaRose = Color(0xFFD17D8E)
+val StoryHolyMint = Color(0xFF2A9D8F)
+
+

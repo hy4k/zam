@@ -68,8 +68,8 @@ import com.example.ui.components.KinNestToyBottomDock
 import com.example.ui.components.OfflineAndQuietStatusBanners
 import com.example.ui.screens.ActiveVideoCallScreen
 import com.example.ui.screens.AvatarLoginScreen
+import com.example.ui.screens.BedtimeStoryScreen
 import com.example.ui.screens.CallLauncherScreen
-import com.example.ui.screens.ChatBubbleScreen
 import com.example.ui.screens.HolyMolyBuddyScreen
 import com.example.ui.screens.HomeTreehouseScreen
 import com.example.ui.screens.IncomingCallOverlayScreen
@@ -90,12 +90,12 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // STEP 1: Configure Firebase App Check with launch intent before UI, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
-        // Use software-compatible bitmaps in Coil to prevent AHardwareBuffer allocation failures on virtual GPUs
-        Coil.setImageLoader(
+        // Lazily initialize software-compatible Coil ImageLoader off the onCreate critical path
+        Coil.setImageLoader {
             ImageLoader.Builder(applicationContext)
                 .allowHardware(false)
                 .build()
-        )
+        }
         enableEdgeToEdge()
         captureIntentExtras(intent)
 
@@ -164,6 +164,7 @@ private fun KinNestAppRoot(
     val islandState by viewModel.islandState.collectAsStateWithLifecycle()
     val holyMolyMemory by viewModel.holyMolyMemory.collectAsStateWithLifecycle()
     val holyMolyLiveUiState by viewModel.holyMolyLiveUiState.collectAsStateWithLifecycle()
+    val bedtimeStoryState by viewModel.bedtimeStoryState.collectAsStateWithLifecycle()
     val holyMolyInCallVision by viewModel.holyMolyInCallVision.collectAsStateWithLifecycle()
     val isHolyMolyInPlayGames by viewModel.isHolyMolyInPlayGames.collectAsStateWithLifecycle()
     val latestIslandFirework by viewModel.latestIslandFirework.collectAsStateWithLifecycle()
@@ -554,36 +555,34 @@ private fun KinNestAppRoot(
                                                         )
                                                     }
 
-                                                    WorkspaceTab.CHAT -> {
-                                                        ChatBubbleScreen(
-                                                            session = session,
-                                                            profiles = profiles,
-                                                            allMessages = allMessages,
-                                                            onSelectThread = viewModel::selectChatThread,
-                                                            onSendText = { text ->
-                                                                viewModel.sendMessage(
-                                                                    threadId = session.selectedThreadId,
-                                                                    plaintext = text,
-                                                                    type = MessageType.TEXT
-                                                                )
+                                                    WorkspaceTab.STORIES -> {
+                                                        BedtimeStoryScreen(
+                                                            storyState = bedtimeStoryState,
+                                                            holyMolyLiveUiState = holyMolyLiveUiState,
+                                                            onToggleCompanion = viewModel::toggleBedtimeStoryCompanion,
+                                                            onSelectWorld = viewModel::selectBedtimeStoryWorld,
+                                                            onSelectMood = viewModel::selectBedtimeStoryMood,
+                                                            onUpdateWish = viewModel::updateBedtimeStoryWish,
+                                                            onStartStory = viewModel::startNewBedtimeStory,
+                                                            onChooseBranch = { choice ->
+                                                                viewModel.chooseBedtimeStoryBranch(choice = choice)
                                                             },
-                                                            onSendMediaUri = { uri, type ->
-                                                                viewModel.sendMessage(
-                                                                    threadId = session.selectedThreadId,
-                                                                    plaintext = if (type == MessageType.PHOTO) "Shared a family photo 📸" else "Shared a video clip 🎬",
-                                                                    type = type,
-                                                                    mediaLocalPath = uri
-                                                                )
+                                                            onSubmitCustomTwist = { twist ->
+                                                                viewModel.chooseBedtimeStoryBranch(customTwist = twist)
                                                             },
-                                                            onPlayVoiceClip = viewModel::playVoiceMessage,
-                                                            onReactMessage = viewModel::reactToMessage,
-                                                            onOpenHolyMolyBuddy = {
-                                                                viewModel.recordUserInteraction()
-                                                                navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = false)) {
-                                                                    launchSingleTop = true
-                                                                }
+                                                            onRequestSleepyEnding = {
+                                                                viewModel.chooseBedtimeStoryBranch(forceSleepyEnding = true)
                                                             },
-                                                            onRetrySync = { viewModel.triggerSyncNow(expedited = true) }
+                                                            onToggleNarration = viewModel::toggleBedtimeStoryNarration,
+                                                            onToggleAutoNarrate = viewModel::toggleBedtimeStoryAutoNarrate,
+                                                            onStopNarration = viewModel::stopBedtimeStoryNarration,
+                                                            onViewChapterIndex = viewModel::viewBedtimeStoryChapter,
+                                                            onResetStoryBuilder = viewModel::resetBedtimeStoryBuilder,
+                                                            onOpenSavedTale = viewModel::openSavedBedtimeTale,
+                                                            onClearStoryError = viewModel::clearBedtimeStoryError,
+                                                            onStartLiveStoryVoice = viewModel::startHolyMolyBedtimeStoryVoice,
+                                                            onStopLiveStoryVoice = viewModel::stopHolyMolyVoiceSession,
+                                                            onToggleLiveMicMute = viewModel::toggleHolyMolyMicMute
                                                         )
                                                     }
 

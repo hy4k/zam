@@ -1593,8 +1593,8 @@ private fun SnapRopePlayerScoreCard(
         ) {
             if (player.isHolyMoly) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
-                    contentDescription = "Holy Moly",
+                    painter = painterResource(id = R.drawable.img_holy_moly_play_costume_1797011666136),
+                    contentDescription = "Holy Moly in Play Costume",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(if (compact) 24.dp else 28.dp)

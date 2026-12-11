@@ -39,7 +39,7 @@ class FamilyTelecomManager(private val context: Context) {
         Log.w("FamilyTelecomManager", "Telecom coroutine error", throwable)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + coroutineErrorHandler)
-    private val callsManager = CallsManager(context.applicationContext)
+    private val callsManager by lazy { CallsManager(context.applicationContext) }
     private var isRegistered = false
 
     private var activeCallJob: Job? = null

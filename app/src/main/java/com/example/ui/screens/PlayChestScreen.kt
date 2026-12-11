@@ -733,7 +733,7 @@ fun PlayChestScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Image(
-                                    painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                                    painter = painterResource(id = R.drawable.img_holy_moly_play_costume_1797011666136),
                                     contentDescription = "Play vs Holy Moly",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -1078,10 +1078,15 @@ private fun HolyMolyPlayBuddyBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Animated Holy Moly Avatar Portrait
+        // Animated Holy Moly Arcade Costume Portrait
+        val costumeMoodTag = when (activeGame) {
+            PlayTabGame.SKY_CATCH -> "🚀 Racer"
+            PlayTabGame.XOXO -> "⚡ Champ"
+            PlayTabGame.SNAP_ROPE -> "🧲 Magnet"
+        }
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(42.dp)
                 .graphicsLayer {
                     scaleX = avatarScale
                     scaleY = avatarScale
@@ -1098,21 +1103,21 @@ private fun HolyMolyPlayBuddyBar(
                 )
         ) {
             Image(
-                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
-                contentDescription = "Holy Moly Play Buddy",
+                painter = painterResource(id = R.drawable.img_holy_moly_play_costume_1797011666136),
+                contentDescription = "Holy Moly in Play Arcade Costume",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // Title + Live Speech / Status Line
+        // Title + Game Costume Badge + Live Speech / Status Line
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (isLive) {
                     Text3D(
@@ -1140,6 +1145,22 @@ private fun HolyMolyPlayBuddyBar(
                         ),
                         textColor = ClayDeepTealInk,
                         depthDp = 0.5.dp,
+                        maxLines = 1
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (isLive) ClayHoney.copy(alpha = 0.35f) else ClayHoneyLight.copy(alpha = 0.35f))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                ) {
+                    androidx.compose.material3.Text(
+                        text = costumeMoodTag,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = if (isLive) ClayVanillaLight else ClayDeepTealInk,
                         maxLines = 1
                     )
                 }
@@ -1338,8 +1359,8 @@ private fun StudioClayXoxoPlayerTile(
         ) {
             if (isHolyMoly) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
-                    contentDescription = "Holy Moly",
+                    painter = painterResource(id = R.drawable.img_holy_moly_play_costume_1797011666136),
+                    contentDescription = "Holy Moly in Play Costume",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(38.dp)

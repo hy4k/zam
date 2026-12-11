@@ -29,11 +29,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
@@ -588,21 +588,12 @@ fun FamilyMemberAvatar(
                 .clip(CircleShape)
                 .background(halo.copy(alpha = 0.16f))
         ) {
-            if (!customPhotoUri.isNullOrBlank()) {
-                AsyncImage(
-                    model = customPhotoUri,
-                    contentDescription = "${member.displayName} avatar",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Image(
-                    painter = painterResource(id = member.defaultAvatarRes()),
-                    contentDescription = "${member.displayName} avatar",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            AsyncImage(
+                model = customPhotoUri?.takeIf { it.isNotBlank() } ?: member.defaultAvatarRes(),
+                contentDescription = "${member.displayName} avatar",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         if (resolvedDotColor != null) {
             val dotSize = (size * 0.24f).coerceIn(10.dp, 15.dp)
@@ -744,28 +735,6 @@ fun KinNestToyBottomDock(
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
-
-                            if (tab == WorkspaceTab.CHAT && unreadCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .offset(x = 3.dp, y = (-2).dp)
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(ClayCoral)
-                                        .border(1.6.dp, ClayVanillaLight, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text3D(
-                                        text = unreadCount.coerceAtMost(9).toString(),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        depthDp = 0.6.dp
-                                    )
-                                }
-                            }
                         }
 
                         ClayTextOnLight(
@@ -844,8 +813,8 @@ private fun tabClayStyle(tab: WorkspaceTab): TabClayStyle = when (tab) {
         activeClay = ClayCoral,
         activeLabelInk = ClayCoralDeep
     )
-    WorkspaceTab.CHAT -> TabClayStyle(
-        icon = Icons.Rounded.Forum,
+    WorkspaceTab.STORIES -> TabClayStyle(
+        icon = Icons.Rounded.AutoStories,
         activeClay = ClayHoney,
         activeLabelInk = ClayHoneyDeep
     )

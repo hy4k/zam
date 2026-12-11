@@ -38,6 +38,6 @@ enum class WorkspaceTab(
 ) {
     HOME(0, "Island", "Holy Moly Island", "Holy Moly Island Family World", "ദ്വീപ്"),
     CALL(1, "Video", "Magic Video", "Magic Video Studio and AR Arcade", "വീഡിയോ"),
-    CHAT(2, "Chatter", "Chatter Box", "Chatter Box Family Chat", "വർത്തമാനം"),
-    PLAY(3, "Play", "Play Zone", "Play Zone XOXO Game", "കളി")
+    STORIES(2, "Stories", "Bedtime Tales", "Holy Moly Bedtime Stories", "കഥകൾ"),
+    PLAY(3, "Play", "Play Zone", "Play Zone Arcade Games", "കളി")
 }

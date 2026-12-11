@@ -77,7 +77,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -229,9 +229,9 @@ fun AvatarLoginScreen(
             .fillMaxSize()
             .background(MagicLagoonAbyss)
     ) {
-        // 1. Bespoke 3D Clay Diorama Island World Backdrop (generated Pixar/clay artwork!)
-        Image(
-            painter = painterResource(id = R.drawable.img_login_magic_world_1796595746111),
+        // 1. Bespoke 3D Clay Diorama Island World Backdrop (decoded asynchronously off the Main Thread)
+        AsyncImage(
+            model = R.drawable.img_login_magic_world_1796595746111,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier

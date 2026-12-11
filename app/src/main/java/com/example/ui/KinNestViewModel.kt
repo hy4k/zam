@@ -10,11 +10,18 @@ import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.BedtimeStoryManager
+import com.example.ai.BedtimeStoryUiState
 import com.example.ai.ComicPhotoStyle
 import com.example.ai.DailyComicGenerationState
 import com.example.ai.DailyComicStylizerRepository
 import com.example.ai.DailyTurnSchedule
 import com.example.ai.HolyMolyLiveVoiceManager
+import com.example.ai.SavedBedtimeTale
+import com.example.ai.StoryChoice
+import com.example.ai.StoryHeroCompanion
+import com.example.ai.StoryMood
+import com.example.ai.StoryWorldTheme
 import com.example.data.local.DailyComicPhotoEntity
 import com.example.data.local.EncryptedMessageEntity
 import com.example.data.local.FamilyActivityEntity
@@ -143,8 +150,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     val realtimeSignaling = SupabaseRealtimeSignaling()
     val webRtcEngine = WebRtcCallEngine(appContext, realtimeSignaling)
     val telecomManager = FamilyTelecomManager(appContext)
-    val voiceCapture = VoiceAndMediaCapture(appContext)
-    private val dailyComicRepo = DailyComicStylizerRepository(appContext)
+    val voiceCapture by lazy { VoiceAndMediaCapture(appContext) }
+    private val dailyComicRepo by lazy { DailyComicStylizerRepository(appContext) }
     private val json = Json { ignoreUnknownKeys = true }
 
     val webRtcEglBaseContext get() = webRtcEngine.eglBaseContext
@@ -275,14 +282,17 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private val _skyCatchState = MutableStateFlow(SkyCatchLiveState())
     val skyCatchState: StateFlow<SkyCatchLiveState> = _skyCatchState.asStateFlow()
 
-    private val _islandState = MutableStateFlow(loadCachedIslandState())
+    private val _islandState = MutableStateFlow(HolyMolyIslandState())
     val islandState: StateFlow<HolyMolyIslandState> = _islandState.asStateFlow()
 
-    private val _holyMolyMemory = MutableStateFlow(loadCachedHolyMolyMemory())
+    private val _holyMolyMemory = MutableStateFlow(HolyMolyMemoryState())
     val holyMolyMemory: StateFlow<HolyMolyMemoryState> = _holyMolyMemory.asStateFlow()
 
     private val holyMolyLiveManager = HolyMolyLiveVoiceManager(appContext, viewModelScope)
     val holyMolyLiveUiState: StateFlow<HolyMolyLiveUiState> = holyMolyLiveManager.uiState
+
+    private val bedtimeStoryManager = BedtimeStoryManager(appContext, viewModelScope)
+    val bedtimeStoryState: StateFlow<BedtimeStoryUiState> = bedtimeStoryManager.uiState
 
     private val _holyMolyInCallVision = MutableStateFlow(HolyMolyInCallVisionState())
     val holyMolyInCallVision: StateFlow<HolyMolyInCallVisionState> = _holyMolyInCallVision.asStateFlow()
@@ -317,7 +327,33 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private var lastEndedAtMs: Long = 0L
 
     init {
+        observeWebRtcDataChannel()
+        observeWebRtcRoomState()
+        observeRealtimePresence()
+        observeRealtimeSignaling()
         viewModelScope.launch(Dispatchers.IO) {
+            // Hydrate cached Island & Holy Moly state off the Main Thread so first frame never stalls
+            runCatching {
+                val cachedIsland = loadCachedIslandState()
+                if (cachedIsland.lastUpdatedMs > _islandState.value.lastUpdatedMs) {
+                    _islandState.value = cachedIsland
+                }
+                val cachedMemory = loadCachedHolyMolyMemory()
+                if (cachedMemory.lastUpdatedMs > _holyMolyMemory.value.lastUpdatedMs ||
+                    cachedMemory.recentTurns.isNotEmpty()
+                ) {
+                    _holyMolyMemory.value = mergeHolyMolyMemory(_holyMolyMemory.value, cachedMemory)
+                }
+            }
+            runCatching { registerConnectivityMonitor() }
+            if (_isOnline.value) {
+                val (avail, note) = computeEffectiveSelfPresence()
+                realtimeSignaling.connectIfConfigured(
+                    member = initialDeviceOwner,
+                    availability = avail,
+                    statusNote = note
+                )
+            }
             runCatching {
                 // Ensure initial family profiles & starter activities exist on first launch
                 if (dao.countProfiles() == 0) {
@@ -328,19 +364,6 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     hydrateFromSupabase()
                 }
             }
-        }
-        registerConnectivityMonitor()
-        observeWebRtcDataChannel()
-        observeWebRtcRoomState()
-        observeRealtimePresence()
-        observeRealtimeSignaling()
-        if (_isOnline.value) {
-            val (avail, note) = computeEffectiveSelfPresence()
-            realtimeSignaling.connectIfConfigured(
-                member = initialDeviceOwner,
-                availability = avail,
-                statusNote = note
-            )
         }
         startPresenceLoop()
     }
@@ -4706,6 +4729,102 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    fun startHolyMolyBedtimeStoryVoice() {
+        recordUserInteraction()
+        bedtimeStoryManager.stopNarration()
+        val speaker = currentSelfMember()
+        val island = _islandState.value
+        val storyContext = bedtimeStoryManager.buildLiveVoiceStoryContext()
+        holyMolyLiveManager.startVoiceConversation(
+            speaker = speaker,
+            memory = _holyMolyMemory.value,
+            islandStars = island.familyStars,
+            unlockedToys = island.unlockedToys.toSet(),
+            isVideoCallMode = false,
+            manageSystemAudio = true,
+            bedtimeStoryContext = storyContext,
+            onMemorySaved = { aboutMember, fact, learnedFrom ->
+                saveHolyMolyMemoryFactInternal(aboutMember, fact, learnedFrom)
+            },
+            onTurnCompleted = { turn ->
+                recordHolyMolyConversationTurn(turn)
+            }
+        )
+    }
+
+    fun toggleBedtimeStoryCompanion(companion: StoryHeroCompanion) {
+        recordUserInteraction()
+        bedtimeStoryManager.toggleCompanion(companion)
+    }
+
+    fun selectBedtimeStoryWorld(world: StoryWorldTheme) {
+        recordUserInteraction()
+        bedtimeStoryManager.selectWorld(world)
+    }
+
+    fun selectBedtimeStoryMood(mood: StoryMood) {
+        recordUserInteraction()
+        bedtimeStoryManager.selectMood(mood)
+    }
+
+    fun updateBedtimeStoryWish(wish: String) {
+        bedtimeStoryManager.updateCustomWish(wish)
+    }
+
+    fun startNewBedtimeStory() {
+        recordUserInteraction()
+        bedtimeStoryManager.startNewStory(
+            speaker = currentSelfMember(),
+            familyMemory = _holyMolyMemory.value
+        )
+    }
+
+    fun chooseBedtimeStoryBranch(
+        choice: StoryChoice? = null,
+        customTwist: String? = null,
+        forceSleepyEnding: Boolean = false
+    ) {
+        recordUserInteraction()
+        bedtimeStoryManager.chooseNextBranch(
+            choice = choice,
+            customTwist = customTwist,
+            forceSleepyEnding = forceSleepyEnding
+        )
+    }
+
+    fun toggleBedtimeStoryNarration() {
+        recordUserInteraction()
+        bedtimeStoryManager.togglePlayPauseNarration()
+    }
+
+    fun toggleBedtimeStoryAutoNarrate() {
+        recordUserInteraction()
+        bedtimeStoryManager.toggleAutoNarrate()
+    }
+
+    fun stopBedtimeStoryNarration() {
+        bedtimeStoryManager.stopNarration()
+    }
+
+    fun viewBedtimeStoryChapter(index: Int) {
+        recordUserInteraction()
+        bedtimeStoryManager.viewChapterAt(index)
+    }
+
+    fun resetBedtimeStoryBuilder() {
+        recordUserInteraction()
+        bedtimeStoryManager.resetToStoryBuilder()
+    }
+
+    fun openSavedBedtimeTale(tale: SavedBedtimeTale) {
+        recordUserInteraction()
+        bedtimeStoryManager.openSavedTale(tale)
+    }
+
+    fun clearBedtimeStoryError() {
+        bedtimeStoryManager.clearError()
+    }
+
     fun notifyHolyMolyGameEvent(eventSummary: String, highPriority: Boolean = false) {
         holyMolyLiveManager.sendGameEventCommentary(eventSummary, highPriority = highPriority)
     }
@@ -5180,6 +5299,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     override fun onCleared() {
         super.onCleared()
         holyMolyLiveManager.release()
+        bedtimeStoryManager.release()
         snapRopeSimJob?.cancel()
         holyMolyXoxoTurnJob?.cancel()
         holyMolySnapRopeTurnJob?.cancel()

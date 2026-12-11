@@ -65,7 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -227,9 +227,9 @@ fun HolyMolyIslandCanvas(
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
-        // 1. Living 3D Clay Island Diorama Backdrop (continuous from magical login world!)
-        Image(
-            painter = painterResource(id = R.drawable.img_login_magic_world_1796595746111),
+        // 1. Living 3D Clay Island Diorama Backdrop (decoded asynchronously via Coil)
+        AsyncImage(
+            model = R.drawable.img_login_magic_world_1796595746111,
             contentDescription = "Holy Moly Island tropical lagoon and palm beach world",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -609,8 +609,8 @@ fun HolyMolyIslandCanvas(
                     )
                     .padding(2.dp)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                AsyncImage(
+                    model = R.drawable.img_avatar_holy_moly_1796646224637,
                     contentDescription = "Talk to Holy Moly, the 4th family member",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
