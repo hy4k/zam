@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.kinnest.mzafam"
     minSdk = 24
     targetSdk = 36
-    versionCode = 25
-    versionName = "25.0"
+    versionCode = 26
+    versionName = "26.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -97,7 +97,7 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
-  implementation(libs.androidx.datastore.preferences)
+  // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -114,9 +114,9 @@ dependencies {
   implementation(libs.androidx.glance.appwidget)
   implementation(libs.androidx.glance.material3)
   implementation(libs.stream.webrtc.android)
-  implementation(libs.socket.io.client) {
-    exclude(group = "org.json", module = "json")
-  }
+  // implementation(libs.socket.io.client) {
+  //   exclude(group = "org.json", module = "json")
+  // }
   implementation(libs.supabase.postgrest)
   implementation(libs.supabase.realtime)
   implementation(libs.supabase.storage)
