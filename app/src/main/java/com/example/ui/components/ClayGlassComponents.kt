@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
@@ -813,8 +814,8 @@ private fun tabClayStyle(tab: WorkspaceTab): TabClayStyle = when (tab) {
         activeClay = ClayCoral,
         activeLabelInk = ClayCoralDeep
     )
-    WorkspaceTab.STORIES -> TabClayStyle(
-        icon = Icons.Rounded.AutoStories,
+    WorkspaceTab.MAGIC -> TabClayStyle(
+        icon = Icons.Rounded.AutoAwesome,
         activeClay = ClayHoney,
         activeLabelInk = ClayHoneyDeep
     )

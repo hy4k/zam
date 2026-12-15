@@ -10,12 +10,17 @@ import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AdamEnglishCoachManager
+import com.example.ai.AdamEnglishUiState
 import com.example.ai.BedtimeStoryManager
 import com.example.ai.BedtimeStoryUiState
+import com.example.ai.ClarityDrillCategory
 import com.example.ai.ComicPhotoStyle
 import com.example.ai.DailyComicGenerationState
 import com.example.ai.DailyComicStylizerRepository
 import com.example.ai.DailyTurnSchedule
+import com.example.ai.EnglishCoachMode
+import com.example.ai.GrammarMissionPrompt
 import com.example.ai.HolyMolyLiveVoiceManager
 import com.example.ai.SavedBedtimeTale
 import com.example.ai.StoryChoice
@@ -293,6 +298,15 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     private val bedtimeStoryManager = BedtimeStoryManager(appContext, viewModelScope)
     val bedtimeStoryState: StateFlow<BedtimeStoryUiState> = bedtimeStoryManager.uiState
+
+    private val adamEnglishCoach = AdamEnglishCoachManager(
+        appContext = appContext,
+        scope = viewModelScope,
+        onAwardFamilyStars = { stars ->
+            awardIslandBonusStars(stars, "✨ Adam & Holy Moly won +$stars magic stars!")
+        }
+    )
+    val adamEnglishState: StateFlow<AdamEnglishUiState> = adamEnglishCoach.uiState
 
     private val _holyMolyInCallVision = MutableStateFlow(HolyMolyInCallVisionState())
     val holyMolyInCallVision: StateFlow<HolyMolyInCallVisionState> = _holyMolyInCallVision.asStateFlow()
@@ -4825,6 +4839,92 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         bedtimeStoryManager.clearError()
     }
 
+    // =========================================================================
+    // ADAM'S ENGLISH LAB (GRAMMAR HERO & CLEAR VOICE STUDIO)
+    // =========================================================================
+
+    fun selectEnglishCoachMode(mode: EnglishCoachMode) {
+        recordUserInteraction()
+        adamEnglishCoach.selectMode(mode)
+    }
+
+    fun selectEnglishGrammarMission(mission: GrammarMissionPrompt) {
+        recordUserInteraction()
+        adamEnglishCoach.selectGrammarMission(mission)
+    }
+
+    fun updateEnglishTypedDraft(text: String) {
+        adamEnglishCoach.updateTypedSentenceDraft(text)
+    }
+
+    fun submitEnglishTypedGrammar() {
+        recordUserInteraction()
+        adamEnglishCoach.submitTypedGrammarSentence()
+    }
+
+    fun startEnglishRetryMagicSentence(targetSentence: String) {
+        recordUserInteraction()
+        adamEnglishCoach.startRetryMagicSentence(targetSentence)
+    }
+
+    fun clearEnglishRetryTarget() {
+        adamEnglishCoach.clearRetryTarget()
+    }
+
+    fun selectClarityDrillCategory(category: ClarityDrillCategory) {
+        recordUserInteraction()
+        adamEnglishCoach.selectClarityCategory(category)
+    }
+
+    fun selectClarityDrillChallenge(challengeId: String) {
+        recordUserInteraction()
+        adamEnglishCoach.selectClarityChallenge(challengeId)
+    }
+
+    fun nextClarityDrillChallenge() {
+        recordUserInteraction()
+        adamEnglishCoach.nextClarityChallenge()
+    }
+
+    fun generateFreshClarityDrillChallenges() {
+        recordUserInteraction()
+        adamEnglishCoach.generateFreshClarityChallenges()
+    }
+
+    fun startEnglishCoachRecording() {
+        recordUserInteraction()
+        bedtimeStoryManager.stopNarration()
+        adamEnglishCoach.startRecording()
+    }
+
+    fun stopEnglishCoachRecordingAndEvaluate() {
+        recordUserInteraction()
+        adamEnglishCoach.stopRecordingAndEvaluate()
+    }
+
+    fun cancelEnglishCoachRecording() {
+        adamEnglishCoach.cancelRecording()
+    }
+
+    fun speakEnglishSlowAndClear(text: String) {
+        recordUserInteraction()
+        adamEnglishCoach.speakSlowAndClear(text)
+    }
+
+    fun speakEnglishSingleWordSlowly(word: String) {
+        recordUserInteraction()
+        adamEnglishCoach.speakSingleWordSlowly(word)
+    }
+
+    fun toggleEnglishAutoSpeakCoach() {
+        recordUserInteraction()
+        adamEnglishCoach.toggleAutoSpeakCoach()
+    }
+
+    fun clearEnglishCoachError() {
+        adamEnglishCoach.clearError()
+    }
+
     fun notifyHolyMolyGameEvent(eventSummary: String, highPriority: Boolean = false) {
         holyMolyLiveManager.sendGameEventCommentary(eventSummary, highPriority = highPriority)
     }
@@ -5300,6 +5400,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         super.onCleared()
         holyMolyLiveManager.release()
         bedtimeStoryManager.release()
+        adamEnglishCoach.release()
         snapRopeSimJob?.cancel()
         holyMolyXoxoTurnJob?.cancel()
         holyMolySnapRopeTurnJob?.cancel()

@@ -19,16 +19,27 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +77,11 @@ import com.example.ui.components.KinNestAmbientCanvas
 import com.example.ui.components.KinNestNavigationRail
 import com.example.ui.components.KinNestToyBottomDock
 import com.example.ui.components.OfflineAndQuietStatusBanners
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import com.example.ui.screens.ActiveVideoCallScreen
+import com.example.ui.screens.AdamEnglishStudioScreen
 import com.example.ui.screens.AvatarLoginScreen
 import com.example.ui.screens.BedtimeStoryScreen
 import com.example.ui.screens.CallLauncherScreen
@@ -78,6 +93,10 @@ import com.example.ui.screens.PlayChestScreen
 import com.example.ui.screens.VideoArSoloArenaScreen
 import com.example.ui.theme.KinNestAccessibilityConfig
 import com.example.ui.theme.KinNestTheme
+import com.example.ui.theme.StoryCanvasIvory
+import com.example.ui.theme.StoryCardIvory
+import com.example.ui.theme.StoryForestDeep
+import com.example.ui.theme.StoryForestInk
 
 class MainActivity : FragmentActivity() {
 
@@ -165,6 +184,7 @@ private fun KinNestAppRoot(
     val holyMolyMemory by viewModel.holyMolyMemory.collectAsStateWithLifecycle()
     val holyMolyLiveUiState by viewModel.holyMolyLiveUiState.collectAsStateWithLifecycle()
     val bedtimeStoryState by viewModel.bedtimeStoryState.collectAsStateWithLifecycle()
+    val adamEnglishState by viewModel.adamEnglishState.collectAsStateWithLifecycle()
     val holyMolyInCallVision by viewModel.holyMolyInCallVision.collectAsStateWithLifecycle()
     val isHolyMolyInPlayGames by viewModel.isHolyMolyInPlayGames.collectAsStateWithLifecycle()
     val latestIslandFirework by viewModel.latestIslandFirework.collectAsStateWithLifecycle()
@@ -355,11 +375,15 @@ private fun KinNestAppRoot(
                         }
                         var userExitedImmersivePlay by rememberSaveable { mutableStateOf(false) }
                         var showSnapRopeRulebook by rememberSaveable { mutableStateOf(false) }
+                        var showBedtimeStoriesSubView by rememberSaveable { mutableStateOf(false) }
 
                         LaunchedEffect(selectedTab) {
                             if (selectedTab != WorkspaceTab.PLAY) {
                                 userExitedImmersivePlay = false
                                 showSnapRopeRulebook = false
+                            }
+                            if (selectedTab != WorkspaceTab.MAGIC) {
+                                showBedtimeStoriesSubView = false
                             }
                         }
 
@@ -372,6 +396,9 @@ private fun KinNestAppRoot(
                             isActivePlayMatch &&
                             !userExitedImmersivePlay
 
+                        BackHandler(enabled = selectedTab == WorkspaceTab.MAGIC && showBedtimeStoriesSubView) {
+                            showBedtimeStoriesSubView = false
+                        }
                         BackHandler(enabled = showSnapRopeRulebook) {
                             showSnapRopeRulebook = false
                         }
@@ -555,35 +582,96 @@ private fun KinNestAppRoot(
                                                         )
                                                     }
 
-                                                    WorkspaceTab.STORIES -> {
-                                                        BedtimeStoryScreen(
-                                                            storyState = bedtimeStoryState,
-                                                            holyMolyLiveUiState = holyMolyLiveUiState,
-                                                            onToggleCompanion = viewModel::toggleBedtimeStoryCompanion,
-                                                            onSelectWorld = viewModel::selectBedtimeStoryWorld,
-                                                            onSelectMood = viewModel::selectBedtimeStoryMood,
-                                                            onUpdateWish = viewModel::updateBedtimeStoryWish,
-                                                            onStartStory = viewModel::startNewBedtimeStory,
-                                                            onChooseBranch = { choice ->
-                                                                viewModel.chooseBedtimeStoryBranch(choice = choice)
-                                                            },
-                                                            onSubmitCustomTwist = { twist ->
-                                                                viewModel.chooseBedtimeStoryBranch(customTwist = twist)
-                                                            },
-                                                            onRequestSleepyEnding = {
-                                                                viewModel.chooseBedtimeStoryBranch(forceSleepyEnding = true)
-                                                            },
-                                                            onToggleNarration = viewModel::toggleBedtimeStoryNarration,
-                                                            onToggleAutoNarrate = viewModel::toggleBedtimeStoryAutoNarrate,
-                                                            onStopNarration = viewModel::stopBedtimeStoryNarration,
-                                                            onViewChapterIndex = viewModel::viewBedtimeStoryChapter,
-                                                            onResetStoryBuilder = viewModel::resetBedtimeStoryBuilder,
-                                                            onOpenSavedTale = viewModel::openSavedBedtimeTale,
-                                                            onClearStoryError = viewModel::clearBedtimeStoryError,
-                                                            onStartLiveStoryVoice = viewModel::startHolyMolyBedtimeStoryVoice,
-                                                            onStopLiveStoryVoice = viewModel::stopHolyMolyVoiceSession,
-                                                            onToggleLiveMicMute = viewModel::toggleHolyMolyMicMute
-                                                        )
+                                                    WorkspaceTab.MAGIC -> {
+                                                        if (showBedtimeStoriesSubView) {
+                                                            Column(
+                                                                modifier = Modifier
+                                                                    .fillMaxSize()
+                                                                    .background(StoryCanvasIvory)
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Row(
+                                                                        modifier = Modifier
+                                                                            .heightIn(min = 48.dp)
+                                                                            .clip(RoundedCornerShape(99.dp))
+                                                                            .background(StoryCardIvory)
+                                                                            .clickable { showBedtimeStoriesSubView = false }
+                                                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                                            contentDescription = "Back to Holy Moly",
+                                                                            tint = StoryForestDeep,
+                                                                            modifier = Modifier.size(18.dp)
+                                                                        )
+                                                                        Text(
+                                                                            text = "Back to Holy Moly",
+                                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                                            color = StoryForestInk
+                                                                        )
+                                                                    }
+                                                                }
+                                                                Box(modifier = Modifier.weight(1f)) {
+                                                                    BedtimeStoryScreen(
+                                                                        storyState = bedtimeStoryState,
+                                                                        holyMolyLiveUiState = holyMolyLiveUiState,
+                                                                        onToggleCompanion = viewModel::toggleBedtimeStoryCompanion,
+                                                                        onSelectWorld = viewModel::selectBedtimeStoryWorld,
+                                                                        onSelectMood = viewModel::selectBedtimeStoryMood,
+                                                                        onUpdateWish = viewModel::updateBedtimeStoryWish,
+                                                                        onStartStory = viewModel::startNewBedtimeStory,
+                                                                        onChooseBranch = { choice ->
+                                                                            viewModel.chooseBedtimeStoryBranch(choice = choice)
+                                                                        },
+                                                                        onSubmitCustomTwist = { twist ->
+                                                                            viewModel.chooseBedtimeStoryBranch(customTwist = twist)
+                                                                        },
+                                                                        onRequestSleepyEnding = {
+                                                                            viewModel.chooseBedtimeStoryBranch(forceSleepyEnding = true)
+                                                                        },
+                                                                        onToggleNarration = viewModel::toggleBedtimeStoryNarration,
+                                                                        onToggleAutoNarrate = viewModel::toggleBedtimeStoryAutoNarrate,
+                                                                        onStopNarration = viewModel::stopBedtimeStoryNarration,
+                                                                        onViewChapterIndex = viewModel::viewBedtimeStoryChapter,
+                                                                        onResetStoryBuilder = viewModel::resetBedtimeStoryBuilder,
+                                                                        onOpenSavedTale = viewModel::openSavedBedtimeTale,
+                                                                        onClearStoryError = viewModel::clearBedtimeStoryError,
+                                                                        onStartLiveStoryVoice = viewModel::startHolyMolyBedtimeStoryVoice,
+                                                                        onStopLiveStoryVoice = viewModel::stopHolyMolyVoiceSession,
+                                                                        onToggleLiveMicMute = viewModel::toggleHolyMolyMicMute
+                                                                    )
+                                                                }
+                                                            }
+                                                        } else {
+                                                            AdamEnglishStudioScreen(
+                                                                uiState = adamEnglishState,
+                                                                onSelectMode = viewModel::selectEnglishCoachMode,
+                                                                onSelectGrammarMission = viewModel::selectEnglishGrammarMission,
+                                                                onUpdateTypedDraft = viewModel::updateEnglishTypedDraft,
+                                                                onSubmitTypedGrammar = viewModel::submitEnglishTypedGrammar,
+                                                                onStartRetryMagicSentence = viewModel::startEnglishRetryMagicSentence,
+                                                                onClearRetryTarget = viewModel::clearEnglishRetryTarget,
+                                                                onSelectClarityCategory = viewModel::selectClarityDrillCategory,
+                                                                onSelectClarityChallenge = viewModel::selectClarityDrillChallenge,
+                                                                onNextClarityChallenge = viewModel::nextClarityDrillChallenge,
+                                                                onGenerateFreshClarityChallenges = viewModel::generateFreshClarityDrillChallenges,
+                                                                onStartRecording = viewModel::startEnglishCoachRecording,
+                                                                onStopRecordingAndEvaluate = viewModel::stopEnglishCoachRecordingAndEvaluate,
+                                                                onCancelRecording = viewModel::cancelEnglishCoachRecording,
+                                                                onSpeakSlowAndClear = viewModel::speakEnglishSlowAndClear,
+                                                                onSpeakSingleWordSlowly = viewModel::speakEnglishSingleWordSlowly,
+                                                                onToggleAutoSpeakCoach = viewModel::toggleEnglishAutoSpeakCoach,
+                                                                onClearError = viewModel::clearEnglishCoachError,
+                                                                onOpenBedtimeStories = { showBedtimeStoriesSubView = true }
+                                                            )
+                                                        }
                                                     }
 
                                                     WorkspaceTab.PLAY -> {
