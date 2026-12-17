@@ -832,15 +832,14 @@ fun ParachuteCrateRevealDialog(
 }
 
 /**
- * Shared Island Toy Chest & Recent Parachute Drops Vault!
+ * Shared Winter Wonderland Toy Chest!
  */
 @Composable
 fun IslandToyChestDialog(
     islandState: HolyMolyIslandState,
     onDismiss: () -> Unit,
     onUnlockToy: (IslandToyType) -> Unit,
-    onTriggerToy: (IslandToyType) -> Unit,
-    onReopenDrop: (ParachuteDropItem) -> Unit
+    onTriggerToy: (IslandToyType) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     Dialog(
@@ -872,7 +871,7 @@ fun IslandToyChestDialog(
                 ) {
                     Icon(Icons.Rounded.RocketLaunch, contentDescription = null, tint = ClayHoneyDeep, modifier = Modifier.size(24.dp))
                     ClayTextOnLight(
-                        text = "Island Toy Chest",
+                        text = "Winter Toy Chest",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
                         textColor = ClayDeepTealInk
                     )
@@ -904,7 +903,7 @@ fun IslandToyChestDialog(
             }
 
             Text(
-                text = "Unlock interactive toys together — they appear live on everyone's island!",
+                text = "Unlock magical interactive toys together — they appear live in everyone's Winter Wonderland!",
                 color = ClayMutedInk,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -994,60 +993,6 @@ fun IslandToyChestDialog(
                                     fontSize = 12.sp
                                 )
                             }
-                        }
-                    }
-                }
-
-                // Recent Parachute Drops Vault so family can re-open doodles & photos anytime!
-                if (islandState.drops.isNotEmpty()) {
-                    item {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Recent Island Drops (${islandState.drops.size})",
-                            color = ClayDeepTealInk,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 13.sp
-                        )
-                    }
-                    items(islandState.drops.take(6)) { drop ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .claymorphic(
-                                    cornerRadius = 15.dp,
-                                    surfaceColor = ClayPeach,
-                                    elevation = 4.dp,
-                                    ledgeDepth = 2.dp
-                                )
-                                .clickable {
-                                    onDismiss()
-                                    onReopenDrop(drop)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = drop.title,
-                                    color = ClayDeepTealInk,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${drop.kind.label} • from ${drop.sender.displayName.substringBefore(" ")}",
-                                    color = ClayMutedInk,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            Text(
-                                text = if (!drop.isOpened) "NEW!" else "VIEW",
-                                color = if (!drop.isOpened) ClayHoneyDeep else ClayAquaDeep,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 11.sp
-                            )
                         }
                     }
                 }

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,8 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,39 +23,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,10 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.ai.AdamEnglishProgress
-import com.example.ai.ClarityEvaluationResult
-import com.example.ai.GrammarEvaluationResult
-import com.example.ai.WordClarityFeedback
+import com.example.ai.AdamMagicProgress
+import com.example.ai.MagicGiftReward
 import com.example.ui.theme.ClayVanillaLight
 import com.example.ui.theme.StoryAmberGlow
 import com.example.ui.theme.StoryCanvasIvory
@@ -88,7 +75,7 @@ import com.example.ui.theme.VibrantYellow
 
 /**
  * 3D Recessed Studio Medallion framing Holy Moly with reactive soundwave
- * halo rings while Adam talks or Holy Moly chats back.
+ * halo rings while Adam talks or Holy Moly narrates.
  */
 @Composable
 internal fun ProfessorHolyMoly3DMedallion(
@@ -97,24 +84,24 @@ internal fun ProfessorHolyMoly3DMedallion(
     isAnalyzing: Boolean,
     micAmplitude: Float,
     reducedMotion: Boolean,
-    size: Dp = 138.dp,
+    size: Dp = 132.dp,
     onClick: (() -> Unit)? = null
 ) {
     val smoothAmp by animateFloatAsState(
         targetValue = if (isRecording) micAmplitude.coerceIn(0f, 1f) else 0f,
         animationSpec = tween(durationMillis = 100),
-        label = "hm_buddy_amp"
+        label = "hm_magic_amp"
     )
     val pulseScale = if ((isCoachSpeaking || isAnalyzing) && !reducedMotion) {
-        val infinite = rememberInfiniteTransition(label = "hm_buddy_pulse")
+        val infinite = rememberInfiniteTransition(label = "hm_magic_pulse")
         infinite.animateFloat(
             initialValue = 0.985f,
             targetValue = 1.035f,
             animationSpec = infiniteRepeatable(
-                animation = tween(780),
+                animation = tween(760),
                 repeatMode = RepeatMode.Reverse
             ),
-            label = "hm_buddy_scale"
+            label = "hm_magic_scale"
         ).value
     } else if (isRecording && !reducedMotion) {
         1f + (smoothAmp * 0.06f)
@@ -129,8 +116,8 @@ internal fun ProfessorHolyMoly3DMedallion(
             isAnalyzing -> StoryAmberGlow
             else -> StoryHairlineSand
         },
-        animationSpec = tween(240),
-        label = "hm_buddy_ring_color"
+        animationSpec = tween(220),
+        label = "hm_magic_ring"
     )
 
     Box(
@@ -224,7 +211,7 @@ internal fun ProfessorHolyMoly3DMedallion(
 
         AsyncImage(
             model = R.drawable.img_holy_moly_english_coach_3d_1797325875257,
-            contentDescription = "Tap to talk to Holy Moly",
+            contentDescription = "Holy Moly adventure friend",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(size - 22.dp)
@@ -235,17 +222,14 @@ internal fun ProfessorHolyMoly3DMedallion(
 }
 
 /**
- * Playful Holy Moly Club Trophy Strip showing Adam's buddy badge, stars, and streak.
+ * Compact Botanical-Forest Game HUD showing Adam's rank, Points, Stars, and Unlocked Gifts.
  */
 @Composable
-internal fun AdamTrophyProgressBar(
-    progress: AdamEnglishProgress,
+internal fun MagicClubHudBar(
+    progress: AdamMagicProgress,
     modifier: Modifier = Modifier
 ) {
-    val levelFraction = (progress.starsIntoCurrentLevel.toFloat() / progress.starsPerLevel.toFloat())
-        .coerceIn(0f, 1f)
-
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
@@ -256,715 +240,243 @@ internal fun AdamTrophyProgressBar(
             )
             .clip(RoundedCornerShape(24.dp))
             .background(
-                Brush.linearGradient(
+                Brush.horizontalGradient(
                     colors = listOf(StoryForestDeep, StoryForestMid)
                 )
             )
-            .border(1.dp, StoryAmberGlow.copy(alpha = 0.28f), RoundedCornerShape(24.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .testTag("adam_trophy_bar")
+            .border(1.dp, StoryAmberGlow.copy(alpha = 0.30f), RoundedCornerShape(24.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("adam_magic_hud"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "HOLY MOLY CLUB • ${progress.levelTitle.uppercase()}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.9.sp
-                    ),
-                    color = StoryAmberGlow,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${progress.starsIntoCurrentLevel} / ${progress.starsPerLevel} stars to next surprise",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StoryCardIvory.copy(alpha = 0.78f),
-                    maxLines = 1
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TrophyStatPill(
-                    icon = Icons.Rounded.Star,
-                    iconTint = VibrantYellow,
-                    value = "${progress.totalStars}"
-                )
-                TrophyStatPill(
-                    icon = Icons.Rounded.LocalFireDepartment,
-                    iconTint = StoryCaramelAccent,
-                    value = "${progress.currentStreak}"
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "HOLY MOLY CLUB",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.9.sp,
+                    fontSize = 10.sp
+                ),
+                color = StoryAmberGlow
+            )
+            Text(
+                text = progress.playerRank,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = StoryCardIvory,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        LinearProgressIndicator(
-            progress = { levelFraction.coerceAtLeast(0.06f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(99.dp)),
-            color = StoryAmberGlow,
-            trackColor = ClayVanillaLight.copy(alpha = 0.14f)
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MagicHudPill(
+                icon = Icons.Rounded.EmojiEvents,
+                tint = StoryAmberGlow,
+                label = "${progress.totalPoints}"
+            )
+            MagicHudPill(
+                icon = Icons.Rounded.Star,
+                tint = VibrantYellow,
+                label = "${progress.totalStars}"
+            )
+            MagicHudPill(
+                icon = Icons.Rounded.CardGiftcard,
+                tint = StoryHolyMint,
+                label = "${progress.unlockedGifts.size}"
+            )
+        }
     }
 }
 
 @Composable
-private fun TrophyStatPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    iconTint: Color,
-    value: String
+private fun MagicHudPill(
+    icon: ImageVector,
+    tint: Color,
+    label: String
 ) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
-            .background(ClayVanillaLight.copy(alpha = 0.12f))
+            .background(ClayVanillaLight.copy(alpha = 0.13f))
             .border(1.dp, ClayVanillaLight.copy(alpha = 0.16f), RoundedCornerShape(99.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(16.dp)
+            tint = tint,
+            modifier = Modifier.size(15.dp)
         )
         Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
             color = StoryCardIvory
         )
     }
 }
 
 /**
- * Playful Best-Friend Reaction Card for Say & Play:
- * Feels like Holy Moly cheering and riffing with Adam — never like a classroom grade!
+ * Interactive 3D Surprise Gift Unboxing Card shown when Adam completes a Word Match level!
+ * Tap the bouncing wrapped gift box to unwrap it and claim bonus points + permanent shelf trophy.
  */
 @Composable
-internal fun GrammarResultGameCard(
-    result: GrammarEvaluationResult,
-    onSpeakText: (String) -> Unit,
-    onStartRetry: (String) -> Unit,
-    modifier: Modifier = Modifier
+internal fun GiftBoxUnwrapOverlay(
+    gift: MagicGiftReward,
+    isUnwrapped: Boolean,
+    roundPoints: Int,
+    reducedMotion: Boolean,
+    onUnwrapTap: () -> Unit,
+    onContinueNextLevel: () -> Unit
 ) {
-    val isSmooth = result.isGrammarCorrect
-    val accentColor = if (isSmooth) StoryHolyMint else StoryCaramelAccent
-    val badgeTitle = when {
-        result.isRetrySuccess -> "MAGIC ECHO WIN! +${result.starsEarned} ★"
-        isSmooth -> "WOOHOO, ADAM! +${result.starsEarned} ★"
-        else -> "OOOH FUN IDEA! +${result.starsEarned} ★"
+    val giftBounce = if (!isUnwrapped && !reducedMotion) {
+        val inf = rememberInfiniteTransition(label = "gift_bounce")
+        inf.animateFloat(
+            initialValue = 0.96f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(520),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "gift_scale"
+        ).value
+    } else {
+        animateFloatAsState(
+            targetValue = if (isUnwrapped) 1.08f else 1f,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = 360f),
+            label = "gift_open_pop"
+        ).value
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 10.dp,
-                shape = RoundedCornerShape(28.dp),
-                ambientColor = StoryCaramelShadow.copy(alpha = 0.25f),
-                spotColor = StoryCaramelShadow.copy(alpha = 0.30f)
-            )
-            .clip(RoundedCornerShape(28.dp))
-            .background(StoryCardIvory)
-            .border(1.5.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
-            .padding(18.dp)
-            .testTag("grammar_result_card"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StoryForestDeep.copy(alpha = 0.72f))
+            .padding(24.dp)
+            .testTag("gift_unwrap_overlay"),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(20.dp, RoundedCornerShape(32.dp))
+                .clip(RoundedCornerShape(32.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(StoryCardIvory, StoryCanvasIvory)
+                    )
+                )
+                .border(2.dp, StoryAmberGlow.copy(alpha = 0.8f), RoundedCornerShape(32.dp))
+                .padding(horizontal = 22.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(99.dp))
-                    .background(accentColor.copy(alpha = 0.16f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .background(StoryHolyMint.copy(alpha = 0.16f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = if (isSmooth) Icons.Rounded.AutoAwesome else Icons.Rounded.Star,
+                    imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = accentColor,
+                    tint = StoryHolyMint,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = badgeTitle,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.4.sp
-                    ),
-                    color = StoryForestInk
+                    text = if (isUnwrapped) "GIFT UNLOCKED! +75 BONUS PTS" else "LEVEL COMPLETE! +$roundPoints PTS",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = StoryForestDeep
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(124.dp)
+                    .graphicsLayer {
+                        scaleX = giftBounce
+                        scaleY = giftBounce
+                    }
+                    .shadow(14.dp, CircleShape, ambientColor = StoryAmberGlow, spotColor = StoryCaramelShadow)
                     .clip(CircleShape)
-                    .background(StoryRecessedSand)
-                    .clickable {
-                        onSpeakText(
-                            if (isSmooth) result.holyMolyReply
-                            else "${result.holyMolyReply} ${result.correctedSentence}"
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                if (isUnwrapped) StoryAmberGlow.copy(alpha = 0.55f) else StoryCaramelAccent.copy(alpha = 0.45f),
+                                StoryCardIvory
+                            )
                         )
-                    }
-                    .testTag("grammar_speak_reply_button"),
+                    )
+                    .border(2.5.dp, StoryAmberGlow, CircleShape)
+                    .clickable(enabled = !isUnwrapped, onClick = onUnwrapTap)
+                    .testTag("gift_box_tap_target"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = "Hear Holy Moly",
-                    tint = StoryForestDeep,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-
-        // Holy Moly's warm best-friend reaction
-        Text(
-            text = result.holyMolyReply,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Bold,
-                lineHeight = 23.sp
-            ),
-            color = StoryForestInk
-        )
-
-        if (isSmooth) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(StoryCanvasIvory)
-                    .border(1.dp, StoryHairlineSand, RoundedCornerShape(18.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(text = "✨", fontSize = 16.sp)
                 Text(
-                    text = "\"${result.heardSentence}\"",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                    color = StoryForestDeep
+                    text = if (isUnwrapped) gift.emoji else "🎁",
+                    fontSize = 60.sp
                 )
             }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(StoryHolyMint.copy(alpha = 0.11f))
-                    .border(1.dp, StoryHolyMint.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "SAY IT LIKE A SUPERHERO!",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.8.sp
-                    ),
-                    color = StoryHolyMint
-                )
-                Text(
-                    text = "\"${result.correctedSentence}\"",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = StoryForestDeep
-                )
-                if (result.simpleRuleTip.isNotBlank()) {
-                    Text(
-                        text = "✨ ${result.simpleRuleTip}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = StoryMutedOlive
-                    )
-                }
-            }
-        }
 
-        if (!isSmooth) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .heightIn(min = 50.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(StoryRecessedSand)
-                        .border(1.dp, StoryHairlineSand, RoundedCornerShape(18.dp))
-                        .clickable { onSpeakText(result.correctedSentence) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .testTag("grammar_hear_magic_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = "Hear Holy Moly say it",
-                            tint = StoryForestDeep,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Hear It",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = StoryForestDeep
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1.55f)
-                        .heightIn(min = 50.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(StoryForestDeep, StoryForestMid)
-                            )
-                        )
-                        .clickable { onStartRetry(result.correctedSentence) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("grammar_retry_magic_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Say it with Holy Moly for bonus stars",
-                            tint = StoryAmberGlow,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Say It With Me! (+10 ★)",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            color = StoryCardIvory
-                        )
-                    }
-                }
-            }
-        } else if (result.upgradedBonusSentence.isNotBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(StoryHolyMint.copy(alpha = 0.12f))
-                    .border(1.dp, StoryHolyMint.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                    .clickable { onSpeakText(result.upgradedBonusSentence) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .testTag("grammar_bonus_sentence_card"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "FUN SUPERHERO TWIST (TAP TO HEAR)",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.6.sp
-                        ),
-                        color = StoryHolyMint
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "\"${result.upgradedBonusSentence}\"",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = StoryForestInk
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = "Listen to superhero twist",
-                    tint = StoryHolyMint,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Playful Turtle Talk Game Result Card:
- * - Animated Turtle Power dial + 1–3 golden stars.
- * - Turtle vs. Sneaky Cheetah race badge.
- * - Interactive Magic Word Bubbles Adam can tap to hear Holy Moly say slowly.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ClearVoiceResultCard(
-    result: ClarityEvaluationResult,
-    onSpeakSingleWord: (String) -> Unit,
-    onTryAgain: () -> Unit,
-    onNextChallenge: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var inspectedWord by remember(result.id) {
-        mutableStateOf(result.wordResults.firstOrNull { !it.isClear } ?: result.wordResults.firstOrNull())
-    }
-
-    val scoreColor = when {
-        result.clarityScore >= 80 -> StoryHolyMint
-        result.clarityScore >= 58 -> StoryCaramelAccent
-        else -> StoryAmberGlow
-    }
-
-    val (paceEmoji, paceTitle, paceTint) = when (result.paceLabel) {
-        "TOO_FAST" -> Triple("🐆", "Sneaky Cheetah! Go Turtle Speed!", StoryCaramelAccent)
-        "SUPER_CAREFUL" -> Triple("🐢", "Super Turtle Champion!", StoryHolyMint)
-        else -> Triple("🐢", "Turtle Wins the Race!", StoryHolyMint)
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 10.dp,
-                shape = RoundedCornerShape(28.dp),
-                ambientColor = StoryCaramelShadow.copy(alpha = 0.25f),
-                spotColor = StoryCaramelShadow.copy(alpha = 0.30f)
-            )
-            .clip(RoundedCornerShape(28.dp))
-            .background(StoryCardIvory)
-            .border(1.5.dp, scoreColor.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
-            .padding(18.dp)
-            .testTag("clarity_result_card"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            TurtlePowerDial(
-                score = result.clarityScore,
-                ringColor = scoreColor
-            )
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    repeat(3) { idx ->
-                        Icon(
-                            imageVector = if (idx < result.starRating) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                            contentDescription = null,
-                            tint = if (idx < result.starRating) VibrantYellow else StoryHairlineSand,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "+${result.starsEarned} ★",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = StoryForestDeep
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(paceTint.copy(alpha = 0.16f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text(text = paceEmoji, fontSize = 14.sp)
-                    Text(
-                        text = paceTitle,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = StoryForestInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Text(
-                    text = result.paceFeedback,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StoryMutedOlive
-                )
-            }
-        }
-
-        Text(
-            text = result.holyMolyCheer,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold,
-                lineHeight = 21.sp
-            ),
-            color = StoryForestInk
-        )
-
-        if (result.wordResults.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "MAGIC WORD BUBBLES • TAP ANY BUBBLE TO HEAR HOLY MOLY",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.6.sp
-                    ),
-                    color = StoryMutedOlive
-                )
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    result.wordResults.forEachIndexed { index, item ->
-                        MagicWordBubbleChip(
-                            item = item,
-                            isSelected = inspectedWord == item,
-                            onClick = {
-                                inspectedWord = item
-                                onSpeakSingleWord(item.word)
-                            },
-                            modifier = Modifier.testTag("clarity_word_chip_$index")
-                        )
-                    }
-                }
-
-                inspectedWord?.let { selected ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(StoryCanvasIvory)
-                            .border(1.dp, StoryHairlineSand, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = if (selected.isClear) "🫧" else "✨",
-                            fontSize = 16.sp
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${selected.word}  (${selected.syllables})",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                color = StoryForestDeep
-                            )
-                            Text(
-                                text = selected.coachTip,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = StoryMutedOlive
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(StoryRecessedSand.copy(alpha = 0.7f))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(text = "🐢", fontSize = 16.sp)
             Text(
-                text = result.mouthTip,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = StoryForestInk
+                text = if (isUnwrapped) gift.name else "Tap Your Surprise Gift!",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = StoryForestInk,
+                textAlign = TextAlign.Center
             )
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 50.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(StoryRecessedSand)
-                    .border(1.dp, StoryHairlineSand, RoundedCornerShape(18.dp))
-                    .clickable(onClick = onTryAgain)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .testTag("clarity_try_again_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Play again",
-                        tint = StoryForestDeep,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Play Again",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = StoryForestDeep
-                    )
-                }
-            }
+            Text(
+                text = if (isUnwrapped) {
+                    gift.funNote
+                } else {
+                    "Woohoo Adam! Tap the glowing gift box to open your new treasure!"
+                },
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = StoryMutedOlive,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
 
             Box(
                 modifier = Modifier
-                    .weight(1.25f)
-                    .heightIn(min = 50.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(StoryForestDeep, StoryForestMid)
                         )
                     )
-                    .clickable(onClick = onNextChallenge)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .testTag("clarity_next_phrase_button"),
+                    .clickable(onClick = if (isUnwrapped) onContinueNextLevel else onUnwrapTap)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .testTag("gift_overlay_cta"),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Next Adventure",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        text = if (isUnwrapped) "Next Level!" else "Open Gift Box!",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = StoryCardIvory
                     )
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = "Next adventure",
+                        imageVector = if (isUnwrapped) Icons.AutoMirrored.Rounded.ArrowForward else Icons.Rounded.CardGiftcard,
+                        contentDescription = null,
                         tint = StoryAmberGlow,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TurtlePowerDial(
-    score: Int,
-    ringColor: Color
-) {
-    val sweep by animateFloatAsState(
-        targetValue = (score.coerceIn(0, 100) / 100f) * 360f,
-        animationSpec = tween(durationMillis = 550),
-        label = "turtle_dial_sweep"
-    )
-    Box(
-        modifier = Modifier.size(76.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 8.dp.toPx()
-            val inset = stroke / 2f
-            drawArc(
-                color = StoryRecessedSand,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - stroke, size.height - stroke),
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = ringColor,
-                startAngle = -90f,
-                sweepAngle = sweep,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - stroke, size.height - stroke),
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "$score%",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = StoryForestDeep,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "TURTLE",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.6.sp
-                ),
-                color = StoryMutedOlive
-            )
-        }
-    }
-}
-
-@Composable
-private fun MagicWordBubbleChip(
-    item: WordClarityFeedback,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val bgColor = if (item.isClear) {
-        StoryHolyMint.copy(alpha = if (isSelected) 0.26f else 0.14f)
-    } else {
-        StoryCaramelAccent.copy(alpha = if (isSelected) 0.30f else 0.18f)
-    }
-    val borderColor = if (item.isClear) StoryHolyMint else StoryCaramelAccent
-
-    Row(
-        modifier = modifier
-            .heightIn(min = 42.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bgColor)
-            .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = borderColor.copy(alpha = if (isSelected) 0.95f else 0.50f),
-                shape = RoundedCornerShape(14.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(
-            imageVector = if (item.isClear) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.VolumeUp,
-            contentDescription = if (item.isClear) "Caught word" else "Tap to hear Holy Moly",
-            tint = if (item.isClear) StoryHolyMint else StoryForestDeep,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = item.word,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = StoryForestInk
-        )
     }
 }

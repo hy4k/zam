@@ -6,6 +6,8 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.ToneGenerator
+import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -35,7 +37,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -50,29 +51,27 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-private const val COACH_TAG = "HolyMolyPlayCoach"
-// Fast-first model ordering for low-latency live kid play:
-// gemini-3.5-flash-lite (ThinkingLevel.MINIMAL) responds in ~1-2s; automatic failover to gemini-4-hydrogen (ThinkingLevel.LOW).
-private const val COACH_FAST_MODEL = "gemini-3.5-flash-lite"
-private const val COACH_FALLBACK_MODEL = "gemini-4-hydrogen"
-private const val COACH_FAST_TIMEOUT_MS = 14_000L
-private const val COACH_FALLBACK_TIMEOUT_MS = 24_000L
+private const val MAGIC_TAG = "HolyMolyMagicEngine"
+private const val MAGIC_FAST_MODEL = "gemini-3.5-flash-lite"
+private const val MAGIC_FALLBACK_MODEL = "gemini-4-hydrogen"
+private const val MAGIC_FAST_TIMEOUT_MS = 14_000L
+private const val MAGIC_FALLBACK_TIMEOUT_MS = 24_000L
 
-private const val PREFS_ENGLISH_COACH = "adam_english_coach_prefs"
-private const val KEY_ENGLISH_PROGRESS = "adam_english_progress_json"
+private const val PREFS_MAGIC_PLAY = "adam_magic_play_prefs_v2"
+private const val KEY_MAGIC_PROGRESS = "adam_magic_progress_json"
 
 private const val CAPTURE_SAMPLE_RATE_HZ = 16_000
-private const val UPLOAD_SAMPLE_RATE_HZ = 8_000 // 2x smaller WAV payload -> much faster upload & audio tokenization
-private const val MAX_RECORD_SECONDS = 11
-private const val MIN_AUDIO_PCM_BYTES = CAPTURE_SAMPLE_RATE_HZ * 2 / 3 // ~0.33s minimum speech
-private const val VAD_SILENCE_STOP_MS = 1_050L // Auto-stop ~1.05s after Adam pauses speaking (no 2nd tap!)
-private const val VAD_MIN_SPEECH_MS = 420L
+private const val UPLOAD_SAMPLE_RATE_HZ = 8_000
+private const val MAX_RECORD_SECONDS = 10
+private const val MIN_AUDIO_PCM_BYTES = CAPTURE_SAMPLE_RATE_HZ * 2 / 3
+private const val VAD_SILENCE_STOP_MS = 1_050L
+private const val VAD_MIN_SPEECH_MS = 400L
 private const val VAD_NO_SPEECH_TIMEOUT_MS = 6_500L
 private const val VAD_CALIBRATION_MS = 180L
 
-private val COACH_TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val COACH_NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
-private val COACH_TRANSIENT_PHRASES = listOf(
+private val MAGIC_TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val MAGIC_NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val MAGIC_TRANSIENT_PHRASES = listOf(
     "unavailable",
     "overloaded",
     "high demand",
@@ -84,20 +83,18 @@ private val COACH_TRANSIENT_PHRASES = listOf(
     "deadline exceeded"
 )
 
-private val BUDDY_THINKING_LINES = listOf(
-    "Holy Moly is giggling…",
-    "Ooh, magic ears tuning in…",
-    "Catching your super words…"
+private val QUEST_THINKING_LINES = listOf(
+    "Holy Moly is zooming into your idea…",
+    "Ooh, let's see what happens next…",
+    "Opening the magic adventure path…"
 )
 
 /**
- * Playful Best-Friend Voice Engine for 6-year-old Zayn Adam powered by Holy Moly + Firebase AI Logic:
- * - Hands-free Voice Activity Detection (VAD): Adam taps once, talks naturally, and as soon as he
- *   pauses (~1.05s) Holy Moly automatically stops listening and replies immediately — no 2nd tap!
- * - Ultra-low-latency pipeline: Trims silence, downsamples speech to crisp 8kHz mono WAV (3x–4x smaller),
- *   uses `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL`) with compact schemas + automatic failover to
- *   `gemini-4-hydrogen` (`ThinkingLevel.LOW`), and pre-warms Android TTS so Holy Moly speaks instantly.
- * - Pure play, zero classroom/teacher vibe: Holy Moly reacts like an excited best friend!
+ * Dual-Game Engine for Adam's Magic Page:
+ * 1. Interactive Vocabulary Word-Matching Game with progressive levels, combo points,
+ *    collectible gift unboxing, audio word pronunciation, and AI-generated bonus levels.
+ * 2. Hands-Free Voice-Guided Story Quest Adventure where Adam speaks out loud (auto-stops
+ *    when he pauses) to steer Holy Moly through multi-step interactive quests via Firebase AI Logic.
  */
 class AdamEnglishCoachManager(
     private val appContext: Context,
@@ -105,113 +102,109 @@ class AdamEnglishCoachManager(
     private val onAwardFamilyStars: (Int) -> Unit = {}
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val _uiState = MutableStateFlow(AdamEnglishUiState())
-    val uiState: StateFlow<AdamEnglishUiState> = _uiState.asStateFlow()
+    private val _uiState = MutableStateFlow(createInitialUiState())
+    val uiState: StateFlow<AdamMagicUiState> = _uiState.asStateFlow()
 
     private val isRecordingFlag = AtomicBoolean(false)
     private var recordingJob: Job? = null
-    private var analysisJob: Job? = null
-    private var challengeGenJob: Job? = null
+    private var questTurnJob: Job? = null
+    private var levelGenJob: Job? = null
+    private var wrongFlashJob: Job? = null
     private var recordedPcmBuffer: ByteArrayOutputStream? = null
 
     @Volatile
     private var ttsEngine: TextToSpeech? = null
     @Volatile
     private var ttsReady: Boolean = false
+    @Volatile
+    private var toneGenerator: ToneGenerator? = null
 
     init {
-        // Hydrate saved stars/streak off the Main Thread
         scope.launch(Dispatchers.IO) {
-            val prefs = appContext.getSharedPreferences(PREFS_ENGLISH_COACH, Context.MODE_PRIVATE)
-            val raw = prefs.getString(KEY_ENGLISH_PROGRESS, null) ?: return@launch
-            val decoded = runCatching { json.decodeFromString<AdamEnglishProgress>(raw) }.getOrNull()
+            val prefs = appContext.getSharedPreferences(PREFS_MAGIC_PLAY, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_MAGIC_PROGRESS, null) ?: return@launch
+            val decoded = runCatching { json.decodeFromString<AdamMagicProgress>(raw) }.getOrNull()
                 ?: return@launch
             _uiState.update { it.copy(progress = decoded) }
         }
-        // Pre-warm TTS engine early so Holy Moly's very first reply speaks with zero cold-start delay
         scope.launch(Dispatchers.Main) {
             warmUpTts()
         }
+        scope.launch(Dispatchers.IO) {
+            toneGenerator = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 65) }.getOrNull()
+        }
+    }
+
+    private fun createInitialUiState(): AdamMagicUiState {
+        val firstLevel = DefaultVocabLevels.first()
+        return AdamMagicUiState(
+            wordMatch = buildFreshRound(firstLevel)
+        )
+    }
+
+    private fun buildFreshRound(level: VocabLevel): WordMatchRoundState {
+        val clueOrder = level.pairs.map { it.id }.shuffled()
+        var wordOrder = level.pairs.map { it.id }.shuffled()
+        if (wordOrder == clueOrder && wordOrder.size > 1) {
+            wordOrder = wordOrder.drop(1) + wordOrder.first()
+        }
+        return WordMatchRoundState(
+            activeLevelId = level.id,
+            shuffledClueIds = clueOrder,
+            shuffledWordIds = wordOrder,
+            lastCheerLine = "Match all ${level.pairs.size} words to unwrap your ${level.gift.emoji} gift!"
+        )
     }
 
     // =========================================================================
-    // COMPACT LOW-LATENCY JSON SCHEMAS & LAZY GEMINI MODELS
+    // COMPACT LOW-LATENCY GEMINI SCHEMAS & LAZY MODELS
     // =========================================================================
 
-    private val grammarSchema = Schema.obj(
+    private val questTurnSchema = Schema.obj(
         properties = mapOf(
-            "heard" to Schema.string(description = "Exact English words Adam spoke."),
-            "ok" to Schema.boolean(description = "True if natural English for a 6yo; false if a word needs a smooth fix."),
-            "fix" to Schema.string(description = "Smooth natural version of Adam's sentence."),
-            "reply" to Schema.string(description = "1 super short, excited best-friend sentence from Holy Moly to Adam (max 16 words). Never sound like a teacher or mention grammar!"),
-            "tip" to Schema.string(description = "Tiny playful 5-10 word friend spark (no school words!)."),
-            "bonus" to Schema.string(description = "Optional short fun superhero upgrade line (empty if not needed).")
-        )
-    )
-
-    private val claritySchema = Schema.obj(
-        properties = mapOf(
-            "heard" to Schema.string(description = "What Adam's voice sounded like."),
-            "score" to Schema.integer(description = "Speech clarity 0-100."),
-            "stars" to Schema.integer(description = "1, 2, or 3 stars (3 for >=80, 2 for 58-79, 1 for <58)."),
-            "pace" to Schema.enumeration(
-                values = listOf("JUST_RIGHT", "TOO_FAST", "SUPER_CAREFUL"),
-                description = "TOO_FAST if rushed like a cheetah, JUST_RIGHT or SUPER_CAREFUL if smooth like a turtle."
-            ),
-            "paceNote" to Schema.string(description = "Tiny 6-12 word playful turtle-vs-cheetah line."),
-            "cheer" to Schema.string(description = "1 joyful best-friend cheer from Holy Moly to Adam (max 16 words)."),
-            "tip" to Schema.string(description = "1 playful 6-12 word game tip (no clinical/school words)."),
-            "words" to Schema.array(
-                items = Schema.obj(
-                    properties = mapOf(
-                        "w" to Schema.string(description = "Target word."),
-                        "clear" to Schema.boolean(description = "True if clearly spoken."),
-                        "syl" to Schema.string(description = "Syllables like 'Spi·der·Man'.")
-                    )
-                ),
-                description = "Each word in the target sentence."
+            "heard" to Schema.string(description = "What Adam said out loud to guide Holy Moly."),
+            "reaction" to Schema.string(description = "1 super short excited best-friend cheer from Holy Moly (max 14 words) that naturally echoes Adam's idea in smooth English without ever mentioning grammar or mistakes."),
+            "scene" to Schema.string(description = "2 vivid, joyful kid-friendly sentences showing Holy Moly carrying out Adam's exact spoken idea!"),
+            "question" to Schema.string(description = "1 short exciting question asking Adam what Holy Moly should do next (or celebratory finale cheer if this is the final step)."),
+            "magicWord" to Schema.string(description = "1 cool English adventure word used in the scene (e.g. 'soared', 'tiptoed', 'sparkled')."),
+            "magicMeaning" to Schema.string(description = "Super simple 3-6 word 6-year-old meaning of the magicWord."),
+            "sparks" to Schema.array(
+                items = Schema.string(description = "Short 3-5 word playful idea starting with 1 emoji."),
+                description = "Exactly 3 short fun idea sparks for Adam's next turn (empty if finale)."
             )
         )
     )
 
-    private val freshChallengesSchema = Schema.obj(
+    private val bonusVocabLevelSchema = Schema.obj(
         properties = mapOf(
-            "challenges" to Schema.array(
+            "emoji" to Schema.string(description = "1 fun theme emoji."),
+            "title" to Schema.string(description = "Short 2-word fun theme title like 'Ocean Magic' or 'Candy Jungle'."),
+            "giftEmoji" to Schema.string(description = "1 cool toy/treasure gift emoji."),
+            "giftName" to Schema.string(description = "Fun 2-3 word gift name like 'Crystal Dragon Egg'."),
+            "giftNote" to Schema.string(description = "Short joyful 6-10 word gift unlock message for Adam."),
+            "pairs" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
-                        "emoji" to Schema.string(description = "1 fun emoji."),
-                        "targetSentence" to Schema.string(description = "Fun 6-8 word Spider-Man/Papa Pig/dino/rocket sentence."),
-                        "syllableGuide" to Schema.string(description = "Syllables separated by ' • '."),
-                        "focusSound" to Schema.string(description = "Short 2-word fun game badge."),
-                        "mouthTip" to Schema.string(description = "1 short playful cue."),
-                        "difficulty" to Schema.integer(description = "1, 2, or 3.")
+                        "word" to Schema.string(description = "1 fun age-6 English vocabulary word."),
+                        "emoji" to Schema.string(description = "1 matching clear emoji."),
+                        "clue" to Schema.string(description = "Short 2-4 word playful clue."),
+                        "example" to Schema.string(description = "Short 5-8 word fun sentence using the word.")
                     )
                 ),
-                description = "Exactly 3 fun adventure sentences."
+                description = "Exactly 5 distinct kid-friendly vocabulary pairs."
             )
         )
     )
 
-    private fun buddyPlaySystemInstruction(): String = """
-        You are HOLY MOLY — the goofy, loving, super excited best friend of 6-year-old ZAYN ADAM!
-        Adam loves Spider-Man, Papa Pig, dinosaurs, space rockets, and Vapi & Ummi.
-        CRITICAL RULE: NEVER sound like a teacher, school, or parent correcting homework. NEVER use words like "grammar", "correct", "mistake", "wrong", "verb", or "rule".
-        You are just his buddy playing a fun talking game!
-        - Transcribe Adam's EXACT spoken words in `heard`.
-        - If his English sounds natural (`ok = true`): cheer excitedly like a best friend ("Woohoo Adam! That rocket sounds epic!") and suggest a fun `bonus` line.
-        - If a word was off (like "goed", "he don't", "Spider-Man are fast", missing "is/a"): set `ok = false`, put the smooth natural version in `fix`, and react enthusiastically to his cool idea FIRST before playfully inviting him to say it the superhero way (e.g., "Haha awesome Adam! Say it like a hero with me: 'Spider-Man went fast!'").
-        - Keep EVERY string super brief so you reply lightning fast!
-        - If silent or only noise, set `ok = false`, `heard = ""`, and playfully say "Whoa my magic ears missed that, Adam! Tell me again!"
-    """.trimIndent()
-
-    private fun turtleTalkSystemInstruction(): String = """
-        You are HOLY MOLY — 6-year-old ZAYN ADAM's playful best friend playing the "Turtle Talk" game!
-        Adam talks super fast when excited, so in this game you pretend a sneaky Cheetah tries to rush his words while Super Turtle helps every word pop out bright and clear!
-        CRITICAL RULE: NEVER sound like a teacher or speech therapist. NEVER mention "pronunciation", "articulation", or "clarity test". Just be a cheering buddy!
-        - Listen to Adam's REAL audio saying the target sentence.
-        - Mark each target word honestly (`clear = true` if crisp, `false` if rushed/blurred).
-        - Set `pace` to `TOO_FAST` if he zoomed like a cheetah, or `JUST_RIGHT`/`SUPER_CAREFUL` if smooth like a turtle.
-        - Keep EVERY string ultra-short, cheerful, and playful!
+    private fun questSystemInstruction(): String = """
+        You are HOLY MOLY — the goofy, brave, super excited best friend of 6-year-old ZAYN ADAM on an interactive voice adventure quest!
+        Adam loves Spider-Man, Papa Pig, dinosaurs, space rockets, magic wands, and Vapi & Ummi.
+        RULES:
+        - Listen to Adam's spoken voice command (`heard`) and ALWAYS make his exact creative idea happen in the story!
+        - NEVER act like a teacher or mention grammar, spelling, or mistakes. If Adam spoke a word slightly differently (e.g., "we flied"), just naturally and joyfully echo the smooth English word inside your excited cheer ("Woohoo! We FLEW right over the bridge!").
+        - Keep every sentence short, vivid, hilarious, and magical so you reply lightning fast!
+        - If this is the FINAL step (step 4 of 4), give a triumphant, heartwarming quest victory ending celebrating Adam as the hero!
+        - If the audio was completely silent, playfully giggle ("Whoa, a ticklish breeze blew by! Tell me your hero move again, Adam!") and keep the adventure right where it is.
     """.trimIndent()
 
     private fun createSchemaModel(
@@ -233,123 +226,46 @@ class AdamEnglishCoachManager(
         systemInstruction = content { text(systemPrompt) }
     )
 
-    private val fastGrammarModel by lazy {
-        createSchemaModel(COACH_FAST_MODEL, ThinkingLevel.MINIMAL, grammarSchema, buddyPlaySystemInstruction(), maxTokens = 1024)
+    private val fastQuestModel by lazy {
+        createSchemaModel(MAGIC_FAST_MODEL, ThinkingLevel.MINIMAL, questTurnSchema, questSystemInstruction(), maxTokens = 1024)
     }
-    private val fallbackGrammarModel by lazy {
-        createSchemaModel(COACH_FALLBACK_MODEL, ThinkingLevel.LOW, grammarSchema, buddyPlaySystemInstruction(), maxTokens = 2048)
-    }
-
-    private val fastClarityModel by lazy {
-        createSchemaModel(COACH_FAST_MODEL, ThinkingLevel.MINIMAL, claritySchema, turtleTalkSystemInstruction(), maxTokens = 1536)
-    }
-    private val fallbackClarityModel by lazy {
-        createSchemaModel(COACH_FALLBACK_MODEL, ThinkingLevel.LOW, claritySchema, turtleTalkSystemInstruction(), maxTokens = 2048)
+    private val fallbackQuestModel by lazy {
+        createSchemaModel(MAGIC_FALLBACK_MODEL, ThinkingLevel.LOW, questTurnSchema, questSystemInstruction(), maxTokens = 2048)
     }
 
-    private val fastChallengeGenModel by lazy {
+    private val fastLevelGenModel by lazy {
         createSchemaModel(
-            COACH_FAST_MODEL,
+            MAGIC_FAST_MODEL,
             ThinkingLevel.MINIMAL,
-            freshChallengesSchema,
-            "Create 3 super fun 6-to-8 word adventure lines for 6-year-old Zayn Adam starring Spider-Man, Papa Pig, dinosaurs, or rockets.",
+            bonusVocabLevelSchema,
+            "Create a super fun, age-6 English vocabulary matching level with 5 crystal-clear emoji-to-word pairs and a cool surprise toy gift for Zayn Adam.",
             maxTokens = 1536
         )
     }
-    private val fallbackChallengeGenModel by lazy {
+    private val fallbackLevelGenModel by lazy {
         createSchemaModel(
-            COACH_FALLBACK_MODEL,
+            MAGIC_FALLBACK_MODEL,
             ThinkingLevel.LOW,
-            freshChallengesSchema,
-            "Create 3 super fun 6-to-8 word adventure lines for 6-year-old Zayn Adam starring Spider-Man, Papa Pig, dinosaurs, or rockets.",
+            bonusVocabLevelSchema,
+            "Create a super fun, age-6 English vocabulary matching level with 5 crystal-clear emoji-to-word pairs and a cool surprise toy gift for Zayn Adam.",
             maxTokens = 2048
         )
     }
 
     // =========================================================================
-    // UI ACTIONS & STATE SELECTION
+    // MODE & AUDIO CONTROLS
     // =========================================================================
 
-    fun selectMode(mode: EnglishCoachMode) {
+    fun selectMode(mode: MagicPlayMode) {
         if (_uiState.value.isRecording) cancelRecording()
-        stopCoachSpeech()
-        _uiState.update {
-            it.copy(
-                activeMode = mode,
-                errorMessage = null
-            )
-        }
+        stopVoice()
+        _uiState.update { it.copy(activeMode = mode, errorMessage = null) }
     }
 
-    fun selectGrammarMission(mission: GrammarMissionPrompt) {
-        _uiState.update {
-            it.copy(
-                selectedMission = mission,
-                retryTargetSentence = null,
-                errorMessage = null
-            )
-        }
-    }
-
-    fun updateTypedSentenceDraft(text: String) {
-        _uiState.update { it.copy(typedSentenceDraft = text.take(180)) }
-    }
-
-    fun startRetryMagicSentence(targetSentence: String) {
-        stopCoachSpeech()
-        _uiState.update {
-            it.copy(
-                retryTargetSentence = targetSentence,
-                errorMessage = null
-            )
-        }
-        // Start hands-free listening immediately on that single tap so Adam never needs a 2nd tap!
-        startRecording()
-    }
-
-    fun clearRetryTarget() {
-        _uiState.update { it.copy(retryTargetSentence = null) }
-    }
-
-    fun selectClarityCategory(category: ClarityDrillCategory) {
-        if (_uiState.value.isRecording) cancelRecording()
-        stopCoachSpeech()
-        _uiState.update { state ->
-            val firstInCategory = state.clarityChallenges.firstOrNull { it.categoryName == category.name }
-            state.copy(
-                selectedClarityCategory = category,
-                selectedClarityChallengeId = firstInCategory?.id ?: state.selectedClarityChallengeId,
-                latestClarityResult = null,
-                errorMessage = null
-            )
-        }
-    }
-
-    fun selectClarityChallenge(challengeId: String) {
-        if (_uiState.value.isRecording) cancelRecording()
-        stopCoachSpeech()
-        _uiState.update {
-            it.copy(
-                selectedClarityChallengeId = challengeId,
-                latestClarityResult = null,
-                errorMessage = null
-            )
-        }
-    }
-
-    fun nextClarityChallenge() {
-        val state = _uiState.value
-        val list = state.filteredClarityChallenges
-        if (list.isEmpty()) return
-        val idx = list.indexOfFirst { it.id == state.selectedClarityChallengeId }
-        val next = list[(idx + 1) % list.size]
-        selectClarityChallenge(next.id)
-    }
-
-    fun toggleAutoSpeakCoach() {
-        val next = !_uiState.value.autoSpeakCoach
-        if (!next) stopCoachSpeech()
-        _uiState.update { it.copy(autoSpeakCoach = next) }
+    fun toggleSoundEnabled() {
+        val next = !_uiState.value.soundEnabled
+        if (!next) stopVoice()
+        _uiState.update { it.copy(soundEnabled = next) }
     }
 
     fun clearError() {
@@ -357,13 +273,371 @@ class AdamEnglishCoachManager(
     }
 
     // =========================================================================
+    // FEATURE 1: WORD MATCH MINI-GAME LOGIC (LEVELS, POINTS, COMBOS, GIFTS)
+    // =========================================================================
+
+    fun selectVocabLevel(levelId: String) {
+        val level = _uiState.value.levels.firstOrNull { it.id == levelId } ?: return
+        stopVoice()
+        _uiState.update {
+            it.copy(
+                wordMatch = buildFreshRound(level),
+                errorMessage = null
+            )
+        }
+    }
+
+    fun replayActiveLevel() {
+        selectVocabLevel(_uiState.value.activeLevel.id)
+    }
+
+    fun advanceToNextLevel() {
+        val state = _uiState.value
+        val idx = state.levels.indexOfFirst { it.id == state.activeLevel.id }
+        val nextLevel = state.levels.getOrNull(idx + 1) ?: state.levels.first()
+        selectVocabLevel(nextLevel.id)
+    }
+
+    fun tapClueTile(pairId: String) {
+        val state = _uiState.value
+        val round = state.wordMatch
+        if (pairId in round.matchedIds || round.pendingGiftToUnwrap != null) return
+
+        val pair = state.activeLevel.pairs.firstOrNull { it.id == pairId } ?: return
+        if (state.soundEnabled) {
+            speakText(pair.clue, slow = false)
+        }
+
+        val currentWord = round.selectedWordId
+        if (currentWord != null) {
+            evaluateTileMatch(clueId = pairId, wordId = currentWord)
+        } else {
+            _uiState.update {
+                it.copy(
+                    wordMatch = it.wordMatch.copy(
+                        selectedClueId = pairId,
+                        wrongPair = null,
+                        hintedPairId = null
+                    )
+                )
+            }
+        }
+    }
+
+    fun tapWordTile(pairId: String) {
+        val state = _uiState.value
+        val round = state.wordMatch
+        if (pairId in round.matchedIds || round.pendingGiftToUnwrap != null) return
+
+        val pair = state.activeLevel.pairs.firstOrNull { it.id == pairId } ?: return
+        if (state.soundEnabled) {
+            speakText(pair.word, slow = true)
+        }
+
+        val currentClue = round.selectedClueId
+        if (currentClue != null) {
+            evaluateTileMatch(clueId = currentClue, wordId = pairId)
+        } else {
+            _uiState.update {
+                it.copy(
+                    wordMatch = it.wordMatch.copy(
+                        selectedWordId = pairId,
+                        wrongPair = null,
+                        hintedPairId = null
+                    )
+                )
+            }
+        }
+    }
+
+    fun useHintWand() {
+        val state = _uiState.value
+        val unmatched = state.activeLevel.pairs.firstOrNull { it.id !in state.wordMatch.matchedIds } ?: return
+        playSoundEffect(SoundCue.HINT)
+        _uiState.update {
+            it.copy(
+                wordMatch = it.wordMatch.copy(
+                    hintedPairId = unmatched.id,
+                    selectedClueId = null,
+                    selectedWordId = null,
+                    lastCheerLine = "Magic Wand glowing! Match ${unmatched.emoji} with \"${unmatched.word}\"!"
+                )
+            )
+        }
+        if (state.soundEnabled) {
+            speakText(unmatched.word, slow = true)
+        }
+    }
+
+    fun unwrapPendingGift() {
+        val state = _uiState.value
+        val gift = state.wordMatch.pendingGiftToUnwrap ?: return
+        playSoundEffect(SoundCue.GIFT_UNWRAP)
+        val alreadyHad = state.progress.unlockedGifts.any { it.id == gift.id }
+        val bonusPoints = if (alreadyHad) 40 else 75
+        val updatedProgress = saveProgressLocked(
+            pointsDelta = bonusPoints,
+            starsDelta = 15,
+            unlockedGift = gift
+        )
+        _uiState.update {
+            it.copy(
+                progress = updatedProgress,
+                wordMatch = it.wordMatch.copy(giftUnwrapped = true)
+            )
+        }
+        if (state.soundEnabled) {
+            speakText("Woohoo Adam! You unlocked the ${gift.name}! ${gift.funNote}", slow = false)
+        }
+    }
+
+    fun dismissGiftCelebrationAndAdvance() {
+        val state = _uiState.value
+        val idx = state.levels.indexOfFirst { it.id == state.activeLevel.id }
+        val nextLevel = state.levels.getOrNull(idx + 1)
+        if (nextLevel != null) {
+            selectVocabLevel(nextLevel.id)
+        } else {
+            _uiState.update {
+                it.copy(
+                    wordMatch = it.wordMatch.copy(
+                        pendingGiftToUnwrap = null,
+                        giftUnwrapped = false
+                    )
+                )
+            }
+        }
+    }
+
+    private fun evaluateTileMatch(clueId: String, wordId: String) {
+        val state = _uiState.value
+        val level = state.activeLevel
+        val round = state.wordMatch
+
+        if (clueId == wordId) {
+            val matchedPair = level.pairs.firstOrNull { it.id == clueId } ?: return
+            val nextCombo = round.comboCount + 1
+            val earnedPts = 25 + ((nextCombo - 1).coerceAtMost(4) * 10)
+            val nextMatched = round.matchedIds + clueId
+            val isLevelDone = nextMatched.size >= level.pairs.size
+
+            playSoundEffect(if (isLevelDone) SoundCue.LEVEL_WIN else SoundCue.MATCH)
+
+            val updatedProgress = saveProgressLocked(
+                pointsDelta = earnedPts,
+                starsDelta = if (isLevelDone) 12 else 3,
+                completedLevelId = if (isLevelDone) level.id else null,
+                comboCandidate = nextCombo
+            )
+
+            _uiState.update { current ->
+                current.copy(
+                    progress = updatedProgress,
+                    wordMatch = current.wordMatch.copy(
+                        selectedClueId = null,
+                        selectedWordId = null,
+                        matchedIds = nextMatched,
+                        wrongPair = null,
+                        hintedPairId = null,
+                        comboCount = nextCombo,
+                        roundPoints = current.wordMatch.roundPoints + earnedPts,
+                        lastCheerLine = if (isLevelDone) {
+                            "Level Complete! Tap your surprise gift box! 🎁"
+                        } else {
+                            "Awesome! ${matchedPair.emoji} ${matchedPair.word}! (+$earnedPts pts)"
+                        },
+                        pendingGiftToUnwrap = if (isLevelDone) level.gift else null,
+                        giftUnwrapped = false
+                    )
+                )
+            }
+
+            if (state.soundEnabled) {
+                val line = if (isLevelDone) {
+                    "Woohoo Adam! You matched every word! Tap your surprise gift!"
+                } else {
+                    "${matchedPair.word}! ${matchedPair.exampleLine}"
+                }
+                speakText(line, slow = false)
+            }
+        } else {
+            playSoundEffect(SoundCue.OOPS)
+            _uiState.update { current ->
+                current.copy(
+                    wordMatch = current.wordMatch.copy(
+                        selectedClueId = null,
+                        selectedWordId = null,
+                        wrongPair = clueId to wordId,
+                        comboCount = 0,
+                        mistakesCount = current.wordMatch.mistakesCount + 1,
+                        lastCheerLine = "Ooh close one! Try matching another word!"
+                    )
+                )
+            }
+            wrongFlashJob?.cancel()
+            wrongFlashJob = scope.launch {
+                delay(520L)
+                _uiState.update { it.copy(wordMatch = it.wordMatch.copy(wrongPair = null)) }
+            }
+        }
+    }
+
+    /**
+     * Generates a brand-new AI Vocabulary Level + Collectible Gift via Firebase AI Logic!
+     */
+    fun generateBonusVocabLevel() {
+        if (_uiState.value.isGeneratingLevel) return
+        val existingTitles = _uiState.value.levels.joinToString(", ") { it.title }
+        val nextLevelNum = _uiState.value.levels.size + 1
+
+        levelGenJob?.cancel()
+        levelGenJob = scope.launch {
+            _uiState.update { it.copy(isGeneratingLevel = true, errorMessage = null) }
+            try {
+                val prompt = "Create Level $nextLevelNum for 6-year-old Zayn Adam with a brand-new fun theme NOT in [$existingTitles]. Include 5 vivid English vocabulary word pairs and 1 exciting toy gift."
+                val rawJson = runWithMagicFallback(fastLevelGenModel, fallbackLevelGenModel) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(prompt).collect { chunk ->
+                        chunk.text?.let { if (it.isNotEmpty()) buffer.append(it) }
+                    }
+                    buffer.toString()
+                }
+
+                val root = JSONObject(rawJson)
+                val arr = root.optJSONArray("pairs")
+                val pairs = buildList {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val w = obj.optString("word", "").trim()
+                            if (w.isNotBlank()) {
+                                add(
+                                    VocabWordPair(
+                                        id = "gen_${UUID.randomUUID().toString().take(6)}_$i",
+                                        word = w,
+                                        emoji = obj.optString("emoji", "✨").trim().ifBlank { "✨" },
+                                        clue = obj.optString("clue", "Fun magic word").trim(),
+                                        exampleLine = obj.optString("example", "What a cool $w!").trim()
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (pairs.size >= 4) {
+                    val newLevelId = "lvl_ai_${UUID.randomUUID().toString().take(6)}"
+                    val newLevel = VocabLevel(
+                        levelNumber = nextLevelNum,
+                        id = newLevelId,
+                        emoji = root.optString("emoji", "🌟").trim().ifBlank { "🌟" },
+                        title = root.optString("title", "Magic World").trim().ifBlank { "Magic World" },
+                        themeTag = "Level $nextLevelNum",
+                        pairs = pairs.take(5),
+                        gift = MagicGiftReward(
+                            id = "gift_ai_${UUID.randomUUID().toString().take(6)}",
+                            emoji = root.optString("giftEmoji", "🎁").trim().ifBlank { "🎁" },
+                            name = root.optString("giftName", "Golden Mystery Toy").trim(),
+                            funNote = root.optString("giftNote", "A super special prize for Adam!").trim(),
+                            unlockedAtLevel = nextLevelNum
+                        )
+                    )
+                    _uiState.update { state ->
+                        state.copy(
+                            isGeneratingLevel = false,
+                            levels = state.levels + newLevel,
+                            wordMatch = buildFreshRound(newLevel)
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingLevel = false,
+                            errorMessage = "Couldn't cook up a new level just now. Tap to try again!"
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(MAGIC_TAG, "Generating bonus level failed", e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingLevel = false,
+                        errorMessage = formatFriendlyAiError(e, "Couldn't create a new word level right now.")
+                    )
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // FEATURE 2: VOICE-GUIDED STORY QUEST ADVENTURE
+    // =========================================================================
+
+    fun selectStoryQuest(questId: String) {
+        val quest = DefaultStoryQuests.firstOrNull { it.id == questId } ?: return
+        if (_uiState.value.isRecording) cancelRecording()
+        stopVoice()
+        val opening = quest.toOpeningBeat()
+        _uiState.update {
+            it.copy(
+                storyQuest = StoryQuestState(
+                    selectedQuestId = quest.id,
+                    currentStep = 1,
+                    totalSteps = 4,
+                    beats = listOf(opening),
+                    questCompleted = false,
+                    totalQuestPoints = 0
+                ),
+                errorMessage = null
+            )
+        }
+        if (_uiState.value.soundEnabled) {
+            speakText("${opening.storyScene} ${opening.nextQuestion}", slow = false)
+        }
+    }
+
+    fun restartActiveQuest() {
+        selectStoryQuest(_uiState.value.storyQuest.selectedQuestId)
+    }
+
+    fun updateQuestTypedDraft(text: String) {
+        _uiState.update {
+            it.copy(storyQuest = it.storyQuest.copy(typedCommandDraft = text.take(160)))
+        }
+    }
+
+    fun submitTypedQuestGuide() {
+        val text = _uiState.value.storyQuest.typedCommandDraft.trim()
+        if (text.isEmpty() || _uiState.value.isThinking) return
+        _uiState.update { it.copy(storyQuest = it.storyQuest.copy(typedCommandDraft = "")) }
+        advanceQuestWithGuide(wavBytes = null, spokenText = text)
+    }
+
+    fun submitSparkIdea(spark: String) {
+        if (_uiState.value.isThinking) return
+        val clean = spark.replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), "").trim()
+        advanceQuestWithGuide(wavBytes = null, spokenText = clean)
+    }
+
+    fun speakQuestSceneNow() {
+        val beat = _uiState.value.storyQuest.latestBeat
+        speakText("${beat.storyScene} ${beat.nextQuestion}", slow = false)
+    }
+
+    fun speakMagicWordSlowly(word: String) {
+        speakText(word, slow = true)
+    }
+
+    // =========================================================================
     // HANDS-FREE VOICE CAPTURE WITH SMART PAUSE AUTO-STOP (VAD)
     // =========================================================================
 
     @SuppressLint("MissingPermission")
-    fun startRecording() {
-        if (isRecordingFlag.get() || _uiState.value.isAnalyzing) return
-        stopCoachSpeech()
+    fun startQuestVoiceListening() {
+        if (isRecordingFlag.get() || _uiState.value.isThinking) return
+        stopVoice()
 
         val minBuf = AudioRecord.getMinBufferSize(
             CAPTURE_SAMPLE_RATE_HZ,
@@ -372,7 +646,7 @@ class AdamEnglishCoachManager(
         )
         if (minBuf <= 0) {
             _uiState.update {
-                it.copy(errorMessage = "Oops! Mic isn't ready right now. You can type a fun message below!")
+                it.copy(errorMessage = "Mic isn't ready right now. Tap an idea spark or type below!")
             }
             return
         }
@@ -391,7 +665,7 @@ class AdamEnglishCoachManager(
         if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
             runCatching { recorder?.release() }
             _uiState.update {
-                it.copy(errorMessage = "Couldn't wake up the mic. Check mic permission and tap Holy Moly again!")
+                it.copy(errorMessage = "Couldn't wake up the mic. Check mic permission and tap again!")
             }
             return
         }
@@ -413,8 +687,7 @@ class AdamEnglishCoachManager(
         recordingJob?.cancel()
         recordingJob = scope.launch(Dispatchers.IO) {
             val startMs = System.currentTimeMillis()
-            // 640 samples @ 16kHz = 40ms snappy VAD frames
-            val chunk = ShortArray(640)
+            val chunk = ShortArray(640) // 40ms frames
             val byteChunk = ByteArray(chunk.size * 2)
 
             var ambientSum = 0.0
@@ -462,14 +735,12 @@ class AdamEnglishCoachManager(
                                 if (!hasSpeech) {
                                     hasSpeech = true
                                     firstSpeechMs = nowMs
-                                    // Keep ~280ms pre-roll so the first syllable is never clipped
                                     val preRollBytes = (CAPTURE_SAMPLE_RATE_HZ * 2 * 280 / 1000) and 0xFFFFFFFE.toInt()
                                     speechStartByte = max(0, beforeWritePos - preRollBytes)
                                 }
                                 lastVoiceMs = nowMs
                                 speechEndByte = pcmOut.size()
                             } else if (!hasSpeech) {
-                                // Smoothly adapt background floor while waiting
                                 ambientNoiseFloor = (ambientNoiseFloor * 0.94 + rmsNorm * 0.06).coerceIn(0.012, 0.14)
                             }
                         }
@@ -483,7 +754,6 @@ class AdamEnglishCoachManager(
                             )
                         }
 
-                        // HANDS-FREE AUTO-STOP #1: Adam finished speaking and paused ~1.05s!
                         if (hasSpeech &&
                             (nowMs - firstSpeechMs) >= VAD_MIN_SPEECH_MS &&
                             (nowMs - lastVoiceMs) >= VAD_SILENCE_STOP_MS
@@ -493,14 +763,12 @@ class AdamEnglishCoachManager(
                             break
                         }
 
-                        // HANDS-FREE AUTO-STOP #2: Nobody spoke within 6.5s
                         if (!hasSpeech && elapsedMs >= VAD_NO_SPEECH_TIMEOUT_MS) {
                             timedOutWithoutSpeech = true
                             isRecordingFlag.set(false)
                             break
                         }
 
-                        // Safety cap at MAX_RECORD_SECONDS
                         if (elapsedSec >= MAX_RECORD_SECONDS) {
                             autoSubmit = hasSpeech
                             timedOutWithoutSpeech = !hasSpeech
@@ -514,7 +782,7 @@ class AdamEnglishCoachManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(COACH_TAG, "Audio capture error", e)
+                Log.e(MAGIC_TAG, "Quest audio capture error", e)
             } finally {
                 runCatching {
                     if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
@@ -530,19 +798,19 @@ class AdamEnglishCoachManager(
                 if (timedOutWithoutSpeech) {
                     recordedPcmBuffer = null
                     _uiState.update {
-                        it.copy(errorMessage = "Holy Moly didn't hear you yet! Tap the mic and tell me your idea!")
+                        it.copy(errorMessage = "Holy Moly didn't hear your command yet! Tap and tell me what to do!")
                     }
                 } else if (autoSubmit) {
                     val fullPcm = pcmOut.toByteArray()
                     recordedPcmBuffer = null
                     val trimmedPcm = trimSpeechWindow(fullPcm, speechStartByte, speechEndByte)
-                    submitRecordedAudio(trimmedPcm)
+                    submitQuestAudio(trimmedPcm)
                 }
             }
         }
     }
 
-    fun stopRecordingAndEvaluate() {
+    fun stopQuestVoiceNow() {
         if (!isRecordingFlag.get()) return
         isRecordingFlag.set(false)
         val jobToJoin = recordingJob
@@ -551,7 +819,7 @@ class AdamEnglishCoachManager(
             val pcmBytes = recordedPcmBuffer?.toByteArray() ?: ByteArray(0)
             recordedPcmBuffer = null
             if (pcmBytes.isNotEmpty()) {
-                submitRecordedAudio(pcmBytes)
+                submitQuestAudio(pcmBytes)
             }
         }
     }
@@ -568,7 +836,6 @@ class AdamEnglishCoachManager(
 
     private fun trimSpeechWindow(fullPcm: ByteArray, startByte: Int, endByte: Int): ByteArray {
         if (fullPcm.size <= MIN_AUDIO_PCM_BYTES || endByte <= startByte) return fullPcm
-        // Keep ~240ms tail padding so final consonants (-t, -d, -s) are crystal clear
         val tailPadBytes = (CAPTURE_SAMPLE_RATE_HZ * 2 * 240 / 1000) and 0xFFFFFFFE.toInt()
         val safeStart = startByte.coerceIn(0, fullPcm.size - 2) and 0xFFFFFFFE.toInt()
         val safeEnd = min(fullPcm.size, endByte + tailPadBytes) and 0xFFFFFFFE.toInt()
@@ -576,61 +843,45 @@ class AdamEnglishCoachManager(
         return fullPcm.copyOfRange(safeStart, safeEnd)
     }
 
-    private fun submitRecordedAudio(pcmBytes: ByteArray) {
+    private fun submitQuestAudio(pcmBytes: ByteArray) {
         if (pcmBytes.size < MIN_AUDIO_PCM_BYTES) {
             _uiState.update {
-                it.copy(errorMessage = "Whoa, that was super fast! Tap and tell Holy Moly your whole idea!")
+                it.copy(errorMessage = "Super quick! Tap and tell Holy Moly your adventure idea!")
             }
             return
         }
-        // Downsample 16kHz -> 8kHz mono (2x smaller payload, still crisp for voice -> much lower latency!)
         val compactPcm = downsample16kTo8k(pcmBytes)
         val wavBytes = encodePcm16ToWav(compactPcm, UPLOAD_SAMPLE_RATE_HZ)
-        when (_uiState.value.activeMode) {
-            EnglishCoachMode.GRAMMAR_HERO -> evaluateGrammarAudio(wavBytes)
-            EnglishCoachMode.CLEAR_VOICE -> evaluateClarityAudio(wavBytes)
-        }
+        advanceQuestWithGuide(wavBytes = wavBytes, spokenText = null)
     }
 
-    // =========================================================================
-    // FEATURE 1: SAY & PLAY (PLAYFUL BUDDY GRAMMAR GAME)
-    // =========================================================================
+    private fun advanceQuestWithGuide(wavBytes: ByteArray?, spokenText: String?) {
+        val questState = _uiState.value.storyQuest
+        val quest = questState.activeQuest
+        val nextStep = (questState.currentStep + 1).coerceAtMost(questState.totalSteps)
+        val isFinalStep = nextStep >= questState.totalSteps
+        val recentStoryContext = questState.beats.takeLast(2).joinToString(" ") { it.storyScene }
 
-    fun submitTypedGrammarSentence() {
-        val sentence = _uiState.value.typedSentenceDraft.trim()
-        if (sentence.isEmpty() || _uiState.value.isAnalyzing) return
-        _uiState.update { it.copy(typedSentenceDraft = "") }
-        evaluateGrammarInternal(wavBytes = null, typedSentence = sentence)
-    }
-
-    private fun evaluateGrammarAudio(wavBytes: ByteArray) {
-        evaluateGrammarInternal(wavBytes = wavBytes, typedSentence = null)
-    }
-
-    private fun evaluateGrammarInternal(wavBytes: ByteArray?, typedSentence: String?) {
-        val state = _uiState.value
-        val mission = state.selectedMission
-        val retryTarget = state.retryTargetSentence
-
-        analysisJob?.cancel()
-        analysisJob = scope.launch {
+        questTurnJob?.cancel()
+        questTurnJob = scope.launch {
             _uiState.update {
                 it.copy(
-                    isAnalyzing = true,
-                    analyzingHint = BUDDY_THINKING_LINES.random(),
+                    isThinking = true,
+                    thinkingHint = QUEST_THINKING_LINES.random(),
                     errorMessage = null
                 )
             }
             try {
                 val promptText = buildString {
-                    append("Topic: ${mission.title}. ")
-                    if (!retryTarget.isNullOrBlank()) {
-                        append("Adam is echoing the fun line: \"$retryTarget\". ")
+                    append("Quest: ${quest.title}. Step $nextStep of ${questState.totalSteps}. ")
+                    append("So far: $recentStoryContext ")
+                    if (isFinalStep) {
+                        append("THIS IS THE GRAND FINALE! Wrap up the quest happily and celebrate Adam winning the ${quest.rewardGift.name}! ")
                     }
                     if (wavBytes != null) {
-                        append("Listen to Adam's audio and reply as his best friend Holy Moly in JSON.")
+                        append("Listen to Adam's spoken voice command and continue Holy Moly's quest in JSON.")
                     } else {
-                        append("Adam said: \"${typedSentence.orEmpty()}\". Reply as his best friend Holy Moly in JSON.")
+                        append("Adam guided Holy Moly: \"${spokenText.orEmpty()}\". Continue the quest in JSON.")
                     }
                 }
 
@@ -641,7 +892,7 @@ class AdamEnglishCoachManager(
                     text(promptText)
                 }
 
-                val rawJson = runWithCoachFallback(fastGrammarModel, fallbackGrammarModel) { model ->
+                val rawJson = runWithMagicFallback(fastQuestModel, fallbackQuestModel) { model ->
                     val buffer = StringBuilder()
                     model.generateContentStream(requestContent).collect { chunk ->
                         chunk.text?.let { if (it.isNotEmpty()) buffer.append(it) }
@@ -652,317 +903,101 @@ class AdamEnglishCoachManager(
                 if (rawJson.isBlank()) {
                     _uiState.update {
                         it.copy(
-                            isAnalyzing = false,
-                            errorMessage = "Holy Moly missed that! Tap and tell me again!"
+                            isThinking = false,
+                            errorMessage = "Holy Moly didn't catch that! Tap and tell me your move!"
                         )
                     }
                     return@launch
                 }
 
                 val root = JSONObject(rawJson)
-                val heard = root.optString("heard", typedSentence.orEmpty()).trim()
-                val isCorrect = root.optBoolean("ok", false) && heard.isNotBlank()
-                val corrected = root.optString("fix", heard).trim().ifBlank { heard }
-                val reply = root.optString("reply", "").trim().ifBlank {
-                    if (isCorrect) "Woohoo Adam! That sounded awesome!"
-                    else "Haha cool idea Adam! Try saying it with me!"
-                }
-                val ruleTip = root.optString("tip", "").trim()
-                val bonus = root.optString("bonus", "").trim()
+                val heard = root.optString("heard", spokenText.orEmpty()).trim()
+                val reaction = root.optString("reaction", "Woohoo Adam, awesome move!").trim()
+                val scene = root.optString("scene", "").trim()
+                val question = root.optString(
+                    "question",
+                    if (isFinalStep) "You won the quest, Captain Adam!" else "What should Holy Moly do next?"
+                ).trim()
+                val magicWord = root.optString("magicWord", "zoomed").trim()
+                val magicMeaning = root.optString("magicMeaning", "moved super fast").trim()
 
-                val isRetryWin = !retryTarget.isNullOrBlank() && isCorrect
-                val earnedStars = when {
-                    heard.isBlank() -> 0
-                    isRetryWin -> 10
-                    isCorrect -> 15
-                    else -> 5
-                }
-
-                val result = GrammarEvaluationResult(
-                    id = "gram_${UUID.randomUUID().toString().take(8)}",
-                    heardSentence = heard.ifBlank { "(My magic ears missed that!)" },
-                    isGrammarCorrect = isCorrect,
-                    correctedSentence = corrected,
-                    holyMolyReply = reply,
-                    simpleRuleTip = ruleTip,
-                    upgradedBonusSentence = bonus,
-                    starsEarned = earnedStars,
-                    isRetrySuccess = isRetryWin,
-                    usedAudio = wavBytes != null
-                )
-
-                val updatedProgress = updateProgressLocked(
-                    starsDelta = earnedStars,
-                    wonGrammar = isCorrect,
-                    resetStreak = !isCorrect && heard.isNotBlank() && retryTarget.isNullOrBlank()
-                )
-
-                _uiState.update { current ->
-                    val nextRecent = if (heard.isNotBlank()) {
-                        (listOf(result) + current.recentGrammarWins).take(6)
-                    } else {
-                        current.recentGrammarWins
+                val sparksArr = root.optJSONArray("sparks")
+                val sparks = buildList {
+                    if (sparksArr != null) {
+                        for (i in 0 until sparksArr.length()) {
+                            val s = sparksArr.optString(i, "").trim()
+                            if (s.isNotEmpty()) add(s)
+                        }
                     }
-                    current.copy(
-                        isAnalyzing = false,
-                        progress = updatedProgress,
-                        latestGrammarResult = result,
-                        recentGrammarWins = nextRecent,
-                        retryTargetSentence = if (isCorrect) null else current.retryTargetSentence,
-                        celebrationBurstId = if (isCorrect) System.currentTimeMillis() else current.celebrationBurstId,
-                        errorMessage = null
-                    )
                 }
 
-                if (_uiState.value.autoSpeakCoach) {
-                    val spokenFeedback = if (isCorrect) {
-                        reply
-                    } else if (corrected.isNotBlank() && heard.isNotBlank() && !reply.contains(corrected, ignoreCase = true)) {
-                        "$reply $corrected"
-                    } else {
-                        reply
-                    }
-                    speakCoachFeedback(spokenFeedback, slow = false)
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(COACH_TAG, "Buddy voice reply timed out", e)
-                _uiState.update {
-                    it.copy(
-                        isAnalyzing = false,
-                        errorMessage = "Holy Moly got distracted by a butterfly! Tap and tell me again!"
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(COACH_TAG, "Buddy evaluation failed", e)
-                _uiState.update {
-                    it.copy(
-                        isAnalyzing = false,
-                        errorMessage = formatFriendlyAiError(e, "Oops, Holy Moly couldn't hear that just now.")
-                    )
-                }
-            }
-        }
-    }
-
-    // =========================================================================
-    // FEATURE 2: TURTLE TALK (PLAYFUL SMOOTH-VOICE GAME)
-    // =========================================================================
-
-    private fun evaluateClarityAudio(wavBytes: ByteArray) {
-        val challenge = _uiState.value.activeClarityChallenge
-        analysisJob?.cancel()
-        analysisJob = scope.launch {
-            _uiState.update {
-                it.copy(
-                    isAnalyzing = true,
-                    analyzingHint = "Racing the turtle…",
-                    errorMessage = null
-                )
-            }
-            try {
-                val promptText = "Target line: \"${challenge.targetSentence}\". Listen to Adam's audio and score the Turtle Talk game in JSON."
-
-                val requestContent = content {
-                    inlineData(wavBytes, "audio/wav")
-                    text(promptText)
-                }
-
-                val rawJson = runWithCoachFallback(fastClarityModel, fallbackClarityModel) { model ->
-                    val buffer = StringBuilder()
-                    model.generateContentStream(requestContent).collect { chunk ->
-                        chunk.text?.let { if (it.isNotEmpty()) buffer.append(it) }
-                    }
-                    buffer.toString()
-                }
-
-                if (rawJson.isBlank()) {
+                if (scene.isBlank()) {
                     _uiState.update {
                         it.copy(
-                            isAnalyzing = false,
-                            errorMessage = "My magic ears missed that! Tap and try once more!"
+                            isThinking = false,
+                            errorMessage = "Holy Moly got distracted by a butterfly! Tell me your move again!"
                         )
                     }
                     return@launch
                 }
 
-                val root = JSONObject(rawJson)
-                val heard = root.optString("heard", "").trim()
-                val score = root.optInt("score", 72).coerceIn(0, 100)
-                val stars = root.optInt("stars", if (score >= 80) 3 else if (score >= 58) 2 else 1)
-                    .coerceIn(1, 3)
-                val paceLabel = root.optString("pace", "JUST_RIGHT").uppercase()
-                    .takeIf { it in setOf("JUST_RIGHT", "TOO_FAST", "SUPER_CAREFUL") }
-                    ?: "JUST_RIGHT"
-                val paceFeedback = root.optString("paceNote", "Smooth turtle cruising, Adam!").trim()
-                val cheer = root.optString("cheer", "Woohoo Adam, super turtle voice!").trim()
-                val mouthTip = root.optString("tip", challenge.mouthTip).trim()
-
-                val wordsArray = root.optJSONArray("words")
-                val wordFeedbacks = buildList {
-                    if (wordsArray != null) {
-                        for (i in 0 until wordsArray.length()) {
-                            val item = wordsArray.optJSONObject(i) ?: continue
-                            val w = item.optString("w", "").trim()
-                            if (w.isNotEmpty()) {
-                                val clear = item.optBoolean("clear", true)
-                                add(
-                                    WordClarityFeedback(
-                                        word = w,
-                                        isClear = clear,
-                                        syllables = item.optString("syl", w).trim().ifBlank { w },
-                                        coachTip = if (clear) "Boom! Holy Moly caught this bubble!" else "Tap to hear Holy Moly say it slow!"
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }.ifEmpty {
-                    challenge.targetSentence.split(" ").filter { it.isNotBlank() }.map { word ->
-                        WordClarityFeedback(
-                            word = word,
-                            isClear = score >= 75,
-                            syllables = word,
-                            coachTip = challenge.mouthTip
-                        )
-                    }
-                }
-
-                val earnedStars = when (stars) {
-                    3 -> 20
-                    2 -> 12
-                    else -> 6
-                }
-                val mastered = score >= 80
-
-                val result = ClarityEvaluationResult(
-                    id = "clar_${UUID.randomUUID().toString().take(8)}",
-                    targetSentence = challenge.targetSentence,
-                    heardTranscript = heard.ifBlank { "(Listening…)" },
-                    clarityScore = score,
-                    starRating = stars,
-                    paceLabel = paceLabel,
-                    paceFeedback = paceFeedback,
-                    holyMolyCheer = cheer,
-                    mouthTip = mouthTip,
-                    wordResults = wordFeedbacks,
-                    starsEarned = earnedStars
+                val earnedPts = if (isFinalStep) 100 else 45
+                val beat = QuestStoryBeat(
+                    stepNumber = nextStep,
+                    adamSpokenGuide = heard.ifBlank { spokenText },
+                    holyMolyReaction = reaction,
+                    storyScene = scene,
+                    nextQuestion = question,
+                    magicWord = magicWord,
+                    magicWordMeaning = magicMeaning,
+                    ideaSparks = if (isFinalStep) emptyList() else sparks.take(3),
+                    pointsEarned = earnedPts,
+                    isFinale = isFinalStep
                 )
 
-                val updatedProgress = updateProgressLocked(
-                    starsDelta = earnedStars,
-                    wonClarity = mastered,
-                    masteredChallengeId = if (mastered) challenge.id else null
+                playSoundEffect(if (isFinalStep) SoundCue.GIFT_UNWRAP else SoundCue.MATCH)
+
+                val updatedProgress = saveProgressLocked(
+                    pointsDelta = earnedPts,
+                    starsDelta = if (isFinalStep) 20 else 8,
+                    completedQuestId = if (isFinalStep) quest.id else null,
+                    unlockedGift = if (isFinalStep) quest.rewardGift else null
                 )
 
                 _uiState.update { current ->
                     current.copy(
-                        isAnalyzing = false,
+                        isThinking = false,
                         progress = updatedProgress,
-                        latestClarityResult = result,
-                        celebrationBurstId = if (stars >= 3) System.currentTimeMillis() else current.celebrationBurstId,
+                        storyQuest = current.storyQuest.copy(
+                            currentStep = nextStep,
+                            beats = current.storyQuest.beats + beat,
+                            questCompleted = isFinalStep,
+                            totalQuestPoints = current.storyQuest.totalQuestPoints + earnedPts
+                        ),
                         errorMessage = null
                     )
                 }
 
-                if (_uiState.value.autoSpeakCoach) {
-                    speakCoachFeedback("$cheer $paceFeedback", slow = false)
+                if (_uiState.value.soundEnabled) {
+                    val spokenNarration = "$reaction $scene $question"
+                    speakText(spokenNarration, slow = false)
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(COACH_TAG, "Turtle Talk timed out", e)
+                Log.e(MAGIC_TAG, "Quest turn timed out", e)
                 _uiState.update {
                     it.copy(
-                        isAnalyzing = false,
-                        errorMessage = "The turtle took a nap! Tap and try once more!"
+                        isThinking = false,
+                        errorMessage = "That adventure took a tiny nap! Tap and guide Holy Moly again!"
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(COACH_TAG, "Turtle Talk evaluation failed", e)
+                Log.e(MAGIC_TAG, "Quest turn failed", e)
                 _uiState.update {
                     it.copy(
-                        isAnalyzing = false,
-                        errorMessage = formatFriendlyAiError(e, "Oops, couldn't play that round right now.")
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * Generates 3 brand-new fun Turtle Talk adventure lines for the selected theme.
-     */
-    fun generateFreshClarityChallenges() {
-        if (_uiState.value.isGeneratingChallenges) return
-        val category = _uiState.value.selectedClarityCategory
-        challengeGenJob?.cancel()
-        challengeGenJob = scope.launch {
-            _uiState.update { it.copy(isGeneratingChallenges = true, errorMessage = null) }
-            try {
-                val prompt = "Make 3 brand-new fun 6-to-8 word adventure lines for Adam in theme '${category.label}' (${category.description})."
-
-                val rawJson = runWithCoachFallback(fastChallengeGenModel, fallbackChallengeGenModel) { model ->
-                    val buffer = StringBuilder()
-                    model.generateContentStream(prompt).collect { chunk ->
-                        chunk.text?.let { if (it.isNotEmpty()) buffer.append(it) }
-                    }
-                    buffer.toString()
-                }
-
-                val root = JSONObject(rawJson)
-                val arr = root.optJSONArray("challenges")
-                val generated = buildList {
-                    if (arr != null) {
-                        for (i in 0 until arr.length()) {
-                            val obj = arr.optJSONObject(i) ?: continue
-                            val sentence = obj.optString("targetSentence", "").trim()
-                            if (sentence.isNotBlank()) {
-                                add(
-                                    ClarityChallenge(
-                                        id = "gen_${UUID.randomUUID().toString().take(8)}",
-                                        categoryName = category.name,
-                                        emoji = obj.optString("emoji", "✨").trim().ifBlank { "✨" },
-                                        targetSentence = sentence,
-                                        syllableGuide = obj.optString("syllableGuide", sentence).trim(),
-                                        focusSound = obj.optString("focusSound", category.label).trim(),
-                                        mouthTip = obj.optString("mouthTip", "Go smooth like a floating turtle!").trim(),
-                                        difficulty = obj.optInt("difficulty", 2).coerceIn(1, 3)
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (generated.isNotEmpty()) {
-                    _uiState.update { state ->
-                        val others = state.clarityChallenges.filter { it.categoryName != category.name }
-                        val combined = generated + state.clarityChallenges.filter { it.categoryName == category.name }.take(3) + others
-                        state.copy(
-                            isGeneratingChallenges = false,
-                            clarityChallenges = combined,
-                            selectedClarityChallengeId = generated.first().id,
-                            latestClarityResult = null
-                        )
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            isGeneratingChallenges = false,
-                            errorMessage = "Couldn't cook up new lines right now. Try again!"
-                        )
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(COACH_TAG, "Generating fresh lines failed", e)
-                _uiState.update {
-                    it.copy(
-                        isGeneratingChallenges = false,
-                        errorMessage = formatFriendlyAiError(e, "Couldn't cook up new lines right now.")
+                        isThinking = false,
+                        errorMessage = formatFriendlyAiError(e, "Oops, Holy Moly couldn't continue the quest just now.")
                     )
                 }
             }
@@ -970,8 +1005,24 @@ class AdamEnglishCoachManager(
     }
 
     // =========================================================================
-    // WARM PRE-WARMED BUDDY VOICE (INSTANT TTS PLAYBACK)
+    // AUDIO FEEDBACK: PROCEDURAL SOUND CUES + PRE-WARMED TTS VOICE
     // =========================================================================
+
+    private enum class SoundCue { MATCH, OOPS, HINT, LEVEL_WIN, GIFT_UNWRAP }
+
+    private fun playSoundEffect(cue: SoundCue) {
+        if (!_uiState.value.soundEnabled) return
+        val tg = toneGenerator ?: return
+        runCatching {
+            when (cue) {
+                SoundCue.MATCH -> tg.startTone(ToneGenerator.TONE_PROP_ACK, 120)
+                SoundCue.OOPS -> tg.startTone(ToneGenerator.TONE_PROP_NACK, 110)
+                SoundCue.HINT -> tg.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+                SoundCue.LEVEL_WIN -> tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 220)
+                SoundCue.GIFT_UNWRAP -> tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 260)
+            }
+        }
+    }
 
     private fun warmUpTts() {
         if (ttsEngine != null) return
@@ -987,33 +1038,16 @@ class AdamEnglishCoachManager(
         }
     }
 
-    fun speakSlowAndClear(text: String) {
-        speakCoachFeedback(text, slow = true)
-    }
-
-    fun speakSingleWordSlowly(word: String) {
-        val clean = word.replace(Regex("[^A-Za-z0-9'\\- ]"), "").trim()
-        if (clean.isNotEmpty()) {
-            speakCoachFeedback(clean, slow = true, ultraSlow = true)
-        }
-    }
-
-    fun speakCoachFeedback(text: String, slow: Boolean, ultraSlow: Boolean = false) {
+    fun speakText(text: String, slow: Boolean = false) {
         val clean = text
             .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), " ")
-            .replace("·", "")
-            .replace("•", ", ")
             .replace(Regex("\\s+"), " ")
             .trim()
         if (clean.isEmpty()) return
 
-        val rate = when {
-            ultraSlow -> 0.65f
-            slow -> 0.74f
-            else -> 0.98f
-        }
+        val rate = if (slow) 0.76f else 0.98f
         val pitch = if (slow) 1.06f else 1.14f
-        val utteranceId = "holy_moly_buddy_${System.currentTimeMillis()}"
+        val utteranceId = "hm_magic_${System.currentTimeMillis()}"
 
         fun enqueue(tts: TextToSpeech) {
             runCatching {
@@ -1029,26 +1063,24 @@ class AdamEnglishCoachManager(
                 tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {
                         scope.launch(Dispatchers.Main) {
-                            _uiState.update { it.copy(isCoachSpeaking = true) }
+                            _uiState.update { it.copy(isHolyMolySpeaking = true) }
                         }
                     }
 
                     override fun onDone(id: String?) {
                         scope.launch(Dispatchers.Main) {
-                            _uiState.update { it.copy(isCoachSpeaking = false) }
+                            _uiState.update { it.copy(isHolyMolySpeaking = false) }
                         }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(id: String?) {
                         scope.launch(Dispatchers.Main) {
-                            _uiState.update { it.copy(isCoachSpeaking = false) }
+                            _uiState.update { it.copy(isHolyMolySpeaking = false) }
                         }
                     }
                 })
                 tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-            }.onFailure {
-                Log.w(COACH_TAG, "TTS speak failed", it)
             }
         }
 
@@ -1057,7 +1089,6 @@ class AdamEnglishCoachManager(
             enqueue(existing)
             return
         }
-
         scope.launch(Dispatchers.Main) {
             runCatching {
                 lateinit var created: TextToSpeech
@@ -1069,57 +1100,55 @@ class AdamEnglishCoachManager(
                     }
                 }
                 ttsEngine = created
-            }.onFailure {
-                Log.w(COACH_TAG, "TTS init failed", it)
             }
         }
     }
 
-    fun stopCoachSpeech() {
+    fun stopVoice() {
         runCatching { ttsEngine?.stop() }
-        _uiState.update { it.copy(isCoachSpeaking = false) }
+        _uiState.update { it.copy(isHolyMolySpeaking = false) }
     }
 
     fun release() {
         isRecordingFlag.set(false)
         recordingJob?.cancel()
-        analysisJob?.cancel()
-        challengeGenJob?.cancel()
+        questTurnJob?.cancel()
+        levelGenJob?.cancel()
+        wrongFlashJob?.cancel()
         recordedPcmBuffer = null
         runCatching { ttsEngine?.stop() }
         runCatching { ttsEngine?.shutdown() }
         ttsEngine = null
         ttsReady = false
+        runCatching { toneGenerator?.release() }
+        toneGenerator = null
     }
 
     // =========================================================================
-    // PROGRESS PERSISTENCE, 8kHz DOWNSAMPLING & WAV ENCODING
+    // PERSISTENCE, 8kHz DOWNSAMPLING & FAILOVER HELPERS
     // =========================================================================
 
-    private fun updateProgressLocked(
-        starsDelta: Int,
-        wonGrammar: Boolean = false,
-        wonClarity: Boolean = false,
-        resetStreak: Boolean = false,
-        masteredChallengeId: String? = null
-    ): AdamEnglishProgress {
+    private fun saveProgressLocked(
+        pointsDelta: Int = 0,
+        starsDelta: Int = 0,
+        completedLevelId: String? = null,
+        completedQuestId: String? = null,
+        unlockedGift: MagicGiftReward? = null,
+        comboCandidate: Int = 0
+    ): AdamMagicProgress {
         val prev = _uiState.value.progress
-        val nextStreak = when {
-            wonGrammar || wonClarity -> prev.currentStreak + 1
-            resetStreak -> 0
-            else -> prev.currentStreak
+        val nextGifts = if (unlockedGift != null && prev.unlockedGifts.none { it.id == unlockedGift.id }) {
+            prev.unlockedGifts + unlockedGift
+        } else {
+            prev.unlockedGifts
         }
         val updated = prev.copy(
+            totalPoints = prev.totalPoints + pointsDelta.coerceAtLeast(0),
             totalStars = prev.totalStars + starsDelta.coerceAtLeast(0),
-            grammarWins = prev.grammarWins + if (wonGrammar) 1 else 0,
-            clarityHighScores = prev.clarityHighScores + if (wonClarity) 1 else 0,
-            currentStreak = nextStreak,
-            bestStreak = maxOf(prev.bestStreak, nextStreak),
-            masteredChallengeIds = if (masteredChallengeId != null) {
-                prev.masteredChallengeIds + masteredChallengeId
-            } else {
-                prev.masteredChallengeIds
-            }
+            completedLevelIds = if (completedLevelId != null) prev.completedLevelIds + completedLevelId else prev.completedLevelIds,
+            completedQuestIds = if (completedQuestId != null) prev.completedQuestIds + completedQuestId else prev.completedQuestIds,
+            unlockedGifts = nextGifts,
+            bestCombo = maxOf(prev.bestCombo, comboCandidate)
         )
         if (starsDelta > 0) {
             onAwardFamilyStars(starsDelta)
@@ -1127,19 +1156,15 @@ class AdamEnglishCoachManager(
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val encoded = json.encodeToString(updated)
-                appContext.getSharedPreferences(PREFS_ENGLISH_COACH, Context.MODE_PRIVATE)
+                appContext.getSharedPreferences(PREFS_MAGIC_PLAY, Context.MODE_PRIVATE)
                     .edit()
-                    .putString(KEY_ENGLISH_PROGRESS, encoded)
+                    .putString(KEY_MAGIC_PROGRESS, encoded)
                     .apply()
             }
         }
         return updated
     }
 
-    /**
-     * Fast 2:1 box-filter downsample (16kHz -> 8kHz, 16-bit mono little-endian PCM).
-     * Cuts WAV size in half with built-in anti-aliasing for much snappier voice responses.
-     */
     private fun downsample16kTo8k(pcm16k: ByteArray): ByteArray {
         val sampleCount16k = pcm16k.size / 2
         val sampleCount8k = sampleCount16k / 2
@@ -1189,31 +1214,31 @@ class AdamEnglishCoachManager(
         }
         val msg = e.message?.lowercase().orEmpty()
         if (msg.contains("spending cap") || msg.contains("ai.studio/spend")) return false
-        if (COACH_NON_TRANSIENT_HTTP_REGEX.containsMatchIn(msg)) return false
-        return COACH_TRANSIENT_HTTP_REGEX.containsMatchIn(msg) ||
-            COACH_TRANSIENT_PHRASES.any { it in msg } ||
+        if (MAGIC_NON_TRANSIENT_HTTP_REGEX.containsMatchIn(msg)) return false
+        return MAGIC_TRANSIENT_HTTP_REGEX.containsMatchIn(msg) ||
+            MAGIC_TRANSIENT_PHRASES.any { it in msg } ||
             e is ServerException
     }
 
-    private suspend fun <T> runWithCoachFallback(
+    private suspend fun <T> runWithMagicFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
         block: suspend (GenerativeModel) -> T
     ): T {
         return try {
-            withTimeout(COACH_FAST_TIMEOUT_MS) { block(primary) }
+            withTimeout(MAGIC_FAST_TIMEOUT_MS) { block(primary) }
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                Log.w(COACH_TAG, "Fast model timed out; failing over to $COACH_FALLBACK_MODEL")
-                withTimeout(COACH_FALLBACK_TIMEOUT_MS) { block(fallback) }
+                Log.w(MAGIC_TAG, "Fast model timed out; failing over to $MAGIC_FALLBACK_MODEL")
+                withTimeout(MAGIC_FALLBACK_TIMEOUT_MS) { block(fallback) }
             } else {
                 throw e
             }
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
-            Log.w(COACH_TAG, "Fast model transient error; failing over to $COACH_FALLBACK_MODEL", e)
-            withTimeout(COACH_FALLBACK_TIMEOUT_MS) { block(fallback) }
+            Log.w(MAGIC_TAG, "Fast model transient error; failing over to $MAGIC_FALLBACK_MODEL", e)
+            withTimeout(MAGIC_FALLBACK_TIMEOUT_MS) { block(fallback) }
         }
     }
 

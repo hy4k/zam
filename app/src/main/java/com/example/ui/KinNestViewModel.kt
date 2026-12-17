@@ -11,17 +11,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AdamEnglishCoachManager
-import com.example.ai.AdamEnglishUiState
+import com.example.ai.AdamMagicUiState
 import com.example.ai.BedtimeStoryManager
 import com.example.ai.BedtimeStoryUiState
-import com.example.ai.ClarityDrillCategory
 import com.example.ai.ComicPhotoStyle
 import com.example.ai.DailyComicGenerationState
 import com.example.ai.DailyComicStylizerRepository
 import com.example.ai.DailyTurnSchedule
-import com.example.ai.EnglishCoachMode
-import com.example.ai.GrammarMissionPrompt
 import com.example.ai.HolyMolyLiveVoiceManager
+import com.example.ai.MagicGiftReward
+import com.example.ai.MagicPlayMode
 import com.example.ai.SavedBedtimeTale
 import com.example.ai.StoryChoice
 import com.example.ai.StoryHeroCompanion
@@ -306,7 +305,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             awardIslandBonusStars(stars, "✨ Adam & Holy Moly won +$stars magic stars!")
         }
     )
-    val adamEnglishState: StateFlow<AdamEnglishUiState> = adamEnglishCoach.uiState
+    val adamEnglishState: StateFlow<AdamMagicUiState> = adamEnglishCoach.uiState
 
     private val _holyMolyInCallVision = MutableStateFlow(HolyMolyInCallVisionState())
     val holyMolyInCallVision: StateFlow<HolyMolyInCallVisionState> = _holyMolyInCallVision.asStateFlow()
@@ -4840,89 +4839,115 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // =========================================================================
-    // ADAM'S ENGLISH LAB (GRAMMAR HERO & CLEAR VOICE STUDIO)
+    // HOLY MOLY MAGIC PAGE (WORD MATCH MINI-GAME & STORY QUEST ADVENTURE)
     // =========================================================================
 
-    fun selectEnglishCoachMode(mode: EnglishCoachMode) {
+    fun selectMagicPlayMode(mode: MagicPlayMode) {
         recordUserInteraction()
         adamEnglishCoach.selectMode(mode)
     }
 
-    fun selectEnglishGrammarMission(mission: GrammarMissionPrompt) {
+    fun toggleMagicSound() {
         recordUserInteraction()
-        adamEnglishCoach.selectGrammarMission(mission)
+        adamEnglishCoach.toggleSoundEnabled()
     }
 
-    fun updateEnglishTypedDraft(text: String) {
-        adamEnglishCoach.updateTypedSentenceDraft(text)
+    fun clearMagicError() {
+        adamEnglishCoach.clearError()
     }
 
-    fun submitEnglishTypedGrammar() {
+    fun selectVocabLevel(levelId: String) {
         recordUserInteraction()
-        adamEnglishCoach.submitTypedGrammarSentence()
+        adamEnglishCoach.selectVocabLevel(levelId)
     }
 
-    fun startEnglishRetryMagicSentence(targetSentence: String) {
+    fun generateBonusVocabLevel() {
         recordUserInteraction()
-        adamEnglishCoach.startRetryMagicSentence(targetSentence)
+        adamEnglishCoach.generateBonusVocabLevel()
     }
 
-    fun clearEnglishRetryTarget() {
-        adamEnglishCoach.clearRetryTarget()
-    }
-
-    fun selectClarityDrillCategory(category: ClarityDrillCategory) {
+    fun tapVocabClueTile(pairId: String) {
         recordUserInteraction()
-        adamEnglishCoach.selectClarityCategory(category)
+        adamEnglishCoach.tapClueTile(pairId)
     }
 
-    fun selectClarityDrillChallenge(challengeId: String) {
+    fun tapVocabWordTile(pairId: String) {
         recordUserInteraction()
-        adamEnglishCoach.selectClarityChallenge(challengeId)
+        adamEnglishCoach.tapWordTile(pairId)
     }
 
-    fun nextClarityDrillChallenge() {
+    fun useVocabHintWand() {
         recordUserInteraction()
-        adamEnglishCoach.nextClarityChallenge()
+        adamEnglishCoach.useHintWand()
     }
 
-    fun generateFreshClarityDrillChallenges() {
+    fun replayVocabLevel() {
         recordUserInteraction()
-        adamEnglishCoach.generateFreshClarityChallenges()
+        adamEnglishCoach.replayActiveLevel()
     }
 
-    fun startEnglishCoachRecording() {
+    fun unwrapPendingMagicGift() {
+        recordUserInteraction()
+        adamEnglishCoach.unwrapPendingGift()
+    }
+
+    fun dismissGiftAndAdvanceLevel() {
+        recordUserInteraction()
+        adamEnglishCoach.dismissGiftCelebrationAndAdvance()
+    }
+
+    fun celebrateUnlockedGift(gift: MagicGiftReward) {
+        recordUserInteraction()
+        adamEnglishCoach.speakText("${gift.name}! ${gift.funNote}", slow = false)
+    }
+
+    fun selectStoryQuest(questId: String) {
+        recordUserInteraction()
+        adamEnglishCoach.selectStoryQuest(questId)
+    }
+
+    fun restartStoryQuest() {
+        recordUserInteraction()
+        adamEnglishCoach.restartActiveQuest()
+    }
+
+    fun startQuestVoiceListening() {
         recordUserInteraction()
         bedtimeStoryManager.stopNarration()
-        adamEnglishCoach.startRecording()
+        adamEnglishCoach.startQuestVoiceListening()
     }
 
-    fun stopEnglishCoachRecordingAndEvaluate() {
+    fun stopQuestVoiceNow() {
         recordUserInteraction()
-        adamEnglishCoach.stopRecordingAndEvaluate()
+        adamEnglishCoach.stopQuestVoiceNow()
     }
 
-    fun cancelEnglishCoachRecording() {
+    fun cancelQuestVoice() {
         adamEnglishCoach.cancelRecording()
     }
 
-    fun speakEnglishSlowAndClear(text: String) {
+    fun speakQuestSceneNow() {
         recordUserInteraction()
-        adamEnglishCoach.speakSlowAndClear(text)
+        adamEnglishCoach.speakQuestSceneNow()
     }
 
-    fun speakEnglishSingleWordSlowly(word: String) {
+    fun speakQuestMagicWord(word: String) {
         recordUserInteraction()
-        adamEnglishCoach.speakSingleWordSlowly(word)
+        adamEnglishCoach.speakMagicWordSlowly(word)
     }
 
-    fun toggleEnglishAutoSpeakCoach() {
+    fun submitQuestSparkIdea(spark: String) {
         recordUserInteraction()
-        adamEnglishCoach.toggleAutoSpeakCoach()
+        adamEnglishCoach.submitSparkIdea(spark)
     }
 
-    fun clearEnglishCoachError() {
-        adamEnglishCoach.clearError()
+    fun updateQuestTypedDraft(text: String) {
+        adamEnglishCoach.updateQuestTypedDraft(text)
+    }
+
+    fun submitTypedQuestGuide() {
+        recordUserInteraction()
+        adamEnglishCoach.submitTypedQuestGuide()
     }
 
     fun notifyHolyMolyGameEvent(eventSummary: String, highPriority: Boolean = false) {
