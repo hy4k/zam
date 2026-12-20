@@ -188,7 +188,6 @@ private fun KinNestAppRoot(
     val holyMolyInCallVision by viewModel.holyMolyInCallVision.collectAsStateWithLifecycle()
     val isHolyMolyInPlayGames by viewModel.isHolyMolyInPlayGames.collectAsStateWithLifecycle()
     val latestIslandFirework by viewModel.latestIslandFirework.collectAsStateWithLifecycle()
-    val isSendingParachute by viewModel.isSendingParachute.collectAsStateWithLifecycle()
     val isLiveStreamActive by viewModel.isLiveStreamActive.collectAsStateWithLifecycle()
     val videoTracksByMember by viewModel.videoTracksByMember.collectAsStateWithLifecycle()
     val connectedLiveMembers by viewModel.connectedLiveMembers.collectAsStateWithLifecycle()
