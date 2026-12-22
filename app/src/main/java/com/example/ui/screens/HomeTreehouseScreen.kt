@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
 import com.example.data.model.HolyMolyIslandState
 import com.example.data.model.IslandFireworkEvent
 import com.example.data.model.IslandToyType
@@ -105,7 +107,9 @@ fun HomeTreehouseScreen(
     onStartIndividualVoiceCall: (FamilyMemberId) -> Unit,
     onStartGroupVoiceCall: () -> Unit,
     onOpenHolyMolyBuddy: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenPlay: () -> Unit = {},
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
 ) {
     val haptic = LocalHapticFeedback.current
     val a11y = LocalKinNestAccessibility.current
@@ -175,12 +179,12 @@ fun HomeTreehouseScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                FamilyMemberId.entries.forEach { member ->
+                familyUnit.activeSlots.forEach { member ->
                     val status = memberPresence[member] ?: MemberPresenceStatus(member)
                     val availability = status.availability
                     val dotColor = availability.statusColor()
                     val isSelf = member == selfMember
-                    val shortName = member.displayName.substringBefore(" ")
+                    val shortName = familyUnit.shortNameFor(member)
                     val statusText = status.shortBadgeLabel()
 
                     Column(
@@ -412,6 +416,7 @@ fun HomeTreehouseScreen(
             onStartIndividualVoiceCall = onStartIndividualVoiceCall,
             onStartGroupVoiceCall = onStartGroupVoiceCall,
             onTapHolyMolyBuddy = onOpenHolyMolyBuddy,
+            familyUnit = familyUnit,
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
@@ -524,24 +529,63 @@ fun HomeTreehouseScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         showToyChestDialog = true
                     }
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = 10.dp)
                     .testTag("island_toy_chest_button")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CardGiftcard,
                         contentDescription = "Open winter toy chest",
                         tint = XmasGoldGlow,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = if (canUnlockAnyToy) "Gifts!" else "${islandState.unlockedToys.size}/${IslandToyType.entries.size}",
                         color = ClayTextCream,
                         fontWeight = FontWeight.Black,
-                        fontSize = 13.sp
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // 1-tap Bridge to Play Arena
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .height(52.dp)
+                    .claymorphic(
+                        cornerRadius = 18.dp,
+                        surfaceColor = XmasGoldWarm,
+                        elevation = 8.dp,
+                        ledgeDepth = 3.dp
+                    )
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenPlay()
+                    }
+                    .padding(horizontal = 10.dp)
+                    .testTag("island_open_play_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SportsEsports,
+                        contentDescription = "Open Play Arena",
+                        tint = ClayTextCream,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Play",
+                        color = ClayTextCream,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp,
+                        maxLines = 1
                     )
                 }
             }

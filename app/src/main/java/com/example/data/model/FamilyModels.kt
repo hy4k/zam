@@ -8,26 +8,49 @@ import com.example.ui.theme.ZaynSunHalo
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class FamilyRole(val label: String, val isParent: Boolean) {
+    FATHER("Father", true),
+    MOTHER("Mother", true),
+    KID("Kid", false)
+}
+
+@Serializable
 enum class FamilyMemberId(
     val displayName: String,
     val title: String,
-    val isChild: Boolean
+    val isChild: Boolean,
+    val role: FamilyRole
 ) {
-    MITHUN("Mithun", "Vapi", false),
-    MAFITHA("Mafitha", "Ummi", false),
-    ZAYN("Zayn Adam", "Explorer", true)
+    MITHUN("Mithun", "Vapi", false, FamilyRole.FATHER),
+    MAFITHA("Mafitha", "Ummi", false, FamilyRole.MOTHER),
+    ZAYN("Zayn Adam", "Explorer", true, FamilyRole.KID),
+    KID_2("Kid 2", "Buddy", true, FamilyRole.KID),
+    KID_3("Kid 3", "Star", true, FamilyRole.KID);
+
+    companion object {
+        const val MAX_FAMILY_HUMANS = 5
+        const val MAX_PARENTS = 2
+        const val MAX_KIDS = 3
+        val PARENT_SLOTS: List<FamilyMemberId> = listOf(MITHUN, MAFITHA)
+        val KID_SLOTS: List<FamilyMemberId> = listOf(ZAYN, KID_2, KID_3)
+        val LEGACY_SLOTS: List<FamilyMemberId> = listOf(MITHUN, MAFITHA, ZAYN)
+    }
 }
 
 fun FamilyMemberId.defaultAvatarRes(): Int = when (this) {
     FamilyMemberId.MITHUN -> R.drawable.img_avatar_mithun
     FamilyMemberId.MAFITHA -> R.drawable.img_avatar_mafitha
     FamilyMemberId.ZAYN -> R.drawable.img_zayn_welcome_portrait
+    FamilyMemberId.KID_2 -> R.drawable.img_avatar_zayn
+    FamilyMemberId.KID_3 -> R.drawable.img_avatar_holy_moly_1796646224637
 }
 
 fun FamilyMemberId.haloColor(): Color = when (this) {
     FamilyMemberId.MITHUN -> MithunSkyHalo
     FamilyMemberId.MAFITHA -> MafithaRoseHalo
     FamilyMemberId.ZAYN -> ZaynSunHalo
+    FamilyMemberId.KID_2 -> Color(0xFF4FB286)
+    FamilyMemberId.KID_3 -> Color(0xFF9C7CE8)
 }
 
 @Serializable
@@ -170,6 +193,8 @@ data class MemberPresenceStatus(
 }
 
 data class UserSessionState(
+    val familyId: String = FamilyUnit.LEGACY_FAMILY_ID,
+    val familyName: String = FamilyUnit.LEGACY_FAMILY_NAME,
     val deviceOwner: FamilyMemberId? = null,
     val activeMember: FamilyMemberId? = null,
     val isAuthenticated: Boolean = false,
@@ -334,7 +359,8 @@ data class XoxoGameState(
 enum class PlayTabGame(val displayName: String) {
     SKY_CATCH("Sky Catch"),
     XOXO("XOXO"),
-    SNAP_ROPE("Snap Rope")
+    SNAP_ROPE("Snap Rope"),
+    WORD_MATCH("Words")
 }
 
 @Serializable

@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
 import com.example.data.model.SkyCatchLivePhase
 import com.example.data.model.SkyCatchLiveState
 import com.example.ui.components.ClayActionButton
@@ -163,6 +164,7 @@ fun SkyHopArcadeGame(
     onHeartPickup: () -> Unit,
     onHazardHit: () -> Unit,
     onRocketMoved: (Float) -> Unit,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -801,6 +803,8 @@ fun SkyHopArcadeGame(
                             FamilyMemberId.MITHUN -> ClayAqua
                             FamilyMemberId.MAFITHA -> VibrantViolet
                             FamilyMemberId.ZAYN -> ClayHoney
+                            FamilyMemberId.KID_2 -> ClaySage
+                            FamilyMemberId.KID_3 -> ClayCoral
                         }
                         drawRemoteFamilyShip(
                             center = Offset(rcx, rcy),
@@ -1103,7 +1107,7 @@ fun SkyHopArcadeGame(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FamilyMemberId.entries.forEach { member ->
+                        familyUnit.activeSlots.forEach { member ->
                             val memberScore = liveState.scoreByMember[member.name]
                             val isActive = member == selfMember || member in remoteRockets || memberScore != null
                             if (isActive) {
@@ -1114,7 +1118,7 @@ fun SkyHopArcadeGame(
                                         .padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     ClayTextOnLight(
-                                        text = "${member.title} ${memberScore ?: 0}",
+                                        text = "${familyUnit.callSignFor(member)} ${memberScore ?: 0}",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 10.sp

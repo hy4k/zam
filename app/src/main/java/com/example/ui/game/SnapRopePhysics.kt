@@ -208,8 +208,8 @@ fun buildPlayersForMembers(
 ): List<SnapRopePlayer> {
     val distinct = members.distinct()
     val humans = when {
-        includeHolyMoly && distinct.isNotEmpty() -> distinct.take(3).map { SnapRopePlayer(it) }
-        distinct.size >= 2 -> distinct.take(3).map { SnapRopePlayer(it) }
+        includeHolyMoly && distinct.isNotEmpty() -> distinct.take(FamilyMemberId.MAX_FAMILY_HUMANS).map { SnapRopePlayer(it) }
+        distinct.size >= 2 -> distinct.take(FamilyMemberId.MAX_FAMILY_HUMANS).map { SnapRopePlayer(it) }
         else -> listOf(
             SnapRopePlayer(FamilyMemberId.ZAYN),
             SnapRopePlayer(FamilyMemberId.MAFITHA),

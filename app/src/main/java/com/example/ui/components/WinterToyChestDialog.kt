@@ -123,13 +123,6 @@ fun IslandToyChestDialog(
                 }
             }
 
-            Text(
-                text = "Unlock magical interactive toys together — they appear live in everyone's Winter Wonderland!",
-                color = ClayMutedInk,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
             LazyColumn(
                 modifier = Modifier.weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -156,13 +149,15 @@ fun IslandToyChestDialog(
                                 text = toy.displayName,
                                 color = ClayDeepTealInk,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 14.sp
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = toy.description,
                                 color = ClayMutedInk,
                                 fontSize = 11.5.sp,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

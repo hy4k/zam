@@ -59,6 +59,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
 import com.example.data.model.HolyMolyIslandState
 import com.example.data.model.IslandFireworkEvent
 import com.example.data.model.IslandToyType
@@ -111,6 +112,7 @@ fun HolyMolyIslandCanvas(
     onStartIndividualVoiceCall: (FamilyMemberId) -> Unit,
     onStartGroupVoiceCall: () -> Unit,
     onTapHolyMolyBuddy: () -> Unit,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -413,13 +415,16 @@ fun HolyMolyIslandCanvas(
         }
 
         // 4. Live Family Avatars on the Snowy Foreground Hill — 1-Tap Voice Calling!
-        val avatarPositions = mapOf(
-            FamilyMemberId.MITHUN to Pair(0.14f, 0.83f),
-            FamilyMemberId.ZAYN to Pair(0.38f, 0.81f),
-            FamilyMemberId.MAFITHA to Pair(0.86f, 0.83f)
-        )
-        FamilyMemberId.entries.forEach { member ->
-            val (ax, ay) = avatarPositions[member] ?: Pair(0.5f, 0.82f)
+        val activeSlots = familyUnit.activeSlots.ifEmpty { FamilyMemberId.LEGACY_SLOTS }
+        val coordsForCount = when (activeSlots.size) {
+            1 -> listOf(Pair(0.34f, 0.81f))
+            2 -> listOf(Pair(0.18f, 0.82f), Pair(0.40f, 0.81f))
+            3 -> listOf(Pair(0.14f, 0.83f), Pair(0.38f, 0.81f), Pair(0.86f, 0.83f))
+            4 -> listOf(Pair(0.11f, 0.83f), Pair(0.28f, 0.78f), Pair(0.44f, 0.84f), Pair(0.87f, 0.82f))
+            else -> listOf(Pair(0.10f, 0.84f), Pair(0.25f, 0.77f), Pair(0.40f, 0.84f), Pair(0.80f, 0.76f), Pair(0.90f, 0.84f))
+        }
+        activeSlots.forEachIndexed { idx, member ->
+            val (ax, ay) = coordsForCount.getOrElse(idx) { Pair(0.5f, 0.82f) }
             val presence = memberPresence[member] ?: MemberPresenceStatus(member)
             val isOnline = presence.isOnline
             val isSelf = member == selfMember
@@ -504,7 +509,7 @@ fun HolyMolyIslandCanvas(
                             contentDescription = if (isSelf) {
                                 "Start 3-way family voice call"
                             } else {
-                                "Voice call ${member.displayName}"
+                                "Voice call ${familyUnit.displayNameFor(member)}"
                             },
                             tint = if (isSelf) XmasNightTop else XmasSnowWhite,
                             modifier = Modifier.size(12.dp)
@@ -528,7 +533,7 @@ fun HolyMolyIslandCanvas(
                         text = if (isSelf) {
                             "Ring All"
                         } else {
-                            member.displayName.substringBefore(" ")
+                            familyUnit.shortNameFor(member)
                         },
                         color = if (isSelf) XmasGoldGlow else XmasSnowWhite,
                         fontSize = 9.sp,
@@ -602,7 +607,7 @@ fun HolyMolyIslandCanvas(
         val festiveBanner = remember(islandState.statusBanner) {
             val raw = islandState.statusBanner.trim()
             if (raw.isEmpty() || raw.contains("parachute", ignoreCase = true) || raw.contains("island", ignoreCase = true)) {
-                "Winter Wonderland • Tap sky for holiday magic!"
+                "Winter Wonderland • Tap sky!"
             } else {
                 raw
             }

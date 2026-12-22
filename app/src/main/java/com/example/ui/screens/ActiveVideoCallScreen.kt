@@ -105,6 +105,7 @@ import com.example.data.model.CallPhase
 import com.example.data.model.CallState
 import com.example.data.model.DoodleBrushStyle
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
 import com.example.data.model.HolyMolyInCallVisionState
 import com.example.data.model.LiveStroke
 import com.example.data.model.VideoArGameMode
@@ -166,7 +167,8 @@ fun ActiveVideoCallScreen(
     onUndoDoodle: () -> Unit,
     onClearDoodles: () -> Unit,
     onMediaPermissionsChanged: (cameraGranted: Boolean, audioGranted: Boolean) -> Unit,
-    onEndCall: () -> Unit
+    onEndCall: () -> Unit,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
 ) {
     BackHandler { onEndCall() }
 
@@ -264,7 +266,7 @@ fun ActiveVideoCallScreen(
         }
     }
 
-    val missingThirdMember = FamilyMemberId.entries.firstOrNull { m ->
+    val missingThirdMember = familyUnit.activeSlots.firstOrNull { m ->
         participants.none { it.memberId == m }
     }
 
@@ -314,6 +316,7 @@ fun ActiveVideoCallScreen(
                 audioRouteDesc = audioRouteDesc,
                 activeFilter = callState.activeFilter,
                 missingThirdMember = missingThirdMember,
+                familyUnit = familyUnit,
                 reducedMotion = a11y.reducedMotion,
                 onInviteMember = onInviteMember
             )
@@ -784,6 +787,7 @@ private fun StudioCallTopHud(
     audioRouteDesc: String,
     activeFilter: ArFilterType,
     missingThirdMember: FamilyMemberId?,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
     reducedMotion: Boolean,
     onInviteMember: (FamilyMemberId) -> Unit
 ) {
@@ -868,13 +872,13 @@ private fun StudioCallTopHud(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PersonAdd,
-                        contentDescription = "Invite ${missingThirdMember.displayName}",
+                        contentDescription = "Invite ${familyUnit.displayNameFor(missingThirdMember)}",
                         tint = Color.White,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "+ ${missingThirdMember.displayName.substringBefore(" ")}",
+                        text = "+ ${familyUnit.shortNameFor(missingThirdMember)}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White
                     )

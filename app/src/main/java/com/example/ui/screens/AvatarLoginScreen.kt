@@ -49,6 +49,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Waves
@@ -92,8 +94,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.FamilyMemberDraft
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
+import com.example.ui.FamilyOnboardingUiState
 import com.example.ui.LoginUiState
+import com.example.ui.components.CreateFamilyUnitDialog
+import com.example.ui.components.JoinFamilyByCodeDialog
 import com.example.ui.components.FamilyMemberAvatar
 import com.example.ui.components.InteractiveGoldenAirplaneSky
 import com.example.ui.components.LiquidOceanWaveOverlay
@@ -144,7 +151,14 @@ fun AvatarLoginScreen(
     profiles: List<UserProfileEntity>,
     loginUiState: LoginUiState,
     onSubmitLogin: (username: String, password: String) -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
+    onboardingState: FamilyOnboardingUiState = FamilyOnboardingUiState(),
+    onSubmitFamilyPin: (slot: FamilyMemberId, pin: String) -> Unit = { _, _ -> },
+    onCreateFamilyUnit: (familyName: String, drafts: List<FamilyMemberDraft>) -> Unit = { _, _ -> },
+    onLookupInviteCode: (String) -> Unit = {},
+    onJoinFamilyAsSlot: (FamilyUnit, FamilyMemberId, String, FamilyMemberDraft?) -> Unit = { _, _, _, _ -> },
+    onClearOnboardingState: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     val a11y = LocalKinNestAccessibility.current
@@ -152,6 +166,8 @@ fun AvatarLoginScreen(
 
     var selectedAccountName by rememberSaveable { mutableStateOf<String?>(null) }
     var transitioningMemberName by remember { mutableStateOf<String?>(null) }
+    var showCreateFamilyDialog by remember { mutableStateOf(false) }
+    var showJoinCodeDialog by remember { mutableStateOf(false) }
     var appeared by remember { mutableStateOf(a11y.reducedMotion) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -164,30 +180,25 @@ fun AvatarLoginScreen(
         }
     }
 
-    val accounts = remember {
-        listOf(
-            FamilyLoginAccount(
-                member = FamilyMemberId.ZAYN,
-                username = "zayn",
-                displayLabel = "Zayn Adam",
-                magicalTitle = "Sky Captain",
-                accentColor = MagicGoldPrimary
-            ),
-            FamilyLoginAccount(
-                member = FamilyMemberId.MAFITHA,
-                username = "mafitha",
-                displayLabel = "Mafitha",
-                magicalTitle = "Island Navigator",
-                accentColor = MagicSunsetAmber
-            ),
-            FamilyLoginAccount(
-                member = FamilyMemberId.MITHUN,
-                username = "mithun",
-                displayLabel = "Mithun",
-                magicalTitle = "Lagoon Explorer",
-                accentColor = MagicLagoonBright
-            )
-        )
+    val accounts = remember(familyUnit) {
+        familyUnit.members
+            .sortedBy { if (it.role.isParent) 1 else 0 }
+            .map { member ->
+                val accent = when (member.slot) {
+                    FamilyMemberId.ZAYN -> MagicGoldPrimary
+                    FamilyMemberId.MAFITHA -> MagicSunsetAmber
+                    FamilyMemberId.MITHUN -> MagicLagoonBright
+                    FamilyMemberId.KID_2 -> Color(0xFF4FB286)
+                    FamilyMemberId.KID_3 -> Color(0xFFB39DDB)
+                }
+                FamilyLoginAccount(
+                    member = member.slot,
+                    username = member.slot.name.lowercase(),
+                    displayLabel = member.displayName,
+                    magicalTitle = member.callSign.ifBlank { member.role.label },
+                    accentColor = accent
+                )
+            }
     }
 
     val selectedAccount = accounts.firstOrNull { it.member.name == selectedAccountName }
@@ -474,24 +485,28 @@ fun AvatarLoginScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Who\u2019s boarding?",
+                                    text = familyUnit.familyName,
                                     style = TextStyle(
                                         fontFamily = OutfitFontFamily,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 15.sp,
                                         letterSpacing = 0.2.sp
                                     ),
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Text(
-                                text = "Choose your pass",
+                                text = "${familyUnit.members.size}/5 + Moly",
                                 style = TextStyle(
                                     fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp
                                 ),
-                                color = Color(0xFFA7EAE4)
+                                color = Color(0xFFA7EAE4),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -526,20 +541,65 @@ fun AvatarLoginScreen(
                             )
                         }
 
-                        Text(
-                            text = "A little closer, wherever you are.",
-                            style = TextStyle(
-                                fontFamily = PlusJakartaSansFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 11.5.sp,
-                                letterSpacing = 0.25.sp
-                            ),
-                            color = Color(0xFF9CDED8),
-                            textAlign = TextAlign.Center,
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 2.dp)
-                        )
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0x660B5662))
+                                    .border(1.dp, MagicGoldLight.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        onClearOnboardingState()
+                                        showCreateFamilyDialog = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                    .testTag("create_family_button"),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.GroupAdd, contentDescription = null, tint = MagicGoldLight, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "+ New Family",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0x660B5662))
+                                    .border(1.dp, MagicLagoonBright.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        onClearOnboardingState()
+                                        showJoinCodeDialog = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                    .testTag("join_family_code_button"),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Key, contentDescription = null, tint = MagicLagoonBright, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Join Code",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -563,7 +623,34 @@ fun AvatarLoginScreen(
             },
             onClearError = onClearError,
             onCompletePin = { fourDigitPin ->
-                onSubmitLogin(selectedAccount.username, fourDigitPin)
+                onSubmitFamilyPin(selectedAccount.member, fourDigitPin)
+            }
+        )
+    }
+
+    if (showCreateFamilyDialog) {
+        CreateFamilyUnitDialog(
+            onboardingState = onboardingState,
+            onDismiss = {
+                showCreateFamilyDialog = false
+                onClearOnboardingState()
+            },
+            onCreateFamily = { name, drafts ->
+                onCreateFamilyUnit(name, drafts)
+            }
+        )
+    }
+
+    if (showJoinCodeDialog) {
+        JoinFamilyByCodeDialog(
+            onboardingState = onboardingState,
+            onDismiss = {
+                showJoinCodeDialog = false
+                onClearOnboardingState()
+            },
+            onLookupCode = onLookupInviteCode,
+            onJoinSlot = { unit, slot, pin, draft ->
+                onJoinFamilyAsSlot(unit, slot, pin, draft)
             }
         )
     }

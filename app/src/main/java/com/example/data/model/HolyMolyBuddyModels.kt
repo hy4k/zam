@@ -42,6 +42,16 @@ data class HolyMolyConversationTurn(
     val timestampMs: Long = 0L
 )
 
+@Serializable
+data class FamilyActivityEvent(
+    val id: String,
+    val actor: FamilyMemberId,
+    val area: String, // "WORLD", "VIDEO", "PLAY", "WORDS", "HOLY_MOLY"
+    val summary: String, // Short 1-line human-readable milestone
+    val targetTabIndex: Int = 0, // 0=World, 1=Video, 2=Play
+    val timestampMs: Long = 0L
+)
+
 /**
  * Shared persistent memory of Holy Moly (the 4th family member), synced across
  * Mithun, Mafitha, and Zayn Adam's phones via Supabase `family_live_states` + local cache.
@@ -51,6 +61,7 @@ data class HolyMolyMemoryState(
     val selectedVoiceId: String = HolyMolyVoiceOption.PUCK.voiceId,
     val facts: List<HolyMolyMemoryFact> = defaultSeedFacts(),
     val recentTurns: List<HolyMolyConversationTurn> = emptyList(),
+    val activityLog: List<FamilyActivityEvent> = emptyList(),
     val lastSpokenWith: FamilyMemberId? = null,
     val totalConversations: Int = 0,
     val lastUpdatedMs: Long = 0L
@@ -89,6 +100,33 @@ data class HolyMolyMemoryState(
                 timestampMs = 4L
             )
         )
+
+        fun seedFactsForFamily(family: FamilyUnit): List<HolyMolyMemoryFact> {
+            if (family.isLegacyDefault()) return defaultSeedFacts()
+            val memberFacts = family.members.mapIndexed { idx, member ->
+                val roleNote = when (member.role) {
+                    FamilyRole.FATHER -> "Dad (${member.callSign.ifBlank { "Parent" }})"
+                    FamilyRole.MOTHER -> "Mom (${member.callSign.ifBlank { "Parent" }})"
+                    FamilyRole.KID -> "Kid (${member.callSign.ifBlank { "Explorer" }})"
+                }
+                HolyMolyMemoryFact(
+                    id = "seed_${member.slot.name.lowercase()}",
+                    aboutMember = member.slot.name,
+                    fact = "${member.displayName} is part of ${family.familyName} — $roleNote on Holy Moly Island.",
+                    learnedFrom = "FAMILY",
+                    timestampMs = (idx + 1).toLong()
+                )
+            }
+            val namesSummary = family.members.joinToString(", ") { it.displayName }
+            val familyFact = HolyMolyMemoryFact(
+                id = "seed_family",
+                aboutMember = "FAMILY",
+                fact = "Holy Moly is the joyful AI buddy of ${family.familyName}, living on Holy Moly Island with $namesSummary.",
+                learnedFrom = "FAMILY",
+                timestampMs = (memberFacts.size + 1).toLong()
+            )
+            return memberFacts + familyFact
+        }
     }
 }
 

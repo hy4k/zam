@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
-export const MAX_ROOM_PARTICIPANTS = 3;
-export const DEFAULT_ALLOWED_MEMBERS = ["MITHUN", "MAFITHA", "ZAYN"];
+export const MAX_ROOM_PARTICIPANTS = 5;
+export const DEFAULT_ALLOWED_MEMBERS = ["MITHUN", "MAFITHA", "ZAYN", "KID_2", "KID_3"];
 
 const ROOM_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 const MAX_SDP_LENGTH = 65_536;
@@ -21,7 +21,7 @@ export function constantTimeEquals(a, b) {
 }
 
 /**
- * Parses and normalizes up to 3 authorized family member IDs from config.
+ * Parses and normalizes up to 5 authorized family member IDs from config.
  */
 export function parseAllowedMembers(rawCsv) {
   if (typeof rawCsv !== "string" || rawCsv.trim().length === 0) {
@@ -65,7 +65,7 @@ export function parseMemberPins(rawJson) {
 
 /**
  * Authenticates an incoming family member handshake against:
- * 1. The strict 3-member allowlist (MITHUN, MAFITHA, ZAYN by default).
+ * 1. The strict 5-member allowlist (MITHUN, MAFITHA, ZAYN, KID_2, KID_3 by default).
  * 2. Configured server secret (`sharedSecret`) and/or per-member PIN (`memberPins`).
  *
  * Fail-closed: if neither `sharedSecret` nor `memberPins` is configured on the server,

@@ -27,19 +27,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -62,7 +55,6 @@ import coil.Coil
 import coil.ImageLoader
 import com.example.data.model.CallPhase
 import com.example.data.model.FamilyMemberId
-import com.example.data.model.MessageType
 import com.example.data.model.PlayTabGame
 import com.example.data.model.SkyCatchLivePhase
 import com.example.data.model.VideoArGameMode
@@ -73,17 +65,13 @@ import com.example.ui.KinNestRoute
 import com.example.ui.KinNestViewModel
 import com.example.ui.WorkspaceTab
 import com.example.ui.game.SnapRopeTurnPhase
+import com.example.ui.components.HolyMolyCompanionRibbon
 import com.example.ui.components.KinNestAmbientCanvas
 import com.example.ui.components.KinNestNavigationRail
 import com.example.ui.components.KinNestToyBottomDock
 import com.example.ui.components.OfflineAndQuietStatusBanners
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import com.example.ui.screens.ActiveVideoCallScreen
-import com.example.ui.screens.AdamEnglishStudioScreen
 import com.example.ui.screens.AvatarLoginScreen
-import com.example.ui.screens.BedtimeStoryScreen
 import com.example.ui.screens.CallLauncherScreen
 import com.example.ui.screens.HolyMolyBuddyScreen
 import com.example.ui.screens.HomeTreehouseScreen
@@ -93,10 +81,7 @@ import com.example.ui.screens.PlayChestScreen
 import com.example.ui.screens.VideoArSoloArenaScreen
 import com.example.ui.theme.KinNestAccessibilityConfig
 import com.example.ui.theme.KinNestTheme
-import com.example.ui.theme.StoryCanvasIvory
-import com.example.ui.theme.StoryCardIvory
-import com.example.ui.theme.StoryForestDeep
-import com.example.ui.theme.StoryForestInk
+import com.example.ui.theme.XmasNightTop
 
 class MainActivity : FragmentActivity() {
 
@@ -163,6 +148,8 @@ private fun KinNestAppRoot(
     onConsumeLaunchIntent: () -> Unit
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
+    val familyUnit by viewModel.familyUnit.collectAsStateWithLifecycle()
+    val familyOnboardingState by viewModel.familyOnboardingState.collectAsStateWithLifecycle()
     val loginUiState by viewModel.loginUiState.collectAsStateWithLifecycle()
     val callState by viewModel.callState.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
@@ -183,7 +170,6 @@ private fun KinNestAppRoot(
     val islandState by viewModel.islandState.collectAsStateWithLifecycle()
     val holyMolyMemory by viewModel.holyMolyMemory.collectAsStateWithLifecycle()
     val holyMolyLiveUiState by viewModel.holyMolyLiveUiState.collectAsStateWithLifecycle()
-    val bedtimeStoryState by viewModel.bedtimeStoryState.collectAsStateWithLifecycle()
     val adamEnglishState by viewModel.adamEnglishState.collectAsStateWithLifecycle()
     val holyMolyInCallVision by viewModel.holyMolyInCallVision.collectAsStateWithLifecycle()
     val isHolyMolyInPlayGames by viewModel.isHolyMolyInPlayGames.collectAsStateWithLifecycle()
@@ -229,7 +215,7 @@ private fun KinNestAppRoot(
             }
             FamilyTelecomManager.ACTION_QUICK_CALL -> {
                 if (!session.isAuthenticated) viewModel.signInWithDeviceBoundAvatar(FamilyMemberId.ZAYN)
-                viewModel.startFamilyCall(listOf(FamilyMemberId.MITHUN, FamilyMemberId.MAFITHA))
+                viewModel.startFamilyCall(familyUnit.activeSlots)
                 onConsumeLaunchIntent()
             }
             FamilyTelecomManager.ACTION_QUICK_HEARTBEAT -> {
@@ -343,6 +329,14 @@ private fun KinNestAppRoot(
                     }
                 ) {
                     composable<KinNestRoute.LoginPortal> {
+                        val goToWorkspace: () -> Unit = {
+                            if (navController.currentDestination?.route?.contains("LoginPortal") == true) {
+                                navController.navigate(KinNestRoute.Workspace(0)) {
+                                    popUpTo(navController.graph.id) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
                         AvatarLoginScreen(
                             profiles = profiles,
                             loginUiState = loginUiState,
@@ -350,17 +344,23 @@ private fun KinNestAppRoot(
                                 viewModel.loginWithCredentials(
                                     username = username,
                                     password = password,
-                                    onLoginSuccess = {
-                                        if (navController.currentDestination?.route?.contains("LoginPortal") == true) {
-                                            navController.navigate(KinNestRoute.Workspace(0)) {
-                                                popUpTo(navController.graph.id) { inclusive = true }
-                                                launchSingleTop = true
-                                            }
-                                        }
-                                    }
+                                    onLoginSuccess = goToWorkspace
                                 )
                             },
-                            onClearError = viewModel::clearLoginError
+                            onClearError = viewModel::clearLoginError,
+                            familyUnit = familyUnit,
+                            onboardingState = familyOnboardingState,
+                            onSubmitFamilyPin = { slot, pin ->
+                                viewModel.loginActiveFamilyMember(slot = slot, pin = pin, onLoginSuccess = goToWorkspace)
+                            },
+                            onCreateFamilyUnit = { name, drafts ->
+                                viewModel.createNewFamilyUnit(familyName = name, drafts = drafts, onSuccess = goToWorkspace)
+                            },
+                            onLookupInviteCode = viewModel::lookupFamilyByInviteCode,
+                            onJoinFamilyAsSlot = { unit, slot, pin, draft ->
+                                viewModel.joinFamilyAsSlot(family = unit, slot = slot, pin = pin, newMemberDraft = draft, onSuccess = goToWorkspace)
+                            },
+                            onClearOnboardingState = viewModel::clearFamilyOnboardingState
                         )
                     }
 
@@ -374,15 +374,11 @@ private fun KinNestAppRoot(
                         }
                         var userExitedImmersivePlay by rememberSaveable { mutableStateOf(false) }
                         var showSnapRopeRulebook by rememberSaveable { mutableStateOf(false) }
-                        var showBedtimeStoriesSubView by rememberSaveable { mutableStateOf(false) }
 
                         LaunchedEffect(selectedTab) {
                             if (selectedTab != WorkspaceTab.PLAY) {
                                 userExitedImmersivePlay = false
                                 showSnapRopeRulebook = false
-                            }
-                            if (selectedTab != WorkspaceTab.MAGIC) {
-                                showBedtimeStoriesSubView = false
                             }
                         }
 
@@ -390,14 +386,12 @@ private fun KinNestAppRoot(
                             PlayTabGame.SNAP_ROPE -> snapRopeState.phase != SnapRopeTurnPhase.GAME_OVER && !showSnapRopeRulebook
                             PlayTabGame.SKY_CATCH -> skyCatchState.phase == SkyCatchLivePhase.PLAYING
                             PlayTabGame.XOXO -> !xoxoState.isGameOver && xoxoState.board.any { it.isNotEmpty() }
+                            PlayTabGame.WORD_MATCH -> false
                         }
                         val isImmersiveGameActive = selectedTab == WorkspaceTab.PLAY &&
                             isActivePlayMatch &&
                             !userExitedImmersivePlay
 
-                        BackHandler(enabled = selectedTab == WorkspaceTab.MAGIC && showBedtimeStoriesSubView) {
-                            showBedtimeStoriesSubView = false
-                        }
                         BackHandler(enabled = showSnapRopeRulebook) {
                             showSnapRopeRulebook = false
                         }
@@ -421,7 +415,7 @@ private fun KinNestAppRoot(
 
                                 Scaffold(
                                     modifier = Modifier.weight(1f).fillMaxSize(),
-                                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    containerColor = Color.Transparent,
                                     bottomBar = {
                                         AnimatedVisibility(
                                             visible = !isWideScreen && !isImmersiveGameActive,
@@ -445,9 +439,15 @@ private fun KinNestAppRoot(
                                         }
                                     }
                                 ) { workspacePadding ->
+                                    val workspaceTopBg = if (selectedTab == WorkspaceTab.HOME) {
+                                        XmasNightTop.copy(alpha = 0.94f)
+                                    } else {
+                                        Color.Transparent
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .background(workspaceTopBg)
                                             .statusBarsPadding()
                                             .padding(bottom = workspacePadding.calculateBottomPadding())
                                     ) {
@@ -456,6 +456,30 @@ private fun KinNestAppRoot(
                                             quietHoursActive = session.quietHoursEnabled,
                                             onRetrySync = { viewModel.triggerSyncNow(expedited = true) }
                                         )
+
+                                        AnimatedVisibility(
+                                            visible = !isImmersiveGameActive,
+                                            enter = fadeIn(tween(180)),
+                                            exit = fadeOut(tween(140))
+                                        ) {
+                                            HolyMolyCompanionRibbon(
+                                                selectedTab = selectedTab,
+                                                familyStars = islandState.familyStars,
+                                                memoryState = holyMolyMemory,
+                                                liveUiState = holyMolyLiveUiState,
+                                                reducedMotion = a11yConfig.reducedMotion,
+                                                onOpenHolyMoly = {
+                                                    viewModel.recordUserInteraction()
+                                                    navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = false)) {
+                                                        launchSingleTop = true
+                                                    }
+                                                },
+                                                onJumpToTab = { targetTab ->
+                                                    viewModel.recordUserInteraction()
+                                                    selectedTabOrdinal = targetTab.index
+                                                }
+                                            )
+                                        }
 
                                         Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                                             AnimatedContent(
@@ -505,11 +529,7 @@ private fun KinNestAppRoot(
                                                             },
                                                             onStartGroupVoiceCall = {
                                                                 viewModel.startFamilyCall(
-                                                                    targets = listOf(
-                                                                        FamilyMemberId.MITHUN,
-                                                                        FamilyMemberId.MAFITHA,
-                                                                        FamilyMemberId.ZAYN
-                                                                    ),
+                                                                    targets = familyUnit.activeSlots,
                                                                     videoEnabled = false
                                                                 )
                                                             },
@@ -522,7 +542,12 @@ private fun KinNestAppRoot(
                                                             onOpenSettings = {
                                                                 viewModel.recordUserInteraction()
                                                                 navController.navigate(KinNestRoute.ParentalSettings)
-                                                            }
+                                                            },
+                                                            onOpenPlay = {
+                                                                viewModel.recordUserInteraction()
+                                                                selectedTabOrdinal = WorkspaceTab.PLAY.index
+                                                            },
+                                                            familyUnit = familyUnit
                                                         )
                                                     }
 
@@ -535,11 +560,7 @@ private fun KinNestAppRoot(
                                                             onCycleMyPresenceStatus = viewModel::cycleMyPresenceAvailability,
                                                             onStartGroupVideoCall = {
                                                                 viewModel.startFamilyCall(
-                                                                    targets = listOf(
-                                                                        FamilyMemberId.MITHUN,
-                                                                        FamilyMemberId.MAFITHA,
-                                                                        FamilyMemberId.ZAYN
-                                                                    ),
+                                                                    targets = familyUnit.activeSlots,
                                                                     videoEnabled = true
                                                                 )
                                                             },
@@ -557,11 +578,7 @@ private fun KinNestAppRoot(
                                                             },
                                                             onStartGroupVideoCallWithArGame = { mode ->
                                                                 viewModel.startFamilyVideoCallWithArGame(
-                                                                    targets = listOf(
-                                                                        FamilyMemberId.MITHUN,
-                                                                        FamilyMemberId.MAFITHA,
-                                                                        FamilyMemberId.ZAYN
-                                                                    ),
+                                                                    targets = familyUnit.activeSlots,
                                                                     mode = mode
                                                                 )
                                                             },
@@ -573,105 +590,13 @@ private fun KinNestAppRoot(
                                                                     launchSingleTop = true
                                                                 }
                                                             },
-                                                            onCycleAudioRoute = viewModel::cycleAudioRoute
+                                                            onCycleAudioRoute = viewModel::cycleAudioRoute,
+                                                            onOpenPlay = {
+                                                                viewModel.recordUserInteraction()
+                                                                selectedTabOrdinal = WorkspaceTab.PLAY.index
+                                                            },
+                                                            familyUnit = familyUnit
                                                         )
-                                                    }
-
-                                                    WorkspaceTab.MAGIC -> {
-                                                        if (showBedtimeStoriesSubView) {
-                                                            Column(
-                                                                modifier = Modifier
-                                                                    .fillMaxSize()
-                                                                    .background(StoryCanvasIvory)
-                                                            ) {
-                                                                Row(
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically
-                                                                ) {
-                                                                    Row(
-                                                                        modifier = Modifier
-                                                                            .heightIn(min = 48.dp)
-                                                                            .clip(RoundedCornerShape(99.dp))
-                                                                            .background(StoryCardIvory)
-                                                                            .clickable { showBedtimeStoriesSubView = false }
-                                                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                                                        verticalAlignment = Alignment.CenterVertically,
-                                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                                    ) {
-                                                                        Icon(
-                                                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                                            contentDescription = "Back to Holy Moly",
-                                                                            tint = StoryForestDeep,
-                                                                            modifier = Modifier.size(18.dp)
-                                                                        )
-                                                                        Text(
-                                                                            text = "Back to Holy Moly",
-                                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                                            color = StoryForestInk
-                                                                        )
-                                                                    }
-                                                                }
-                                                                Box(modifier = Modifier.weight(1f)) {
-                                                                    BedtimeStoryScreen(
-                                                                        storyState = bedtimeStoryState,
-                                                                        holyMolyLiveUiState = holyMolyLiveUiState,
-                                                                        onToggleCompanion = viewModel::toggleBedtimeStoryCompanion,
-                                                                        onSelectWorld = viewModel::selectBedtimeStoryWorld,
-                                                                        onSelectMood = viewModel::selectBedtimeStoryMood,
-                                                                        onUpdateWish = viewModel::updateBedtimeStoryWish,
-                                                                        onStartStory = viewModel::startNewBedtimeStory,
-                                                                        onChooseBranch = { choice ->
-                                                                            viewModel.chooseBedtimeStoryBranch(choice = choice)
-                                                                        },
-                                                                        onSubmitCustomTwist = { twist ->
-                                                                            viewModel.chooseBedtimeStoryBranch(customTwist = twist)
-                                                                        },
-                                                                        onRequestSleepyEnding = {
-                                                                            viewModel.chooseBedtimeStoryBranch(forceSleepyEnding = true)
-                                                                        },
-                                                                        onToggleNarration = viewModel::toggleBedtimeStoryNarration,
-                                                                        onToggleAutoNarrate = viewModel::toggleBedtimeStoryAutoNarrate,
-                                                                        onStopNarration = viewModel::stopBedtimeStoryNarration,
-                                                                        onViewChapterIndex = viewModel::viewBedtimeStoryChapter,
-                                                                        onResetStoryBuilder = viewModel::resetBedtimeStoryBuilder,
-                                                                        onOpenSavedTale = viewModel::openSavedBedtimeTale,
-                                                                        onClearStoryError = viewModel::clearBedtimeStoryError,
-                                                                        onStartLiveStoryVoice = viewModel::startHolyMolyBedtimeStoryVoice,
-                                                                        onStopLiveStoryVoice = viewModel::stopHolyMolyVoiceSession,
-                                                                        onToggleLiveMicMute = viewModel::toggleHolyMolyMicMute
-                                                                    )
-                                                                }
-                                                            }
-                                                        } else {
-                                                            AdamEnglishStudioScreen(
-                                                                uiState = adamEnglishState,
-                                                                onSelectMode = viewModel::selectMagicPlayMode,
-                                                                onToggleSound = viewModel::toggleMagicSound,
-                                                                onClearError = viewModel::clearMagicError,
-                                                                onSelectVocabLevel = viewModel::selectVocabLevel,
-                                                                onGenerateBonusLevel = viewModel::generateBonusVocabLevel,
-                                                                onTapClueTile = viewModel::tapVocabClueTile,
-                                                                onTapWordTile = viewModel::tapVocabWordTile,
-                                                                onUseHintWand = viewModel::useVocabHintWand,
-                                                                onReplayVocabLevel = viewModel::replayVocabLevel,
-                                                                onUnwrapPendingGift = viewModel::unwrapPendingMagicGift,
-                                                                onDismissGiftAndAdvance = viewModel::dismissGiftAndAdvanceLevel,
-                                                                onTapUnlockedGift = viewModel::celebrateUnlockedGift,
-                                                                onSelectStoryQuest = viewModel::selectStoryQuest,
-                                                                onRestartStoryQuest = viewModel::restartStoryQuest,
-                                                                onStartQuestVoice = viewModel::startQuestVoiceListening,
-                                                                onStopQuestVoice = viewModel::stopQuestVoiceNow,
-                                                                onCancelQuestVoice = viewModel::cancelQuestVoice,
-                                                                onSpeakQuestScene = viewModel::speakQuestSceneNow,
-                                                                onSpeakMagicWord = viewModel::speakQuestMagicWord,
-                                                                onSelectSparkIdea = viewModel::submitQuestSparkIdea,
-                                                                onUpdateQuestTypedDraft = viewModel::updateQuestTypedDraft,
-                                                                onSubmitTypedQuestGuide = viewModel::submitTypedQuestGuide,
-                                                                onOpenBedtimeStories = { showBedtimeStoriesSubView = true }
-                                                            )
-                                                        }
                                                     }
 
                                                     WorkspaceTab.PLAY -> {
@@ -741,7 +666,27 @@ private fun KinNestAppRoot(
                                                             onReportSkyCatchHolyMolyCatch = viewModel::reportSkyCatchHolyMolyCatch,
                                                             onReportSkyCatchHeartPickup = viewModel::reportSkyCatchHeartPickup,
                                                             onReportSkyCatchHazardHit = viewModel::reportSkyCatchHazardHit,
-                                                            onBroadcastSkyCatchRocket = viewModel::broadcastSkyCatchRocketPosition
+                                                            onBroadcastSkyCatchRocket = viewModel::broadcastSkyCatchRocketPosition,
+                                                            wordMatchState = adamEnglishState,
+                                                            onSelectVocabLevel = viewModel::selectVocabLevel,
+                                                            onGenerateBonusVocabLevel = viewModel::generateBonusVocabLevel,
+                                                            onTapVocabClue = viewModel::tapVocabClueTile,
+                                                            onTapVocabWord = viewModel::tapVocabWordTile,
+                                                            onSpeakVocabWord = viewModel::speakVocabWord,
+                                                            onUseVocabHint = viewModel::useVocabHintWand,
+                                                            onReplayVocabLevel = viewModel::replayVocabLevel,
+                                                            onUnwrapMagicGift = viewModel::unwrapPendingMagicGift,
+                                                            onDismissMagicGiftAndAdvance = viewModel::dismissGiftAndAdvanceLevel,
+                                                            onTapUnlockedGift = viewModel::celebrateUnlockedGift,
+                                                            onToggleVocabSound = viewModel::toggleMagicSound,
+                                                            onClearVocabError = viewModel::clearMagicError,
+                                                            onStartFamilyVideoCall = {
+                                                                viewModel.startFamilyCall(
+                                                                    targets = familyUnit.activeSlots,
+                                                                    videoEnabled = true
+                                                                )
+                                                            },
+                                                            familyUnit = familyUnit
                                                         )
                                                     }
                                                 }
@@ -795,7 +740,8 @@ private fun KinNestAppRoot(
                             onUndoDoodle = viewModel::undoLastDoodle,
                             onClearDoodles = { viewModel.clearDrawingBoard(broadcast = true) },
                             onMediaPermissionsChanged = viewModel::onCallMediaPermissionsUpdated,
-                            onEndCall = viewModel::endActiveCall
+                            onEndCall = viewModel::endActiveCall,
+                            familyUnit = familyUnit
                         )
                     }
 
@@ -862,7 +808,10 @@ private fun KinNestAppRoot(
                                     popUpTo(navController.graph.id) { inclusive = true }
                                     launchSingleTop = true
                                 }
-                            }
+                            },
+                            familyUnit = familyUnit,
+                            onRotateInviteCode = { viewModel.rotateActiveFamilyInviteCode() },
+                            onAddFamilyMember = { draft -> viewModel.addOrUpdateFamilyMember(draft) }
                         )
                     }
 
@@ -888,7 +837,8 @@ private fun KinNestAppRoot(
                             onBack = {
                                 viewModel.stopHolyMolyVoiceSession()
                                 navController.popBackStack()
-                            }
+                            },
+                            familyUnit = familyUnit
                         )
                     }
 
@@ -903,11 +853,7 @@ private fun KinNestAppRoot(
                             onInviteFamilyToVideoGame = { mode ->
                                 navController.popBackStack()
                                 viewModel.startFamilyVideoCallWithArGame(
-                                    targets = listOf(
-                                        FamilyMemberId.MITHUN,
-                                        FamilyMemberId.MAFITHA,
-                                        FamilyMemberId.ZAYN
-                                    ),
+                                    targets = familyUnit.activeSlots,
                                     mode = mode
                                 )
                             },

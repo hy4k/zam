@@ -11,6 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +74,7 @@ import com.example.data.model.AudioRoute
 import com.example.data.model.BadgeElement
 import com.example.data.model.CallState
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
 import com.example.data.model.MemberPresenceStatus
 import com.example.data.model.PresenceAvailability
 import com.example.data.model.UserSessionState
@@ -117,10 +120,12 @@ fun CallLauncherScreen(
     onStartHolyMolyVideoCall: () -> Unit,
     onStartGroupVideoCallWithArGame: (VideoArGameMode) -> Unit,
     onLaunchSoloVideoArGame: (VideoArGameMode) -> Unit,
-    onCycleAudioRoute: () -> Unit
+    onCycleAudioRoute: () -> Unit,
+    onOpenPlay: () -> Unit = {},
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
 ) {
     val self = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN
-    val otherMembers = FamilyMemberId.entries.filterNot { it == self }
+    val otherMembers = familyUnit.activeSlots.filterNot { it == self }
     val a11y = LocalKinNestAccessibility.current
     val haptic = LocalHapticFeedback.current
 
@@ -146,11 +151,12 @@ fun CallLauncherScreen(
         AudioRoute.EARPIECE -> "Ear" to Icons.Rounded.Hearing
     }
 
-    val onlineCount = memberPresence.values.count { it.availability == PresenceAvailability.ONLINE }
+    val activePresence = familyUnit.activeSlots.mapNotNull { memberPresence[it] }
+    val onlineCount = activePresence.count { it.availability == PresenceAvailability.ONLINE }
     val groupAvailability = when {
-        memberPresence.values.any { it.availability == PresenceAvailability.ONLINE } -> PresenceAvailability.ONLINE
-        memberPresence.values.any { it.availability == PresenceAvailability.BUSY } -> PresenceAvailability.BUSY
-        memberPresence.values.any { it.availability == PresenceAvailability.AWAY } -> PresenceAvailability.AWAY
+        activePresence.any { it.availability == PresenceAvailability.ONLINE } -> PresenceAvailability.ONLINE
+        activePresence.any { it.availability == PresenceAvailability.BUSY } -> PresenceAvailability.BUSY
+        activePresence.any { it.availability == PresenceAvailability.AWAY } -> PresenceAvailability.AWAY
         else -> PresenceAvailability.OFFLINE
     }
     val groupStatusLabel = when {
@@ -201,7 +207,7 @@ fun CallLauncherScreen(
                         .border(1.4.dp, Color.White, CircleShape)
                 )
                 ClayTextOnLight(
-                    text = "${self.displayName.substringBefore(" ")} • ${myPresence.shortBadgeLabel()}",
+                    text = "${familyUnit.shortNameFor(self)} • ${myPresence.shortBadgeLabel()}",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.ExtraBold
                     ),
@@ -214,36 +220,77 @@ fun CallLauncherScreen(
             Spacer(modifier = Modifier.width(8.dp))
 
             Row(
-                modifier = Modifier
-                    .height(42.dp)
-                    .clayPressScale(reducedMotion = a11y.reducedMotion)
-                    .claymorphic(
-                        cornerRadius = 21.dp,
-                        surfaceColor = ClayVanillaLight,
-                        elevation = 8.dp,
-                        ledgeDepth = 3.5.dp
-                    )
-                    .clickable(onClick = onCycleAudioRoute)
-                    .padding(horizontal = 14.dp)
-                    .padding(bottom = 2.dp)
-                    .testTag("cycle_audio_route_button"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = audioIcon,
-                    contentDescription = "Switch call audio output",
-                    tint = ClayAquaDeep,
-                    modifier = Modifier.size(18.dp)
-                )
-                ClayTextOnLight(
-                    text = audioLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    textColor = ClayDeepTealInk,
-                    depthDp = 0.8.dp
-                )
+                Row(
+                    modifier = Modifier
+                        .height(42.dp)
+                        .clayPressScale(reducedMotion = a11y.reducedMotion)
+                        .claymorphic(
+                            cornerRadius = 21.dp,
+                            surfaceColor = ClayVanillaLight,
+                            elevation = 8.dp,
+                            ledgeDepth = 3.5.dp
+                        )
+                        .clickable(onClick = onCycleAudioRoute)
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 2.dp)
+                        .testTag("cycle_audio_route_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = audioIcon,
+                        contentDescription = "Switch call audio output",
+                        tint = ClayAquaDeep,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    ClayTextOnLight(
+                        text = audioLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        textColor = ClayDeepTealInk,
+                        depthDp = 0.8.dp,
+                        maxLines = 1
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .height(42.dp)
+                        .clayPressScale(reducedMotion = a11y.reducedMotion)
+                        .claymorphic(
+                            cornerRadius = 21.dp,
+                            surfaceColor = ClayAqua,
+                            elevation = 8.dp,
+                            ledgeDepth = 3.5.dp
+                        )
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenPlay()
+                        }
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 2.dp)
+                        .testTag("call_jump_to_play_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SportsEsports,
+                        contentDescription = "Jump to Play Arena",
+                        tint = ClayTextCream,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Text(
+                        text = "Play",
+                        color = ClayTextCream,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
@@ -308,25 +355,17 @@ fun CallLauncherScreen(
                                 .size(23.dp)
                         )
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        ClayTextOnLight(
-                            text = "Magic Video",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 22.sp
-                            ),
-                            textColor = ClayCoralDeep,
-                            depthDp = 1.6.dp
-                        )
-                        ClayTextOnLight(
-                            text = "Funny AR masks, doodles & live video",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            textColor = ClayDeepTealInk,
-                            depthDp = 0.7.dp
-                        )
-                    }
+                    ClayTextOnLight(
+                        text = "Magic Video",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 22.sp
+                        ),
+                        textColor = ClayCoralDeep,
+                        depthDp = 1.6.dp,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = ClayCoral.copy(alpha = 0.18f),
@@ -343,13 +382,20 @@ fun CallLauncherScreen(
                 }
 
                 // 4 Sculpted 3D Clay Squircle Video Tiles (All 3 + Holy Moly + Other Family Members)
+                val useScrollTiles = otherMembers.size >= 3
+                val tileRowModifier = if (useScrollTiles) {
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                } else {
+                    Modifier.fillMaxWidth()
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = tileRowModifier,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val tileMod = if (useScrollTiles) Modifier.width(88.dp) else Modifier.weight(1f)
                     CompactStudioClayCallTile(
-                        title = "All 3",
+                        title = "All ${familyUnit.members.size}",
                         statusSubtitle = groupStatusLabel,
                         clayColor = ClayAqua,
                         badgeIcon = Icons.Rounded.Groups,
@@ -360,7 +406,7 @@ fun CallLauncherScreen(
                         callTypeIcon = Icons.Rounded.Videocam,
                         sonarScale = if (groupAvailability == PresenceAvailability.ONLINE) sonarPulse else 1f,
                         testTag = "launch_3way_call_button",
-                        modifier = Modifier.weight(1f),
+                        modifier = tileMod,
                         onClick = onStartGroupVideoCall
                     )
 
@@ -376,16 +422,20 @@ fun CallLauncherScreen(
                         callTypeIcon = Icons.Rounded.Videocam,
                         sonarScale = sonarPulse,
                         testTag = "call_1on1_holy_moly_video",
-                        modifier = Modifier.weight(1f),
+                        modifier = tileMod,
                         onClick = onStartHolyMolyVideoCall
                     )
 
                     otherMembers.forEachIndexed { idx, target ->
                         val prof = profiles.firstOrNull { it.memberId == target.name }
                         val presence = memberPresence[target] ?: MemberPresenceStatus(target)
-                        val clayTint = if (idx == 0) ClayCoral else ClayHoney
+                        val clayTint = when (idx % 3) {
+                            0 -> ClayCoral
+                            1 -> ClayHoney
+                            else -> Color(0xFF4FB286)
+                        }
                         CompactStudioClayCallTile(
-                            title = target.displayName.substringBefore(" "),
+                            title = familyUnit.shortNameFor(target),
                             statusSubtitle = presence.shortBadgeLabel(),
                             clayColor = clayTint,
                             badgeIcon = null,
@@ -396,7 +446,7 @@ fun CallLauncherScreen(
                             callTypeIcon = Icons.Rounded.Videocam,
                             sonarScale = if (presence.availability == PresenceAvailability.ONLINE) sonarPulse else 1f,
                             testTag = "call_1on1_${target.name.lowercase()}",
-                            modifier = Modifier.weight(1f),
+                            modifier = tileMod,
                             onClick = { onStartIndividualVideoCall(target) }
                         )
                     }
@@ -496,23 +546,15 @@ fun CallLauncherScreen(
                             modifier = Modifier.size(24.dp)
                         )
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "AR Video Arcade",
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "60fps live camera games & family sync",
-                            color = Color(0xFF93C5FD),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = "AR Video Arcade",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = Color(0x3300F0FF),
@@ -587,16 +629,6 @@ fun CallLauncherScreen(
                         }
                     }
                 }
-
-                // Selected Game Spotlight Description
-                Text(
-                    text = "${selectedArGame.emoji} ${selectedArGame.tagline}",
-                    color = Color(0xFFE2E8F0),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
 
                 // Twin Launch Buttons: Solo Live Camera Arena OR Video Call + AR Game Together!
                 Row(

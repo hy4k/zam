@@ -114,7 +114,9 @@ import com.example.R
 import com.example.media.imageProxyToHolyMolyJpeg
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import com.example.data.model.FamilyActivityEvent
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
 import com.example.data.model.HolyMolyConversationTurn
 import com.example.data.model.HolyMolyLiveUiState
 import com.example.data.model.HolyMolyMemoryFact
@@ -173,7 +175,8 @@ fun HolyMolyBuddyScreen(
     onDeleteMemoryFact: (String) -> Unit,
     onClearError: () -> Unit,
     onClearMemoryBanner: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -1190,6 +1193,8 @@ fun HolyMolyBuddyScreen(
     if (showMemoryBook) {
         HolyMolyMemoryBookDialog(
             facts = memoryState.facts,
+            activityLog = memoryState.activityLog,
+            familyUnit = familyUnit,
             onDismiss = { showMemoryBook = false },
             onAddFact = onAddManualMemory,
             onDeleteFact = onDeleteMemoryFact
@@ -1278,18 +1283,19 @@ private fun HolyMolyTurnCard(turn: HolyMolyConversationTurn) {
 @Composable
 private fun HolyMolyMemoryBookDialog(
     facts: List<HolyMolyMemoryFact>,
+    activityLog: List<FamilyActivityEvent>,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
     onDismiss: () -> Unit,
     onAddFact: (aboutMember: String, fact: String) -> Unit,
     onDeleteFact: (String) -> Unit
 ) {
-    var selectedAbout by remember { mutableStateOf("ZAYN") }
+    var selectedAbout by remember(familyUnit) {
+        mutableStateOf(familyUnit.activeSlots.firstOrNull()?.name ?: "FAMILY")
+    }
     var newFactText by remember { mutableStateOf("") }
-    val memberChips = listOf(
-        "ZAYN" to "Zayn Adam",
-        "MITHUN" to "Mithun",
-        "MAFITHA" to "Mafitha",
-        "FAMILY" to "Family"
-    )
+    val memberChips = remember(familyUnit) {
+        familyUnit.members.map { it.slot.name to it.displayName } + ("FAMILY" to "Family")
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1332,13 +1338,15 @@ private fun HolyMolyMemoryBookDialog(
                         ClayTextOnLight(
                             text = "Holy Moly’s Memory",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                            textColor = ClayDeepTealInk
+                            textColor = ClayDeepTealInk,
+                            maxLines = 1
                         )
                         Text(
-                            text = "Synced across Mithun, Mafitha & Zayn’s phones",
+                            text = "Shared across family phones",
                             color = ClayMutedInk,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -1452,6 +1460,57 @@ private fun HolyMolyMemoryBookDialog(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            if (activityLog.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ClayAqua.copy(alpha = 0.12f))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "Recent Activity",
+                        color = ClayAquaDeep,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 11.5.sp,
+                        maxLines = 1
+                    )
+                    activityLog.takeLast(6).reversed().forEach { ev ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(ClayAqua.copy(alpha = 0.2f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = ev.area,
+                                    color = ClayAquaDeep,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = ev.summary,
+                                color = ClayDeepTealInk,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
             // List of all remembered family facts
             LazyColumn(
                 modifier = Modifier
@@ -1464,6 +1523,8 @@ private fun HolyMolyMemoryBookDialog(
                         "ZAYN" -> ClayHoney
                         "MITHUN" -> ClayAqua
                         "MAFITHA" -> ClayCoral
+                        "KID_2" -> ClaySage
+                        "KID_3" -> VibrantViolet
                         else -> VibrantViolet
                     }
                     Row(
@@ -1484,11 +1545,16 @@ private fun HolyMolyMemoryBookDialog(
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = when (item.aboutMember) {
-                                        "ZAYN" -> "Zayn Adam"
-                                        "MITHUN" -> "Mithun (Vapi)"
-                                        "MAFITHA" -> "Mafitha (Ummi)"
-                                        else -> "Whole Family"
+                                    text = run {
+                                        val slot = runCatching { FamilyMemberId.valueOf(item.aboutMember) }.getOrNull()
+                                        val profile = slot?.let { familyUnit.memberOrNull(it) }
+                                        when {
+                                            profile != null && profile.callSign.isNotBlank() && !profile.role.isParent -> profile.displayName
+                                            profile != null && profile.callSign.isNotBlank() -> "${profile.displayName} (${profile.callSign})"
+                                            profile != null -> profile.displayName
+                                            item.aboutMember == "FAMILY" -> "Whole Family"
+                                            else -> item.aboutMember
+                                        }
                                     },
                                     color = Color.White,
                                     fontSize = 9.5.sp,

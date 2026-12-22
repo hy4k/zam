@@ -177,31 +177,35 @@ test("full 3-way mesh flow: create-room, join-room, offer/answer, ice-candidate,
   assert.equal(roomManager.getStats().activeRooms, 0);
 });
 
-test("rejects 4th participant with ROOM_FULL and notifies peers when a member reconnects on a new socket", () => {
+test("rejects 6th participant with ROOM_FULL and notifies peers when a member reconnects on a new socket", () => {
   const { connectSocket } = createMockSocketIo();
-  const roomManager = new RoomManager({ maxParticipants: 3 });
+  const roomManager = new RoomManager({ maxParticipants: 5 });
   const rateLimiter = createNoopRateLimiter();
 
   const p1 = connectSocket("s1", "MITHUN", roomManager, rateLimiter);
   const p2 = connectSocket("s2", "MAFITHA", roomManager, rateLimiter);
   const p3 = connectSocket("s3", "ZAYN", roomManager, rateLimiter);
-  const p4 = connectSocket("s4", "GUEST4", roomManager, rateLimiter);
+  const p4 = connectSocket("s4", "KID_2", roomManager, rateLimiter);
+  const p5 = connectSocket("s5", "KID_3", roomManager, rateLimiter);
+  const p6 = connectSocket("s6", "GUEST6", roomManager, rateLimiter);
 
   assert.equal(p1.trigger("join-room", { roomId: "fam" }).ok, true);
   assert.equal(p2.trigger("join-room", { roomId: "fam" }).ok, true);
   assert.equal(p3.trigger("join-room", { roomId: "fam" }).ok, true);
+  assert.equal(p4.trigger("join-room", { roomId: "fam" }).ok, true);
+  assert.equal(p5.trigger("join-room", { roomId: "fam" }).ok, true);
 
-  const fourthAck = p4.trigger("join-room", { roomId: "fam" });
-  assert.equal(fourthAck.ok, false);
-  assert.equal(fourthAck.code, "ROOM_FULL");
-  assert.ok(p4.received.some((m) => m.event === "room-full"));
+  const sixthAck = p6.trigger("join-room", { roomId: "fam" });
+  assert.equal(sixthAck.ok, false);
+  assert.equal(sixthAck.code, "ROOM_FULL");
+  assert.ok(p6.received.some((m) => m.event === "room-full"));
 
-  // Reconnecting MITHUN on a fresh socket replaces s1 and notifies MAFITHA + ZAYN cleanly
+  // Reconnecting MITHUN on a fresh socket replaces s1 and notifies remaining peers cleanly
   const p1Fresh = connectSocket("s1-new", "MITHUN", roomManager, rateLimiter);
   const rejoinAck = p1Fresh.trigger("join-room", { roomId: "fam" });
   assert.equal(rejoinAck.ok, true);
   assert.equal(p1.disconnected, true);
   assert.ok(p2.received.some((m) => m.event === "peer-left" && m.payload.socketId === "s1" && m.payload.replaced === true));
   assert.ok(p2.received.some((m) => m.event === "peer-joined" && m.payload.peer.socketId === "s1-new"));
-  assert.equal(roomManager.getPeers("fam").length, 3);
+  assert.equal(roomManager.getPeers("fam").length, 5);
 });

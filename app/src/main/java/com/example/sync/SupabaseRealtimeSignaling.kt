@@ -183,6 +183,38 @@ class SupabaseRealtimeSignaling {
             !key.contains("your-supabase-anon-key")
     }
 
+    @Volatile
+    private var activeChannelName: String = FAMILY_SIGNAL_CHANNEL
+
+    fun setActiveFamilyChannel(channelName: String) {
+        val next = channelName.trim().ifBlank { FAMILY_SIGNAL_CHANNEL }
+        if (next == activeChannelName) return
+        activeChannelName = next
+        if (_isSubscribed.value || shouldStayConnected) {
+            scope.launch {
+                connectionMutex.withLock {
+                    broadcastCollectorJob?.cancel()
+                    broadcastCollectorJob = null
+                    webRtcCollectorJob?.cancel()
+                    webRtcCollectorJob = null
+                    presenceCollectorJob?.cancel()
+                    presenceCollectorJob = null
+                    resetPresenceTrackingState()
+                    runCatching { channel?.unsubscribe() }
+                    runCatching { client?.realtime?.removeAllChannels() }
+                    channel = null
+                    _isSubscribed.value = false
+                }
+                val active = ensureConnectedInternal()
+                val m = trackedMember
+                if (active != null && m != null) {
+                    pushPresenceTrackInternal(active, m, trackedAvailability, trackedStatusNote)
+                    broadcastPresenceIfAllowed(active, m, trackedAvailability, trackedStatusNote, isHello = true)
+                }
+            }
+        }
+    }
+
     fun connectIfConfigured(
         member: FamilyMemberId? = trackedMember,
         availability: PresenceAvailability = trackedAvailability,
@@ -232,7 +264,7 @@ class SupabaseRealtimeSignaling {
             runCatching { supabase.realtime.removeAllChannels() }
 
             val presenceKey = trackedMember?.name ?: "family_device_${System.currentTimeMillis()}"
-            val realtimeChannel = supabase.realtime.channel(FAMILY_SIGNAL_CHANNEL) {
+            val realtimeChannel = supabase.realtime.channel(activeChannelName) {
                 presence {
                     key = presenceKey
                 }

@@ -11,9 +11,11 @@ import {
 import { RoomManager } from "../src/roomManager.js";
 import { generateShortLivedTurnCredentials } from "../src/turnCredentials.js";
 
-test("authorizes only the 3 allowed family members with valid secret and PIN", () => {
-  const allowedMembers = parseAllowedMembers("MITHUN,MAFITHA,ZAYN,INTRUDER");
-  assert.equal(allowedMembers.size, 3);
+test("authorizes only the 5 allowed family members with valid secret and PIN", () => {
+  const allowedMembers = parseAllowedMembers("MITHUN,MAFITHA,ZAYN,KID_2,KID_3,INTRUDER");
+  assert.equal(allowedMembers.size, 5);
+  assert.equal(allowedMembers.has("KID_2"), true);
+  assert.equal(allowedMembers.has("KID_3"), true);
   assert.equal(allowedMembers.has("INTRUDER"), false);
 
   const memberPins = parseMemberPins(JSON.stringify({ MITHUN: "1111", MAFITHA: "2222", ZAYN: "3333" }));
@@ -63,8 +65,8 @@ test("authorizes only the 3 allowed family members with valid secret and PIN", (
   assert.equal(outsider.code, "FORBIDDEN_MEMBER");
 });
 
-test("RoomManager allows 3 authorized family members, rejects 4th joiner, scopes SDP routing, and cleans up empty rooms", () => {
-  const allowedMembers = parseAllowedMembers("MITHUN,MAFITHA,ZAYN");
+test("RoomManager allows 5 authorized family members, rejects 6th joiner, scopes SDP routing, and cleans up empty rooms", () => {
+  const allowedMembers = parseAllowedMembers("MITHUN,MAFITHA,ZAYN,KID_2,KID_3");
   const manager = new RoomManager({ allowedMembers });
 
   const r1 = manager.joinRoom({ roomId: "holymoly-family-room", socketId: "sock-1", memberId: "MITHUN", now: 1000 });
@@ -81,19 +83,29 @@ test("RoomManager allows 3 authorized family members, rejects 4th joiner, scopes
   assert.equal(r3.ok, true);
   assert.equal(r3.peers.length, 3);
 
-  // Unauthorized 4th user is rejected
-  const unauthorized = manager.joinRoom({ roomId: "holymoly-family-room", socketId: "sock-4", memberId: "OUTSIDER", now: 1000 });
+  const r4 = manager.joinRoom({ roomId: "holymoly-family-room", socketId: "sock-4", memberId: "KID_2", now: 1000 });
+  assert.equal(r4.ok, true);
+  assert.equal(r4.peers.length, 4);
+
+  const r5 = manager.joinRoom({ roomId: "holymoly-family-room", socketId: "sock-5", memberId: "KID_3", now: 1000 });
+  assert.equal(r5.ok, true);
+  assert.equal(r5.peers.length, 5);
+
+  // Unauthorized 6th user is rejected
+  const unauthorized = manager.joinRoom({ roomId: "holymoly-family-room", socketId: "sock-6", memberId: "OUTSIDER", now: 1000 });
   assert.equal(unauthorized.ok, false);
   assert.equal(unauthorized.code, "FORBIDDEN_MEMBER");
 
-  // Even without an allowlist override, a 4th distinct peer is strictly rejected with ROOM_FULL
-  const openManager = new RoomManager({ maxParticipants: 3 });
+  // Even without an allowlist override, a 6th distinct peer is strictly rejected with ROOM_FULL
+  const openManager = new RoomManager({ maxParticipants: 5 });
   openManager.joinRoom({ roomId: "room-a", socketId: "s1", memberId: "A" });
   openManager.joinRoom({ roomId: "room-a", socketId: "s2", memberId: "B" });
   openManager.joinRoom({ roomId: "room-a", socketId: "s3", memberId: "C" });
-  const fourth = openManager.joinRoom({ roomId: "room-a", socketId: "s4", memberId: "D" });
-  assert.equal(fourth.ok, false);
-  assert.equal(fourth.code, "ROOM_FULL");
+  openManager.joinRoom({ roomId: "room-a", socketId: "s4", memberId: "D" });
+  openManager.joinRoom({ roomId: "room-a", socketId: "s5", memberId: "E" });
+  const sixth = openManager.joinRoom({ roomId: "room-a", socketId: "s6", memberId: "F" });
+  assert.equal(sixth.ok, false);
+  assert.equal(sixth.code, "ROOM_FULL");
 
   // Same-room routing succeeds; cross-room routing is blocked
   const validRoute = manager.resolveTargetInSameRoom("sock-1", { targetMemberId: "ZAYN" });

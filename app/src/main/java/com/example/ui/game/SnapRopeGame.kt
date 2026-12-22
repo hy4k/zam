@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
 import com.example.data.model.SnapRopeAimUpdate
 import com.example.ui.components.ClayActionButton
 import com.example.ui.components.FamilyMemberAvatar
@@ -129,6 +130,7 @@ fun SnapRopeGame(
     onTriggerMagneticPulse: () -> Unit,
     onToggleAllFamilyWithHolyMoly: (Boolean) -> Unit = {},
     onRestart: () -> Unit,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -250,7 +252,7 @@ fun SnapRopeGame(
         state.selectedStoneType
     }
     val remoteAimingName = if (!isMyTurn && remoteAimPoint != null) {
-        if (remoteAim?.isHolyMoly == true) "Holy Moly" else remoteAim?.member?.displayName
+        if (remoteAim?.isHolyMoly == true) "Holy Moly" else remoteAim?.member?.let { familyUnit.displayNameFor(it) }
     } else null
 
     val collectorTargetNormX = remember(state.activeReward, state.players) {
@@ -293,6 +295,8 @@ fun SnapRopeGame(
                         player.isHolyMoly -> Color(0xFF16A085)
                         player.member == FamilyMemberId.ZAYN -> ClayHoney
                         player.member == FamilyMemberId.MAFITHA -> ClayCoral
+                        player.member == FamilyMemberId.KID_2 -> ClaySage
+                        player.member == FamilyMemberId.KID_3 -> VibrantViolet
                         else -> ClayAqua
                     }
                     SnapRopePlayerScoreCard(
@@ -304,6 +308,7 @@ fun SnapRopeGame(
                         reducedMotion = reducedMotion,
                         clayColor = cardColor,
                         compact = state.players.size >= 4,
+                        labelOverride = if (player.isHolyMoly) null else familyUnit.shortNameFor(player.member),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1543,6 +1548,7 @@ private fun SnapRopePlayerScoreCard(
     reducedMotion: Boolean,
     clayColor: Color,
     compact: Boolean = false,
+    labelOverride: String? = null,
     modifier: Modifier = Modifier
 ) {
     val playerKey = if (player.isHolyMoly) "holy_moly" else player.member.name.lowercase()
@@ -1611,7 +1617,7 @@ private fun SnapRopePlayerScoreCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text3D(
-                    text = player.shortLabel,
+                    text = labelOverride ?: player.shortLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = if (compact) 9.5.sp else 11.sp

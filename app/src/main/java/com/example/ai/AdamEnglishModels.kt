@@ -2,22 +2,8 @@ package com.example.ai
 
 import kotlinx.serialization.Serializable
 
-enum class MagicPlayMode(
-    val title: String,
-    val subtitle: String
-) {
-    WORD_MATCH(
-        title = "Word Match",
-        subtitle = "Match words, win points & unwrap gifts!"
-    ),
-    STORY_QUEST(
-        title = "Story Quest",
-        subtitle = "Guide Holy Moly with your voice!"
-    )
-}
-
 // =============================================================================
-// FEATURE 1: INTERACTIVE VOCABULARY WORD-MATCHING MINI-GAME
+// INTERACTIVE VOCABULARY WORD-MATCHING MINI-GAME
 // =============================================================================
 
 @Serializable
@@ -61,72 +47,13 @@ data class WordMatchRoundState(
     val comboCount: Int = 0,
     val roundPoints: Int = 0,
     val mistakesCount: Int = 0,
-    val lastCheerLine: String = "Tap a picture and match its magic word!",
+    val lastCheerLine: String = "Tap a picture + word!",
     val pendingGiftToUnwrap: MagicGiftReward? = null,
     val giftUnwrapped: Boolean = false
 )
 
 // =============================================================================
-// FEATURE 2: VOICE-GUIDED STORYTELLING ADVENTURE QUESTS
-// =============================================================================
-
-data class QuestTheme(
-    val id: String,
-    val emoji: String,
-    val title: String,
-    val subtitle: String,
-    val openingScene: String,
-    val openingQuestion: String,
-    val openingMagicWord: String,
-    val openingMagicMeaning: String,
-    val starterSparks: List<String>,
-    val rewardGift: MagicGiftReward
-)
-
-data class QuestStoryBeat(
-    val stepNumber: Int,
-    val adamSpokenGuide: String?,
-    val holyMolyReaction: String,
-    val storyScene: String,
-    val nextQuestion: String,
-    val magicWord: String,
-    val magicWordMeaning: String,
-    val ideaSparks: List<String>,
-    val pointsEarned: Int,
-    val isFinale: Boolean = false
-)
-
-data class StoryQuestState(
-    val selectedQuestId: String = DefaultStoryQuests.first().id,
-    val currentStep: Int = 1,
-    val totalSteps: Int = 4,
-    val beats: List<QuestStoryBeat> = listOf(DefaultStoryQuests.first().toOpeningBeat()),
-    val typedCommandDraft: String = "",
-    val questCompleted: Boolean = false,
-    val totalQuestPoints: Int = 0
-) {
-    val activeQuest: QuestTheme
-        get() = DefaultStoryQuests.firstOrNull { it.id == selectedQuestId } ?: DefaultStoryQuests.first()
-
-    val latestBeat: QuestStoryBeat
-        get() = beats.lastOrNull() ?: activeQuest.toOpeningBeat()
-}
-
-fun QuestTheme.toOpeningBeat(): QuestStoryBeat = QuestStoryBeat(
-    stepNumber = 1,
-    adamSpokenGuide = null,
-    holyMolyReaction = "Woohoo Adam! Ready for our adventure?",
-    storyScene = openingScene,
-    nextQuestion = openingQuestion,
-    magicWord = openingMagicWord,
-    magicWordMeaning = openingMagicMeaning,
-    ideaSparks = starterSparks,
-    pointsEarned = 0,
-    isFinale = false
-)
-
-// =============================================================================
-// PERSISTENT PROGRESS & COMBINED UI STATE
+// PERSISTENT PROGRESS & UI STATE
 // =============================================================================
 
 @Serializable
@@ -134,7 +61,6 @@ data class AdamMagicProgress(
     val totalPoints: Int = 0,
     val totalStars: Int = 0,
     val completedLevelIds: Set<String> = emptySet(),
-    val completedQuestIds: Set<String> = emptySet(),
     val unlockedGifts: List<MagicGiftReward> = emptyList(),
     val bestCombo: Int = 0
 ) {
@@ -149,17 +75,9 @@ data class AdamMagicProgress(
 }
 
 data class AdamMagicUiState(
-    val activeMode: MagicPlayMode = MagicPlayMode.WORD_MATCH,
     val progress: AdamMagicProgress = AdamMagicProgress(),
     val levels: List<VocabLevel> = DefaultVocabLevels,
     val wordMatch: WordMatchRoundState = WordMatchRoundState(),
-    val storyQuest: StoryQuestState = StoryQuestState(),
-    val isRecording: Boolean = false,
-    val hasDetectedVoice: Boolean = false,
-    val micAmplitude: Float = 0f,
-    val recordingSeconds: Int = 0,
-    val isThinking: Boolean = false,
-    val thinkingHint: String = "Holy Moly is zooming into the story…",
     val isGeneratingLevel: Boolean = false,
     val isHolyMolySpeaking: Boolean = false,
     val soundEnabled: Boolean = true,
@@ -336,101 +254,6 @@ val DefaultVocabLevels: List<VocabLevel> = listOf(
             name = "Holy Moly Crown Trophy",
             funNote = "Master of Magic Words on Holy Moly Island!",
             unlockedAtLevel = 8
-        )
-    )
-)
-
-// =============================================================================
-// INTERACTIVE VOICE-GUIDED STORY QUESTS
-// =============================================================================
-
-val DefaultStoryQuests: List<QuestTheme> = listOf(
-    QuestTheme(
-        id = "quest_spidey_star",
-        emoji = "🕸️",
-        title = "Missing Star",
-        subtitle = "Help Spider-Man & Holy Moly find the glowing sky star!",
-        openingScene = "Holy Moly and Spider-Man landed on a tall rooftop! Suddenly a giggly cloud floated away with the Island's glowing Golden Star!",
-        openingQuestion = "Tell Holy Moly what we should do first to chase the cloud!",
-        openingMagicWord = "soared",
-        openingMagicMeaning = "flew high through the sky",
-        starterSparks = listOf(
-            "🕸️ Shoot a giant web!",
-            "🚀 Jump into our jetpack!",
-            "📣 Shout nicely to the cloud!"
-        ),
-        rewardGift = MagicGiftReward(
-            id = "gift_quest_star",
-            emoji = "🌟",
-            name = "Golden Sky Star",
-            funNote = "Rescued by Captain Adam & Spider-Man!",
-            unlockedAtLevel = 0
-        )
-    ),
-    QuestTheme(
-        id = "quest_papa_rainbow",
-        emoji = "🐷",
-        title = "Rainbow Bridge",
-        subtitle = "Cross giggling puddles with Papa Pig & Holy Moly!",
-        openingScene = "Papa Pig drove his red car right up to a sparkling Rainbow Bridge—but a giant bouncy frog is napping in the middle of the road!",
-        openingQuestion = "Tell Holy Moly how we should get past the sleepy frog!",
-        openingMagicWord = "tiptoed",
-        openingMagicMeaning = "walked super softly on toes",
-        starterSparks = listOf(
-            "🎵 Sing a funny frog song!",
-            "🥾 Jump over with magic boots!",
-            "🍓 Offer the frog a berry!"
-        ),
-        rewardGift = MagicGiftReward(
-            id = "gift_quest_rainbow",
-            emoji = "🌈",
-            name = "Pocket Rainbow Prism",
-            funNote = "Won on Papa Pig's Rainbow Bridge quest!",
-            unlockedAtLevel = 0
-        )
-    ),
-    QuestTheme(
-        id = "quest_dino_rocket",
-        emoji = "🦕",
-        title = "Dino Rocket",
-        subtitle = "Blast off with a friendly baby dinosaur!",
-        openingScene = "A tiny green dinosaur climbed into Adam's shiny space rocket and accidentally pressed the purple wobble button! Now we are floating near a candy asteroid!",
-        openingQuestion = "Captain Adam, tell Holy Moly where we should steer the rocket!",
-        openingMagicWord = "steered",
-        openingMagicMeaning = "guided the rocket where to go",
-        starterSparks = listOf(
-            "🍬 Land on the candy moon!",
-            "🦕 Give the dino a snack!",
-            "⚡ Hit the turbo star boost!"
-        ),
-        rewardGift = MagicGiftReward(
-            id = "gift_quest_dino_medal",
-            emoji = "🛸",
-            name = "Cosmic Dino Cruiser",
-            funNote = "Flown by Captain Adam across the galaxy!",
-            unlockedAtLevel = 0
-        )
-    ),
-    QuestTheme(
-        id = "quest_treasure_forest",
-        emoji = "🌲",
-        title = "Secret Forest",
-        subtitle = "Unlock the singing treehouse treasure chest!",
-        openingScene = "Deep inside the Whispering Forest, Holy Moly discovered two glowing doors: a sparkly blue waterfall door and a funny ticklish tree door!",
-        openingQuestion = "Tell Holy Moly which door to open and what magic trick to try!",
-        openingMagicWord = "discovered",
-        openingMagicMeaning = "found something cool and new",
-        starterSparks = listOf(
-            "🌊 Open the blue waterfall door!",
-            "🌳 Tickle the funny tree door!",
-            "🪄 Wave our starlight wand!"
-        ),
-        rewardGift = MagicGiftReward(
-            id = "gift_quest_emerald",
-            emoji = "💎",
-            name = "Whispering Emerald Gem",
-            funNote = "Found inside the Secret Forest treehouse!",
-            unlockedAtLevel = 0
         )
     )
 )

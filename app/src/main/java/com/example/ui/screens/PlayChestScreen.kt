@@ -52,8 +52,10 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -90,8 +92,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.ai.AdamMagicUiState
+import com.example.ai.MagicGiftReward
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyUnit
 import com.example.data.model.HolyMolyLiveUiState
 import com.example.data.model.HolyMolyVoiceStatus
 import com.example.data.model.LivePlayHubState
@@ -181,7 +186,22 @@ fun PlayChestScreen(
     onReportSkyCatchHolyMolyCatch: (pointsDelta: Int, itemLabel: String) -> Unit,
     onReportSkyCatchHeartPickup: () -> Unit,
     onReportSkyCatchHazardHit: () -> Unit,
-    onBroadcastSkyCatchRocket: (Float) -> Unit
+    onBroadcastSkyCatchRocket: (Float) -> Unit,
+    wordMatchState: AdamMagicUiState = AdamMagicUiState(),
+    onSelectVocabLevel: (String) -> Unit = {},
+    onGenerateBonusVocabLevel: () -> Unit = {},
+    onTapVocabClue: (String) -> Unit = {},
+    onTapVocabWord: (String) -> Unit = {},
+    onSpeakVocabWord: (String) -> Unit = {},
+    onUseVocabHint: () -> Unit = {},
+    onReplayVocabLevel: () -> Unit = {},
+    onUnwrapMagicGift: () -> Unit = {},
+    onDismissMagicGiftAndAdvance: () -> Unit = {},
+    onTapUnlockedGift: (MagicGiftReward) -> Unit = {},
+    onToggleVocabSound: () -> Unit = {},
+    onClearVocabError: () -> Unit = {},
+    onStartFamilyVideoCall: () -> Unit = {},
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
 ) {
     val context = LocalContext.current
     val a11y = LocalKinNestAccessibility.current
@@ -283,7 +303,7 @@ fun PlayChestScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 PlayGameSwitcherPill(
-                    label = "Sky Catch",
+                    label = "Sky",
                     icon = Icons.Rounded.SportsEsports,
                     selected = activeGame == PlayTabGame.SKY_CATCH,
                     activeColor = ClayCoral,
@@ -300,22 +320,34 @@ fun PlayChestScreen(
                     selected = activeGame == PlayTabGame.XOXO,
                     activeColor = ClayAqua,
                     testTag = "play_switch_xoxo",
-                    modifier = Modifier.weight(0.82f),
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectPlayGame(PlayTabGame.XOXO)
                     }
                 )
                 PlayGameSwitcherPill(
-                    label = "Snap Rope",
+                    label = "Rope",
                     icon = Icons.Rounded.AutoAwesome,
                     selected = activeGame == PlayTabGame.SNAP_ROPE,
                     activeColor = VibrantViolet,
                     testTag = "play_switch_snap_rope",
-                    modifier = Modifier.weight(1.05f),
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectPlayGame(PlayTabGame.SNAP_ROPE)
+                    }
+                )
+                PlayGameSwitcherPill(
+                    label = "Words",
+                    icon = Icons.Rounded.Spellcheck,
+                    selected = activeGame == PlayTabGame.WORD_MATCH,
+                    activeColor = ClayHoney,
+                    testTag = "play_switch_word_match",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectPlayGame(PlayTabGame.WORD_MATCH)
                     }
                 )
             }
@@ -351,9 +383,35 @@ fun PlayChestScreen(
                     )
                 }
             }
+
+            // 1-Tap Family Video Call Button right from Play Arena
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .claymorphic(
+                        cornerRadius = 20.dp,
+                        surfaceColor = ClayCoral,
+                        elevation = 7.dp,
+                        shadowTint = ClayTealShadow,
+                        ledgeDepth = 3.dp
+                    )
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onStartFamilyVideoCall()
+                    }
+                    .testTag("play_start_video_call_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = "Start family video call",
+                    tint = ClayTextCream,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
-        // Persistent Kid-Friendly Holy Moly Play Buddy & Live Voice Bar (works across all 3 games!)
+        // Persistent Kid-Friendly Holy Moly Play Buddy & Live Voice Bar (works across all 4 games!)
         HolyMolyPlayBuddyBar(
             liveUiState = holyMolyLiveUiState,
             isHolyMolyPlaying = isHolyMolyInPlayGames,
@@ -403,6 +461,7 @@ fun PlayChestScreen(
                 onHeartPickup = onReportSkyCatchHeartPickup,
                 onHazardHit = onReportSkyCatchHazardHit,
                 onRocketMoved = onBroadcastSkyCatchRocket,
+                familyUnit = familyUnit,
                 modifier = Modifier
                     .widthIn(max = 540.dp)
                     .fillMaxWidth()
@@ -427,6 +486,30 @@ fun PlayChestScreen(
                 onTriggerMagneticPulse = { onTriggerSnapRopeMagneticPulse(a11y.reducedMotion) },
                 onToggleAllFamilyWithHolyMoly = onToggleSnapRopeAllFamilyWithHolyMoly,
                 onRestart = onRestartSnapRope,
+                familyUnit = familyUnit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+            return@Column
+        }
+
+        if (activeGame == PlayTabGame.WORD_MATCH) {
+            WordMatchArena(
+                state = wordMatchState,
+                reducedMotion = a11y.reducedMotion,
+                onSelectLevel = onSelectVocabLevel,
+                onGenerateBonusLevel = onGenerateBonusVocabLevel,
+                onTapClue = onTapVocabClue,
+                onTapWord = onTapVocabWord,
+                onSpeakWord = onSpeakVocabWord,
+                onUseHint = onUseVocabHint,
+                onReplayLevel = onReplayVocabLevel,
+                onUnwrapGift = onUnwrapMagicGift,
+                onDismissGiftAndAdvance = onDismissMagicGiftAndAdvance,
+                onTapUnlockedGift = onTapUnlockedGift,
+                onToggleSound = onToggleVocabSound,
+                onClearError = onClearVocabError,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -610,7 +693,7 @@ fun PlayChestScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FamilyMemberId.entries.forEach { member ->
+                        familyUnit.activeSlots.forEach { member ->
                             val assignedMark = when {
                                 member == xoxoState.playerX -> XoxoMark.X
                                 !xoxoState.isHolyMolyPlaying && member == xoxoState.playerO -> XoxoMark.O
@@ -678,7 +761,7 @@ fun PlayChestScreen(
                                             .background(if (online) EmeraldAccept else Color(0xFFA89989))
                                     )
                                     ClayTextOnLight(
-                                        text = member.title,
+                                        text = familyUnit.shortNameFor(member),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold
                                         ),
@@ -918,26 +1001,26 @@ private fun PlayGameSwitcherPill(
                 }
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 5.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (selected) ClayTextCream else ClayDeepTealInk,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(14.dp)
             )
             if (selected) {
                 Text3D(
                     text = label,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     ),
                     extrudeColor = Color(0x502A170C),
                     depthDp = 1.dp,
@@ -949,7 +1032,7 @@ private fun PlayGameSwitcherPill(
                     text = label,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     ),
                     textColor = ClayDeepTealInk,
                     depthDp = 0.6.dp,
@@ -1046,12 +1129,13 @@ private fun HolyMolyPlayBuddyBar(
     val subtitleText = when {
         !liveUiState.errorMessage.isNullOrBlank() -> liveUiState.errorMessage
         isSpeaking && liveUiState.liveModelTranscript.isNotBlank() -> liveUiState.liveModelTranscript
-        isConnecting -> "Waking up Holy Moly…"
-        isListening && liveUiState.isMicMuted -> "Mic muted • Tap mic to talk!"
-        isListening -> "Listening! Talk cartoons, songs or game!"
-        isThinking -> "Holy Moly is answering…"
-        isHolyMolyPlaying -> "Playing ${activeGame.displayName} with you!"
-        else -> "Tap Join to play or Mic to talk!"
+        isConnecting -> "Waking Holy Moly…"
+        isListening && liveUiState.isMicMuted -> "Mic muted"
+        isListening -> "Listening…"
+        isThinking -> "Answering…"
+        activeGame == PlayTabGame.WORD_MATCH -> "Tap Mic to talk!"
+        isHolyMolyPlaying -> "Playing ${activeGame.displayName}"
+        else -> "Tap Mic to talk!"
     }
 
     Row(
@@ -1083,6 +1167,7 @@ private fun HolyMolyPlayBuddyBar(
             PlayTabGame.SKY_CATCH -> "🚀 Racer"
             PlayTabGame.XOXO -> "⚡ Champ"
             PlayTabGame.SNAP_ROPE -> "🧲 Magnet"
+            PlayTabGame.WORD_MATCH -> "✨ Words"
         }
         Box(
             modifier = Modifier
@@ -1175,7 +1260,7 @@ private fun HolyMolyPlayBuddyBar(
                     ),
                     textColor = ClayVanillaLight,
                     depthDp = 0.dp,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             } else {
@@ -1193,45 +1278,47 @@ private fun HolyMolyPlayBuddyBar(
             }
         }
 
-        // 1-Tap Join / Playing Toggle Pill across all 3 games
-        Box(
-            modifier = Modifier
-                .height(38.dp)
-                .clip(CircleShape)
-                .background(
-                    brush = if (isHolyMolyPlaying) {
-                        Brush.horizontalGradient(listOf(Color(0xFF16A085), EmeraldAccept))
-                    } else {
-                        Brush.horizontalGradient(listOf(ClayHoney, ClayCoral))
-                    }
-                )
-                .border(1.2.dp, Color.White.copy(alpha = 0.65f), CircleShape)
-                .clickable(onClick = onToggleHolyMolyPlaying)
-                .padding(horizontal = 10.dp)
-                .testTag("play_holy_moly_join_toggle"),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+        // 1-Tap Join / Playing Toggle Pill (hidden for Word Match, which uses live voice cheering)
+        if (activeGame != PlayTabGame.WORD_MATCH) {
+            Box(
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(CircleShape)
+                    .background(
+                        brush = if (isHolyMolyPlaying) {
+                            Brush.horizontalGradient(listOf(Color(0xFF16A085), EmeraldAccept))
+                        } else {
+                            Brush.horizontalGradient(listOf(ClayHoney, ClayCoral))
+                        }
+                    )
+                    .border(1.2.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                    .clickable(onClick = onToggleHolyMolyPlaying)
+                    .padding(horizontal = 10.dp)
+                    .testTag("play_holy_moly_join_toggle"),
+                contentAlignment = Alignment.Center
             ) {
-                if (isHolyMolyPlaying) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Holy Moly joined game",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    if (isHolyMolyPlaying) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Holy Moly joined game",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Text3D(
+                        text = if (isHolyMolyPlaying) "Playing" else "Join",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.sp
+                        ),
+                        textColor = Color.White,
+                        depthDp = 0.5.dp
                     )
                 }
-                Text3D(
-                    text = if (isHolyMolyPlaying) "Playing" else "Join",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Black,
-                        fontSize = 11.sp
-                    ),
-                    textColor = Color.White,
-                    depthDp = 0.5.dp
-                )
             }
         }
 

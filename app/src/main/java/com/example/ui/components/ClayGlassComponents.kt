@@ -36,7 +36,9 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -810,17 +812,12 @@ private fun tabClayStyle(tab: WorkspaceTab): TabClayStyle = when (tab) {
         activeLabelInk = ClayAquaDeep
     )
     WorkspaceTab.CALL -> TabClayStyle(
-        icon = Icons.Rounded.Call,
+        icon = Icons.Rounded.Videocam,
         activeClay = ClayCoral,
         activeLabelInk = ClayCoralDeep
     )
-    WorkspaceTab.MAGIC -> TabClayStyle(
-        icon = Icons.Rounded.AutoAwesome,
-        activeClay = ClayHoney,
-        activeLabelInk = ClayHoneyDeep
-    )
     WorkspaceTab.PLAY -> TabClayStyle(
-        icon = Icons.Rounded.GridView,
+        icon = Icons.Rounded.SportsEsports,
         activeClay = VibrantViolet,
         activeLabelInk = VibrantVioletDeep
     )

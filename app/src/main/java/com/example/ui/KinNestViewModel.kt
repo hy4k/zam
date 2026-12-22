@@ -12,21 +12,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AdamEnglishCoachManager
 import com.example.ai.AdamMagicUiState
-import com.example.ai.BedtimeStoryManager
-import com.example.ai.BedtimeStoryUiState
-import com.example.ai.ComicPhotoStyle
-import com.example.ai.DailyComicGenerationState
-import com.example.ai.DailyComicStylizerRepository
-import com.example.ai.DailyTurnSchedule
 import com.example.ai.HolyMolyLiveVoiceManager
 import com.example.ai.MagicGiftReward
-import com.example.ai.MagicPlayMode
-import com.example.ai.SavedBedtimeTale
-import com.example.ai.StoryChoice
-import com.example.ai.StoryHeroCompanion
-import com.example.ai.StoryMood
-import com.example.ai.StoryWorldTheme
-import com.example.data.local.DailyComicPhotoEntity
 import com.example.data.local.EncryptedMessageEntity
 import com.example.data.local.FamilyActivityEntity
 import com.example.data.local.KinNestDatabase
@@ -43,9 +30,15 @@ import com.example.data.model.CallPhase
 import com.example.data.model.CallState
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.DoodleBrushStyle
-import com.example.data.model.DoodleStrokeData
 import com.example.data.model.EmojiBurstEvent
+import com.example.data.model.FamilyActivityEvent
+import com.example.data.model.FamilyMemberDraft
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyMemberProfile
+import com.example.data.model.FamilyRole
+import com.example.data.model.FamilyUnit
+import com.example.data.model.FamilyUnitValidationResult
+import com.example.data.model.FamilyUnitValidator
 import com.example.data.model.HolyMolyConversationTurn
 import com.example.data.model.HolyMolyInCallVisionState
 import com.example.data.model.HolyMolyIslandState
@@ -54,7 +47,6 @@ import com.example.data.model.HolyMolyMemoryFact
 import com.example.data.model.HolyMolyMemoryState
 import com.example.data.model.HolyMolyVoiceOption
 import com.example.data.model.IslandFireworkEvent
-import com.example.data.model.IslandSoundEffect
 import com.example.data.model.IslandToyType
 import com.example.data.model.LivePlayHubState
 import com.example.data.model.LiveStroke
@@ -62,8 +54,6 @@ import com.example.data.model.MemberPresenceStatus
 import com.example.data.model.MessageType
 import com.example.data.model.MomentCategory
 import com.example.data.model.OfflineSyncState
-import com.example.data.model.ParachuteDropItem
-import com.example.data.model.ParachuteDropKind
 import com.example.data.model.PlayTabGame
 import com.example.data.model.PresenceAvailability
 import com.example.data.model.SkyCatchLivePhase
@@ -98,6 +88,7 @@ import com.example.media.WebRtcDataPacket
 import com.example.security.DeviceKeystoreManager
 import com.example.security.ParentalAuthManager
 import com.example.sync.FamilyLoginResult
+import com.example.sync.FamilyUnitRpcResult
 import com.example.sync.FamilyRealtimeSignal
 import com.example.sync.KinNestSyncRepository
 import com.example.sync.OfflineSyncWorker
@@ -144,6 +135,13 @@ data class LoginUiState(
     val errorMessage: String? = null
 )
 
+data class FamilyOnboardingUiState(
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val lookedUpFamily: FamilyUnit? = null,
+    val lastCreatedInviteCode: String? = null
+)
+
 class KinNestViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
@@ -155,7 +153,6 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     val webRtcEngine = WebRtcCallEngine(appContext, realtimeSignaling)
     val telecomManager = FamilyTelecomManager(appContext)
     val voiceCapture by lazy { VoiceAndMediaCapture(appContext) }
-    private val dailyComicRepo by lazy { DailyComicStylizerRepository(appContext) }
     private val json = Json { ignoreUnknownKeys = true }
 
     val webRtcEglBaseContext get() = webRtcEngine.eglBaseContext
@@ -164,12 +161,22 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     val connectedLiveMembers = webRtcEngine.connectedLiveMembers
 
     private val devicePrefs = appContext.getSharedPreferences(PREFS_DEVICE_BINDING, Context.MODE_PRIVATE)
+    private val initialFamilyUnit: FamilyUnit = loadCachedFamilyUnit()
+    private val _familyUnit = MutableStateFlow(initialFamilyUnit)
+    val familyUnit: StateFlow<FamilyUnit> = _familyUnit.asStateFlow()
+
+    private val _familyOnboardingState = MutableStateFlow(FamilyOnboardingUiState())
+    val familyOnboardingState: StateFlow<FamilyOnboardingUiState> = _familyOnboardingState.asStateFlow()
+
     private val initialDeviceOwner: FamilyMemberId? = devicePrefs
         .getString(KEY_ASSIGNED_MEMBER, null)
         ?.let { stored -> runCatching { FamilyMemberId.valueOf(stored) }.getOrNull() }
+        ?.takeIf { it in initialFamilyUnit.activeSlots }
 
     private val _session = MutableStateFlow(
         UserSessionState(
+            familyId = initialFamilyUnit.familyId,
+            familyName = initialFamilyUnit.familyName,
             deviceOwner = initialDeviceOwner,
             activeMember = initialDeviceOwner,
             isAuthenticated = initialDeviceOwner != null,
@@ -183,7 +190,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     private val _callState = MutableStateFlow(
         CallState(
-            roomName = WebRtcCallEngine.DEFAULT_FAMILY_ROOM,
+            roomName = initialFamilyUnit.webRtcRoomName(),
             recentCallLogs = listOf(
                 CallLogEntry("c1", "Mithun, Mafitha & Zayn", "3-Way Video", false, "Today • 8:05 AM", "14m 22s"),
                 CallLogEntry("c2", "Mafitha (Ummi)", "1-on-1 Video", false, "Yesterday • 6:40 PM", "06m 10s"),
@@ -210,9 +217,6 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allActivities: StateFlow<List<FamilyActivityEntity>> = dao.observeAllActivities()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val dailyComicPhotos: StateFlow<List<DailyComicPhotoEntity>> = dao.observeDailyComicPhotos()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val offlineSyncState: StateFlow<OfflineSyncState> = combine(
@@ -250,9 +254,6 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private val _storyPageIndex = MutableStateFlow(0)
     val storyPageIndex: StateFlow<Int> = _storyPageIndex.asStateFlow()
 
-    private val _dailyComicGenState = MutableStateFlow<DailyComicGenerationState>(DailyComicGenerationState.Idle)
-    val dailyComicGenState: StateFlow<DailyComicGenerationState> = _dailyComicGenState.asStateFlow()
-
     private val _manualPresenceChoice = MutableStateFlow(PresenceAvailability.ONLINE)
     val manualPresenceChoice: StateFlow<PresenceAvailability> = _manualPresenceChoice.asStateFlow()
 
@@ -289,20 +290,32 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private val _islandState = MutableStateFlow(HolyMolyIslandState())
     val islandState: StateFlow<HolyMolyIslandState> = _islandState.asStateFlow()
 
-    private val _holyMolyMemory = MutableStateFlow(HolyMolyMemoryState())
+    private val _holyMolyMemory = MutableStateFlow(
+        HolyMolyMemoryState(facts = HolyMolyMemoryState.seedFactsForFamily(initialFamilyUnit))
+    )
     val holyMolyMemory: StateFlow<HolyMolyMemoryState> = _holyMolyMemory.asStateFlow()
 
     private val holyMolyLiveManager = HolyMolyLiveVoiceManager(appContext, viewModelScope)
     val holyMolyLiveUiState: StateFlow<HolyMolyLiveUiState> = holyMolyLiveManager.uiState
 
-    private val bedtimeStoryManager = BedtimeStoryManager(appContext, viewModelScope)
-    val bedtimeStoryState: StateFlow<BedtimeStoryUiState> = bedtimeStoryManager.uiState
-
     private val adamEnglishCoach = AdamEnglishCoachManager(
         appContext = appContext,
         scope = viewModelScope,
         onAwardFamilyStars = { stars ->
-            awardIslandBonusStars(stars, "✨ Adam & Holy Moly won +$stars magic stars!")
+            awardIslandBonusStars(stars, "✨ +$stars stars from Word Match!")
+        },
+        onLevelCompleted = { level, pts ->
+            val name = _familyUnit.value.shortNameFor(currentSelfMember())
+            recordFamilyActivityEvent(
+                actor = currentSelfMember(),
+                area = "WORDS",
+                summary = "$name cleared Word Match: ${level.title}!",
+                targetTabIndex = WorkspaceTab.PLAY.index
+            )
+            notifyHolyMolyGameEvent(
+                eventSummary = "${_familyUnit.value.displayNameFor(currentSelfMember())} just beat Word Match ${level.title} for $pts points! Cheer them on!",
+                highPriority = true
+            )
         }
     )
     val adamEnglishState: StateFlow<AdamMagicUiState> = adamEnglishCoach.uiState
@@ -318,9 +331,6 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     private val _latestIslandFirework = MutableStateFlow<IslandFireworkEvent?>(null)
     val latestIslandFirework: StateFlow<IslandFireworkEvent?> = _latestIslandFirework.asStateFlow()
-
-    private val _isSendingParachute = MutableStateFlow(false)
-    val isSendingParachute: StateFlow<Boolean> = _isSendingParachute.asStateFlow()
 
     private val _skyCatchRemoteRockets = MutableStateFlow<Map<FamilyMemberId, Float>>(emptyMap())
     val skyCatchRemoteRockets: StateFlow<Map<FamilyMemberId, Float>> = _skyCatchRemoteRockets.asStateFlow()
@@ -340,6 +350,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private var lastEndedAtMs: Long = 0L
 
     init {
+        syncRepo.setActiveFamilyId(_familyUnit.value.familyId)
+        realtimeSignaling.setActiveFamilyChannel(_familyUnit.value.realtimeChannelName())
         observeWebRtcDataChannel()
         observeWebRtcRoomState()
         observeRealtimePresence()
@@ -431,7 +443,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     id = dto.id,
                     threadId = dto.thread_id.ifBlank { "family_group" },
                     senderId = dto.sender_id,
-                    recipientIdsCsv = dto.recipient_ids_csv.ifBlank { "MITHUN,MAFITHA,ZAYN" },
+                    recipientIdsCsv = dto.recipient_ids_csv.ifBlank { activeSlotsCsv() },
                     ciphertextPayload = encrypted.first,
                     ivBase64 = encrypted.second,
                     decryptedPreview = dto.body,
@@ -516,7 +528,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                                 runCatching { PresenceAvailability.valueOf(raw) }.getOrNull()
                             }
                             val resolvedAvailability = when {
-                                keepExistingAvailability -> existing!!.availability
+                                keepExistingAvailability -> existing.availability
                                 freshOnline -> dtoAvailability?.takeIf { it != PresenceAvailability.OFFLINE }
                                     ?: PresenceAvailability.ONLINE
                                 else -> PresenceAvailability.OFFLINE
@@ -524,7 +536,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                             mutable[member] = MemberPresenceStatus(
                                 memberId = member,
                                 availability = resolvedAvailability,
-                                statusNote = if (keepExistingAvailability) existing?.statusNote else dto.status_note,
+                                statusNote = if (keepExistingAvailability) existing.statusNote else dto.status_note,
                                 lastSeenMs = bestLastSeen
                             )
                         }
@@ -986,7 +998,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     SupabaseRealtimeSignaling.KIND_CALL_INVITE -> {
                         val targets = signal.targetIdsCsv.split(",").map { it.trim() }
                         val isForMe = self == null || targets.contains(self.name)
-                        val normalizedRoom = signal.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM }
+                        val normalizedRoom = signal.roomName.ifBlank { activeWebRtcRoomName() }
                         val isStaleInvite = signal.timestampMs > 0L && (nowMs - signal.timestampMs) > 25_000L
                         val justEndedSameRoom = normalizedRoom == lastEndedRoomName && (nowMs - lastEndedAtMs) < 5_000L
                         if (isForMe && !isStaleInvite && !justEndedSameRoom && _callState.value.phase is CallPhase.Idle) {
@@ -1054,7 +1066,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                                     id = signal.messageId,
                                     threadId = signal.threadId.ifBlank { "family_group" },
                                     senderId = sender.name,
-                                    recipientIdsCsv = signal.targetIdsCsv.ifBlank { "MITHUN,MAFITHA,ZAYN" },
+                                    recipientIdsCsv = signal.targetIdsCsv.ifBlank { activeSlotsCsv() },
                                     ciphertextPayload = encrypted.first,
                                     ivBase64 = encrypted.second,
                                     decryptedPreview = signal.text,
@@ -1105,28 +1117,6 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                                     timestampMs = signal.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis()
                                 )
                             )
-                        }
-                    }
-                    SupabaseRealtimeSignaling.KIND_DAILY_COMIC -> {
-                        if (signal.dateKey.isBlank() || signal.imageBase64.isBlank()) return@collect
-                        viewModelScope.launch(Dispatchers.IO) {
-                            val savedPath = dailyComicRepo.saveReceivedBase64Comic(
-                                dateKey = signal.dateKey,
-                                base64Data = signal.imageBase64
-                            ) ?: return@launch
-                            dao.upsertDailyComicPhoto(
-                                DailyComicPhotoEntity(
-                                    dateKey = signal.dateKey,
-                                    id = signal.messageId.ifBlank { "comic_${UUID.randomUUID()}" },
-                                    authorId = sender.name,
-                                    caption = signal.text,
-                                    comicStyle = signal.comicStyle.ifBlank { ComicPhotoStyle.SUNNY_COMIC.id },
-                                    localImagePath = savedPath,
-                                    reactionEmoji = null,
-                                    createdAtMs = signal.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis()
-                                )
-                            )
-                            _uiFeedback.tryEmit("${sender.displayName} posted today's family comic photo!")
                         }
                     }
                     SupabaseRealtimeSignaling.KIND_XOXO_STATE -> {
@@ -1529,6 +1519,434 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun activeWebRtcRoomName(): String = _familyUnit.value.webRtcRoomName()
+
+    private fun activeSlotsCsv(): String = _familyUnit.value.activeSlots.joinToString(",") { it.name }
+
+    private fun islandCacheKey(familyId: String = _familyUnit.value.familyId): String =
+        if (familyId == FamilyUnit.LEGACY_FAMILY_ID) KEY_ISLAND_STATE_CACHE else "${familyId}_$KEY_ISLAND_STATE_CACHE"
+
+    private fun holyMolyMemoryCacheKey(familyId: String = _familyUnit.value.familyId): String =
+        if (familyId == FamilyUnit.LEGACY_FAMILY_ID) KEY_HOLY_MOLY_MEMORY_CACHE else "${familyId}_$KEY_HOLY_MOLY_MEMORY_CACHE"
+
+    private fun loadCachedFamilyUnit(): FamilyUnit {
+        val raw = devicePrefs.getString(KEY_FAMILY_UNIT_JSON, null) ?: return FamilyUnit.legacyDefault()
+        return runCatching { json.decodeFromString<FamilyUnit>(raw) }
+            .getOrNull()
+            ?.takeIf { it.members.isNotEmpty() }
+            ?: FamilyUnit.legacyDefault()
+    }
+
+    private fun loadLocalPinHashes(): MutableMap<String, String> {
+        val raw = devicePrefs.getString(KEY_LOCAL_PIN_HASHES, null) ?: return mutableMapOf()
+        return runCatching { json.decodeFromString<Map<String, String>>(raw).toMutableMap() }
+            .getOrDefault(mutableMapOf())
+    }
+
+    private fun saveLocalPinHash(familyId: String, slot: FamilyMemberId, pin: String) {
+        val map = loadLocalPinHashes()
+        map["$familyId:${slot.name}"] = FamilyUnitValidator.hashLocalPin(familyId, slot, pin)
+        runCatching { json.encodeToString<Map<String, String>>(map) }.getOrNull()?.let { encoded ->
+            devicePrefs.edit().putString(KEY_LOCAL_PIN_HASHES, encoded).apply()
+        }
+    }
+
+    private fun verifyLocalPinHash(familyId: String, slot: FamilyMemberId, pin: String): Boolean {
+        val stored = loadLocalPinHashes()["$familyId:${slot.name}"] ?: return false
+        return stored == FamilyUnitValidator.hashLocalPin(familyId, slot, pin)
+    }
+
+    private fun applyActiveFamilyUnit(unit: FamilyUnit, resetMemoryAndIsland: Boolean) {
+        runCatching { json.encodeToString(unit) }.getOrNull()?.let { encoded ->
+            devicePrefs.edit().putString(KEY_FAMILY_UNIT_JSON, encoded).apply()
+        }
+        _familyUnit.value = unit
+        syncRepo.setActiveFamilyId(unit.familyId)
+        realtimeSignaling.setActiveFamilyChannel(unit.realtimeChannelName())
+        _session.update {
+            it.copy(
+                familyId = unit.familyId,
+                familyName = unit.familyName
+            )
+        }
+        _callState.update { it.copy(roomName = unit.webRtcRoomName()) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val existingById = dao.getAllProfiles().associateBy { it.memberId }
+            unit.members.forEach { member ->
+                val existing = existingById[member.slot.name]
+                dao.upsertProfile(
+                    UserProfileEntity(
+                        memberId = member.slot.name,
+                        displayName = member.displayName,
+                        roleLabel = member.callSign.ifBlank { member.role.label },
+                        customPhotoUri = existing?.customPhotoUri,
+                        badgeElement = existing?.badgeElement ?: BadgeElement.STARLIGHT.name,
+                        haloColorHex = member.haloHex,
+                        deviceKeyAlias = existing?.deviceKeyAlias ?: "kinnest_device_${member.slot.name.lowercase()}",
+                        devicePublicFingerprint = existing?.devicePublicFingerprint ?: "",
+                        isDeviceTrusted = existing?.isDeviceTrusted ?: true,
+                        biometricEnabled = existing?.biometricEnabled ?: member.role.isParent
+                    )
+                )
+            }
+        }
+        if (resetMemoryAndIsland) {
+            val freshIsland = loadCachedIslandState(unit.familyId)
+            _islandState.value = freshIsland
+            val freshMemory = loadCachedHolyMolyMemory(unit.familyId, unit)
+            _holyMolyMemory.value = freshMemory
+        }
+    }
+
+    private fun assignDeterministicSlots(drafts: List<FamilyMemberDraft>): List<FamilyMemberDraft> {
+        val used = mutableSetOf<FamilyMemberId>()
+        return drafts.map { draft ->
+            val resolvedSlot = draft.slot?.takeIf { it !in used } ?: when (draft.role) {
+                FamilyRole.FATHER -> listOf(FamilyMemberId.MITHUN, FamilyMemberId.MAFITHA).firstOrNull { it !in used }
+                FamilyRole.MOTHER -> listOf(FamilyMemberId.MAFITHA, FamilyMemberId.MITHUN).firstOrNull { it !in used }
+                FamilyRole.KID -> FamilyMemberId.KID_SLOTS.firstOrNull { it !in used }
+            }
+            if (resolvedSlot != null) used.add(resolvedSlot)
+            draft.copy(slot = resolvedSlot)
+        }
+    }
+
+    private fun legacyUsernameForSlot(slot: FamilyMemberId): String = when (slot) {
+        FamilyMemberId.MITHUN -> "mithun"
+        FamilyMemberId.MAFITHA -> "mafitha"
+        FamilyMemberId.ZAYN -> "zayn"
+        else -> slot.name.lowercase()
+    }
+
+    fun clearFamilyOnboardingState() {
+        _familyOnboardingState.value = FamilyOnboardingUiState()
+    }
+
+    fun createNewFamilyUnit(
+        familyName: String,
+        drafts: List<FamilyMemberDraft>,
+        signInSlot: FamilyMemberId? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        val slottedDrafts = assignDeterministicSlots(drafts)
+        when (val validation = FamilyUnitValidator.validateRoster(familyName, slottedDrafts)) {
+            is FamilyUnitValidationResult.Invalid -> {
+                _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = validation.message) }
+                return
+            }
+            FamilyUnitValidationResult.Valid -> Unit
+        }
+        if (_familyOnboardingState.value.isLoading) return
+        _familyOnboardingState.update { it.copy(isLoading = true, errorMessage = null) }
+        viewModelScope.launch {
+            val resolvedUnit = when (val rpc = syncRepo.createFamilyUnit(familyName.trim(), slottedDrafts)) {
+                is FamilyUnitRpcResult.Success -> rpc.data
+                is FamilyUnitRpcResult.RpcUnavailable -> {
+                    val famId = "fam_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+                    val now = System.currentTimeMillis()
+                    val members = slottedDrafts.mapNotNull { d ->
+                        val slot = d.slot ?: return@mapNotNull null
+                        FamilyMemberProfile(
+                            slot = slot,
+                            role = d.role,
+                            displayName = d.displayName.trim(),
+                            callSign = d.callSign.trim().ifBlank { d.role.label },
+                            haloHex = FamilyUnit.defaultHaloHexFor(slot),
+                            hasPin = true,
+                            isChild = !d.role.isParent
+                        )
+                    }
+                    FamilyUnit(
+                        familyId = famId,
+                        familyName = familyName.trim(),
+                        inviteCode = FamilyUnitValidator.generateInviteCode(),
+                        inviteExpiresAtMs = now + 7L * 24L * 60L * 60L * 1000L,
+                        members = members,
+                        createdAtMs = now,
+                        isCloudSynced = false
+                    )
+                }
+                is FamilyUnitRpcResult.Failure -> {
+                    _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = rpc.reason) }
+                    return@launch
+                }
+            }
+            slottedDrafts.forEach { d ->
+                val slot = d.slot ?: return@forEach
+                saveLocalPinHash(resolvedUnit.familyId, slot, d.pin)
+            }
+            applyActiveFamilyUnit(resolvedUnit, resetMemoryAndIsland = true)
+            val loginSlot = signInSlot?.takeIf { it in resolvedUnit.activeSlots }
+                ?: resolvedUnit.parents.firstOrNull()?.slot
+                ?: resolvedUnit.activeSlots.first()
+            assignThisDeviceToMember(loginSlot)
+            _familyOnboardingState.value = FamilyOnboardingUiState(
+                isLoading = false,
+                errorMessage = null,
+                lastCreatedInviteCode = resolvedUnit.inviteCode
+            )
+            _uiFeedback.tryEmit("Welcome ${resolvedUnit.familyName}! Code: ${resolvedUnit.inviteCode}")
+            withContext(Dispatchers.Main) { onSuccess() }
+        }
+    }
+
+    fun lookupFamilyByInviteCode(code: String) {
+        val clean = code.trim().uppercase()
+        if (clean.length < 4) {
+            _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = "Enter a valid invite code") }
+            return
+        }
+        val current = _familyUnit.value
+        if (current.inviteCode.equals(clean, ignoreCase = true)) {
+            _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = null, lookedUpFamily = current) }
+            return
+        }
+        _familyOnboardingState.update { it.copy(isLoading = true, errorMessage = null, lookedUpFamily = null) }
+        viewModelScope.launch {
+            when (val rpc = syncRepo.lookupFamilyByInviteCode(clean)) {
+                is FamilyUnitRpcResult.Success -> {
+                    if (rpc.data != null) {
+                        _familyOnboardingState.update {
+                            it.copy(isLoading = false, errorMessage = null, lookedUpFamily = rpc.data)
+                        }
+                    } else {
+                        _familyOnboardingState.update {
+                            it.copy(isLoading = false, errorMessage = "Invite code not found or expired")
+                        }
+                    }
+                }
+                is FamilyUnitRpcResult.RpcUnavailable -> {
+                    if (clean == FamilyUnit.LEGACY_INVITE_CODE) {
+                        _familyOnboardingState.update {
+                            it.copy(isLoading = false, errorMessage = null, lookedUpFamily = FamilyUnit.legacyDefault())
+                        }
+                    } else {
+                        _familyOnboardingState.update {
+                            it.copy(isLoading = false, errorMessage = "Cloud sync offline — check invite code later")
+                        }
+                    }
+                }
+                is FamilyUnitRpcResult.Failure -> {
+                    _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = rpc.reason) }
+                }
+            }
+        }
+    }
+
+    fun joinFamilyAsSlot(
+        family: FamilyUnit,
+        slot: FamilyMemberId,
+        pin: String,
+        newMemberDraft: FamilyMemberDraft? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        val cleanPin = pin.trim()
+        if (!FamilyUnitValidator.isValidPin(cleanPin)) {
+            _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = "PIN must be 4–6 digits") }
+            return
+        }
+        _familyOnboardingState.update { it.copy(isLoading = true, errorMessage = null) }
+        viewModelScope.launch {
+            val targetUnit: FamilyUnit = if (newMemberDraft == null) {
+                val pinOk = when (val rpc = syncRepo.verifyFamilyMemberPin(family.familyId, slot, cleanPin)) {
+                    is FamilyUnitRpcResult.Success -> rpc.data
+                    is FamilyUnitRpcResult.RpcUnavailable -> {
+                        if (verifyLocalPinHash(family.familyId, slot, cleanPin)) {
+                            true
+                        } else if (family.isLegacyDefault() && syncRepo.isSupabaseConfigured()) {
+                            val legacy = syncRepo.verifyFamilyLogin(legacyUsernameForSlot(slot), cleanPin)
+                            legacy is FamilyLoginResult.Success
+                        } else {
+                            false
+                        }
+                    }
+                    is FamilyUnitRpcResult.Failure -> {
+                        _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = rpc.reason) }
+                        return@launch
+                    }
+                }
+                if (!pinOk) {
+                    _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = "Incorrect PIN for slot") }
+                    return@launch
+                }
+                saveLocalPinHash(family.familyId, slot, cleanPin)
+                family
+            } else {
+                val slotted = newMemberDraft.copy(slot = slot, pin = cleanPin)
+                val existingDrafts = family.members.map {
+                    FamilyMemberDraft(it.slot, it.role, it.displayName, it.callSign, "0000")
+                }
+                val validation = FamilyUnitValidator.validateRoster(family.familyName, existingDrafts + slotted)
+                if (validation is FamilyUnitValidationResult.Invalid) {
+                    _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = validation.message) }
+                    return@launch
+                }
+                when (val rpc = syncRepo.upsertFamilyUnitMember(
+                    familyId = family.familyId,
+                    actorSlot = null,
+                    actorPin = null,
+                    draft = slotted,
+                    inviteCode = family.inviteCode
+                )) {
+                    is FamilyUnitRpcResult.Success -> rpc.data
+                    is FamilyUnitRpcResult.RpcUnavailable -> {
+                        val added = FamilyMemberProfile(
+                            slot = slot,
+                            role = slotted.role,
+                            displayName = slotted.displayName.trim(),
+                            callSign = slotted.callSign.trim().ifBlank { slotted.role.label },
+                            haloHex = FamilyUnit.defaultHaloHexFor(slot),
+                            hasPin = true,
+                            isChild = !slotted.role.isParent
+                        )
+                        family.copy(members = family.members + added)
+                    }
+                    is FamilyUnitRpcResult.Failure -> {
+                        _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = rpc.reason) }
+                        return@launch
+                    }
+                }.also {
+                    saveLocalPinHash(it.familyId, slot, cleanPin)
+                }
+            }
+
+            applyActiveFamilyUnit(targetUnit, resetMemoryAndIsland = targetUnit.familyId != _familyUnit.value.familyId)
+            assignThisDeviceToMember(slot)
+            _familyOnboardingState.value = FamilyOnboardingUiState()
+            withContext(Dispatchers.Main) { onSuccess() }
+        }
+    }
+
+    fun loginActiveFamilyMember(
+        slot: FamilyMemberId,
+        pin: String,
+        onLoginSuccess: () -> Unit
+    ) {
+        val family = _familyUnit.value
+        val cleanPin = pin.trim()
+        if (!FamilyUnitValidator.isValidPin(cleanPin)) {
+            _loginUiState.value = LoginUiState(isLoading = false, errorMessage = "Enter a valid 4-digit PIN.")
+            return
+        }
+        if (family.isLegacyDefault() && slot in FamilyMemberId.LEGACY_SLOTS && syncRepo.isSupabaseConfigured()) {
+            loginWithCredentials(legacyUsernameForSlot(slot), cleanPin, onLoginSuccess)
+            return
+        }
+        if (_loginUiState.value.isLoading) return
+        _loginUiState.value = LoginUiState(isLoading = true, errorMessage = null)
+        viewModelScope.launch {
+            val verified = when (val rpc = syncRepo.verifyFamilyMemberPin(family.familyId, slot, cleanPin)) {
+                is FamilyUnitRpcResult.Success -> rpc.data
+                is FamilyUnitRpcResult.RpcUnavailable -> verifyLocalPinHash(family.familyId, slot, cleanPin)
+                is FamilyUnitRpcResult.Failure -> {
+                    _loginUiState.value = LoginUiState(isLoading = false, errorMessage = rpc.reason)
+                    return@launch
+                }
+            }
+            if (!verified) {
+                _loginUiState.value = LoginUiState(isLoading = false, errorMessage = "Incorrect PIN. Try again.")
+                return@launch
+            }
+            assignThisDeviceToMember(slot)
+            _loginUiState.value = LoginUiState(isLoading = false, errorMessage = null)
+            withContext(Dispatchers.Main) { onLoginSuccess() }
+        }
+    }
+
+    fun rotateActiveFamilyInviteCode(actorPin: String? = null) {
+        val unit = _familyUnit.value
+        val actor = (_session.value.activeMember ?: _session.value.deviceOwner)
+            ?.takeIf { unit.memberOrNull(it)?.role?.isParent == true }
+            ?: unit.parents.firstOrNull()?.slot
+            ?: return
+        viewModelScope.launch {
+            val pair = if (!actorPin.isNullOrBlank()) {
+                when (val rpc = syncRepo.rotateFamilyInviteCode(unit.familyId, actor, actorPin)) {
+                    is FamilyUnitRpcResult.Success -> rpc.data
+                    is FamilyUnitRpcResult.RpcUnavailable ->
+                        FamilyUnitValidator.generateInviteCode() to (System.currentTimeMillis() + 7L * 24L * 60L * 60L * 1000L)
+                    is FamilyUnitRpcResult.Failure -> {
+                        _uiFeedback.tryEmit(rpc.reason)
+                        return@launch
+                    }
+                }
+            } else {
+                FamilyUnitValidator.generateInviteCode() to (System.currentTimeMillis() + 7L * 24L * 60L * 60L * 1000L)
+            }
+            val updated = unit.copy(inviteCode = pair.first, inviteExpiresAtMs = pair.second)
+            applyActiveFamilyUnit(updated, resetMemoryAndIsland = false)
+            _uiFeedback.tryEmit("New invite code: ${pair.first}")
+        }
+    }
+
+    fun addOrUpdateFamilyMember(
+        draft: FamilyMemberDraft,
+        actorPin: String? = null,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val unit = _familyUnit.value
+        val resolvedSlot = draft.slot ?: if (draft.role.isParent) {
+            unit.nextAvailableParentSlot(draft.role)
+        } else {
+            unit.nextAvailableKidSlot()
+        }
+        if (resolvedSlot == null) {
+            val msg = "No open slot for ${draft.role.label}"
+            _uiFeedback.tryEmit(msg)
+            onResult(false, msg)
+            return
+        }
+        val slotted = draft.copy(slot = resolvedSlot)
+        val mergedDrafts = unit.members
+            .filterNot { it.slot == resolvedSlot }
+            .map { FamilyMemberDraft(it.slot, it.role, it.displayName, it.callSign, "0000") } + slotted
+        when (val validation = FamilyUnitValidator.validateRoster(unit.familyName, mergedDrafts)) {
+            is FamilyUnitValidationResult.Invalid -> {
+                _uiFeedback.tryEmit(validation.message)
+                onResult(false, validation.message)
+                return
+            }
+            FamilyUnitValidationResult.Valid -> Unit
+        }
+        val actor = (_session.value.activeMember ?: _session.value.deviceOwner)
+            ?.takeIf { unit.memberOrNull(it)?.role?.isParent == true }
+            ?: unit.parents.firstOrNull()?.slot
+        viewModelScope.launch {
+            val updatedUnit = when (val rpc = syncRepo.upsertFamilyUnitMember(
+                familyId = unit.familyId,
+                actorSlot = actor,
+                actorPin = actorPin,
+                draft = slotted,
+                inviteCode = if (actorPin.isNullOrBlank()) unit.inviteCode else null
+            )) {
+                is FamilyUnitRpcResult.Success -> rpc.data
+                is FamilyUnitRpcResult.RpcUnavailable -> {
+                    val memberProfile = FamilyMemberProfile(
+                        slot = resolvedSlot,
+                        role = slotted.role,
+                        displayName = slotted.displayName.trim(),
+                        callSign = slotted.callSign.trim().ifBlank { slotted.role.label },
+                        haloHex = FamilyUnit.defaultHaloHexFor(resolvedSlot),
+                        hasPin = true,
+                        isChild = !slotted.role.isParent
+                    )
+                    val nextMembers = unit.members.filterNot { it.slot == resolvedSlot } + memberProfile
+                    unit.copy(members = nextMembers)
+                }
+                is FamilyUnitRpcResult.Failure -> {
+                    _uiFeedback.tryEmit(rpc.reason)
+                    onResult(false, rpc.reason)
+                    return@launch
+                }
+            }
+            saveLocalPinHash(updatedUnit.familyId, resolvedSlot, slotted.pin)
+            applyActiveFamilyUnit(updatedUnit, resetMemoryAndIsland = false)
+            val msg = "Added ${slotted.displayName.trim()} (${slotted.role.label})"
+            _uiFeedback.tryEmit(msg)
+            onResult(true, msg)
+        }
+    }
+
     fun loginWithCredentials(
         username: String,
         password: String,
@@ -1656,11 +2074,18 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 hydrateFromSupabase()
             }
         }
-        _uiFeedback.tryEmit("Welcome back, ${member.displayName}!")
-        if (member == FamilyMemberId.ZAYN) {
+        val memberName = _familyUnit.value.displayNameFor(member)
+        val memberRole = _familyUnit.value.memberOrNull(member)?.role ?: member.role
+        _uiFeedback.tryEmit("Welcome back, $memberName!")
+        if (_familyUnit.value.isLegacyDefault() && member == FamilyMemberId.ZAYN) {
             speakHelper(
                 english = "Hi Zayn Adam! Welcome to Holy Moly.",
                 malayalam = "ഹായ് സെയ്ൻ ആദം! സ്വാഗതം."
+            )
+        } else if (!memberRole.isParent) {
+            speakHelper(
+                english = "Hi $memberName! Welcome to Holy Moly.",
+                malayalam = "Hi $memberName! Welcome to Holy Moly."
             )
         }
     }
@@ -1804,9 +2229,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val self = _session.value.activeMember ?: FamilyMemberId.MITHUN
         val allInRoom = (listOf(self) + targets).distinct()
         val roomName = if (allInRoom.size >= 3) {
-            WebRtcCallEngine.DEFAULT_FAMILY_ROOM
+            activeWebRtcRoomName()
         } else {
-            "holymoly-1on1-${allInRoom.map { it.name.lowercase() }.sorted().joinToString("-")}"
+            val pairKey = allInRoom.map { it.name.lowercase() }.sorted().joinToString("-")
+            if (_familyUnit.value.isLegacyDefault()) "holymoly-1on1-$pairKey" else "${activeWebRtcRoomName()}-1on1-$pairKey"
         }
         val participantStates = allInRoom.map { member ->
             CallParticipantState(
@@ -1863,13 +2289,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         )
         _callState.update {
             it.copy(
-                roomName = WebRtcCallEngine.DEFAULT_FAMILY_ROOM,
+                roomName = activeWebRtcRoomName(),
                 isVoiceCallMode = !videoEnabled,
                 isLocalCameraOn = videoEnabled,
                 phase = CallPhase.RingingIncoming(
                     caller = caller,
                     isThreeWay = isThreeWay,
-                    roomName = WebRtcCallEngine.DEFAULT_FAMILY_ROOM,
+                    roomName = activeWebRtcRoomName(),
                     videoEnabled = videoEnabled
                 )
             )
@@ -1881,9 +2307,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val incoming = _callState.value.phase as? CallPhase.RingingIncoming ?: return
         val self = _session.value.activeMember ?: FamilyMemberId.MAFITHA
         val useVideo = joinWithVideo ?: incoming.videoEnabled
-        val roomName = incoming.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM }
+        val roomName = incoming.roomName.ifBlank { activeWebRtcRoomName() }
         val members = if (incoming.isThreeWay) {
-            listOf(self, FamilyMemberId.MITHUN, FamilyMemberId.MAFITHA, FamilyMemberId.ZAYN).distinct()
+            (listOf(self) + _familyUnit.value.activeSlots).distinct()
         } else {
             listOf(self, incoming.caller).distinct()
         }
@@ -1915,7 +2341,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             val kind = if (incoming.videoEnabled) "Video" else "Voice"
             val missedLog = CallLogEntry(
                 id = UUID.randomUUID().toString(),
-                participantsLabel = incoming.caller.displayName,
+                participantsLabel = _familyUnit.value.displayNameFor(incoming.caller),
                 callTypeLabel = if (incoming.isThreeWay) "3-Way $kind (Declined)" else "1-on-1 $kind (Declined)",
                 isMissed = true,
                 timestampLabel = "Just now",
@@ -1939,7 +2365,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         realtimeSignaling.broadcastCallInvite(
             caller = self,
             targets = listOf(member),
-            roomName = currentState.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM },
+            roomName = currentState.roomName.ifBlank { activeWebRtcRoomName() },
             isThreeWay = true,
             videoEnabled = currentState.isLocalCameraOn || !currentState.isVoiceCallMode
         )
@@ -2404,7 +2830,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         lastSyncedCallPeerCount = 0
 
         callTimerJob?.cancel()
-        lastEndedRoomName = snapshot.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM }
+        lastEndedRoomName = snapshot.roomName.ifBlank { activeWebRtcRoomName() }
         lastEndedAtMs = System.currentTimeMillis()
         telecomManager.cancelIncomingCallNotification()
         telecomManager.endManagedCall()
@@ -2418,7 +2844,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val kindWord = if (snapshot.isVoiceCallMode && !snapshot.isLocalCameraOn) "Voice" else "Video"
         val log = CallLogEntry(
             id = callId,
-            participantsLabel = snapshot.participants.joinToString(", ") { it.memberId.displayName }
+            participantsLabel = snapshot.participants.joinToString(", ") { _familyUnit.value.displayNameFor(it.memberId) }
                 .ifBlank { "Family Call" },
             callTypeLabel = if (snapshot.participants.size >= 3) "3-Way $kindWord" else "1-on-1 $kindWord",
             isMissed = false,
@@ -2440,6 +2866,16 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         _doodleStamps.value = emptyList()
         _videoArGameState.value = VideoArGameSyncState()
         publishSelfPresenceNow(isHello = false)
+        if (snapshot.durationSeconds >= 5L) {
+            val callLabel = kindWord.lowercase()
+            awardIslandBonusStars(8, "✨ +8 ★ from family $callLabel call!")
+            recordFamilyActivityEvent(
+                actor = self,
+                area = "VIDEO",
+                summary = "${_familyUnit.value.shortNameFor(self)} finished a $callLabel call (${mins}m ${secs}s)",
+                targetTabIndex = WorkspaceTab.CALL.index
+            )
+        }
         if (snapshot.durationSeconds > 0L) {
             val caller = _session.value.deviceOwner ?: self
             val startedAtMs = (System.currentTimeMillis() - snapshot.durationSeconds * 1000L).coerceAtLeast(1L)
@@ -2449,7 +2885,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                         id = callId,
                         caller_id = caller.name,
                         participants_csv = participantsCsv,
-                        room_name = snapshot.roomName.ifBlank { WebRtcCallEngine.DEFAULT_FAMILY_ROOM },
+                        room_name = snapshot.roomName.ifBlank { activeWebRtcRoomName() },
                         is_three_way = snapshot.participants.size >= 3,
                         duration_seconds = snapshot.durationSeconds,
                         started_at_ms = startedAtMs
@@ -2543,7 +2979,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             "mithun_mafitha" -> "MITHUN,MAFITHA"
             "mithun_zayn" -> "MITHUN,ZAYN"
             "mafitha_zayn" -> "MAFITHA,ZAYN"
-            else -> "MITHUN,MAFITHA,ZAYN"
+            else -> activeSlotsCsv()
         }
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -2992,77 +3428,6 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         _storyPageIndex.value = index.coerceIn(0, 3)
     }
 
-    // --- Shared Daily Family Comic Photo Timeline ---
-
-    fun getTodayDateKey(): String = DailyTurnSchedule.todayDateKey()
-
-    fun getTodayTurnMember(): FamilyMemberId = DailyTurnSchedule.turnMemberForDay()
-
-    fun createAndPostDailyComic(
-        sourceUri: Uri,
-        caption: String,
-        style: ComicPhotoStyle,
-        author: FamilyMemberId
-    ) {
-        val dateKey = DailyTurnSchedule.todayDateKey()
-        if (dailyComicPhotos.value.any { it.dateKey == dateKey }) {
-            _uiFeedback.tryEmit("Today's family comic photo is already posted!")
-            return
-        }
-        viewModelScope.launch {
-            _dailyComicGenState.value = DailyComicGenerationState.Loading(style.label)
-            val result = dailyComicRepo.stylizePhotoToComic(
-                sourceUri = sourceUri,
-                style = style,
-                dateKey = dateKey,
-                author = author
-            )
-            result.onSuccess { comic ->
-                val photoId = "comic_${UUID.randomUUID()}"
-                val now = System.currentTimeMillis()
-                dao.upsertDailyComicPhoto(
-                    DailyComicPhotoEntity(
-                        dateKey = dateKey,
-                        id = photoId,
-                        authorId = author.name,
-                        caption = caption,
-                        comicStyle = style.id,
-                        localImagePath = comic.localImagePath,
-                        reactionEmoji = null,
-                        createdAtMs = now
-                    )
-                )
-                realtimeSignaling.broadcastDailyComicPhoto(
-                    photoId = photoId,
-                    dateKey = dateKey,
-                    author = author,
-                    caption = caption,
-                    comicStyle = style.id,
-                    imageBase64 = comic.shareBase64,
-                    timestampMs = now
-                )
-                _dailyComicGenState.value = DailyComicGenerationState.Idle
-                _uiFeedback.tryEmit("Today's comic photo is live on our family timeline!")
-            }.onFailure { err ->
-                _dailyComicGenState.value = DailyComicGenerationState.Error(
-                    err.localizedMessage ?: "Couldn't create your comic photo. Please try again."
-                )
-            }
-        }
-    }
-
-    fun reactToDailyComic(dateKey: String, emoji: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            dao.updateDailyComicReaction(dateKey, emoji)
-        }
-    }
-
-    fun clearDailyComicError() {
-        if (_dailyComicGenState.value is DailyComicGenerationState.Error) {
-            _dailyComicGenState.value = DailyComicGenerationState.Idle
-        }
-    }
-
     // --- Unified Shared Live Play Hub (1 Common Game Across Every Family Phone!) ---
 
     private fun currentSelfMember(): FamilyMemberId =
@@ -3097,6 +3462,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                         _skyCatchState.value = _skyCatchState.value.copy(isHolyMolyPlaying = true)
                     }
                 }
+                PlayTabGame.WORD_MATCH -> Unit
             }
         }
         publishLiveGameSnapshot(
@@ -3302,7 +3668,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             boardStones = emptyList(),
             nextStoneId = 1,
             phase = SnapRopeTurnPhase.AIMING,
-            lastEventBanner = "${freshPlayers.first().displayLabel} starts! Place an Infinity Stone inside the rope.",
+            lastEventBanner = "${if (freshPlayers.first().isHolyMoly) "Holy Moly" else _familyUnit.value.shortNameFor(freshPlayers.first().member)} starts! Place an Infinity Stone inside the rope.",
             lastEventPositive = true,
             snappedStoneIds = emptySet(),
             activeReward = null,
@@ -3597,6 +3963,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 )
                 _snapRopeState.value = gameOverState
                 broadcastSnapRopeState(gameOverState, persist = true)
+                awardIslandBonusStars(15, "🧲 Snap Rope complete! +15 ★")
+                recordFamilyActivityEvent(
+                    actor = gameOverState.winnerMember ?: currentSelfMember(),
+                    area = "PLAY",
+                    summary = if (isTie) "Snap Rope tie at $topScore pts!" else "${if (topWinner!!.isHolyMoly) "Holy Moly" else _familyUnit.value.shortNameFor(topWinner.member)} won Snap Rope ($topScore pts)!",
+                    targetTabIndex = WorkspaceTab.PLAY.index
+                )
                 notifyHolyMolyGameEvent(
                     eventSummary = "Snap Rope match finished! $finishBanner",
                     highPriority = true
@@ -3773,7 +4146,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             )
             _snapRopeState.value = gameOverState
             broadcastSnapRopeState(gameOverState, persist = true)
-            awardIslandBonusStars(15, "Snap Rope match finished! +15 ⭐ for Holy Moly Island!")
+            awardIslandBonusStars(15, "🧲 Snap Rope complete! +15 ★")
+            recordFamilyActivityEvent(
+                actor = gameOverState.winnerMember ?: currentSelfMember(),
+                area = "PLAY",
+                summary = if (isTie) "Snap Rope tie at $topScore pts!" else "${if (topWinner!!.isHolyMoly) "Holy Moly" else _familyUnit.value.shortNameFor(topWinner.member)} won Snap Rope ($topScore pts)!",
+                targetTabIndex = WorkspaceTab.PLAY.index
+            )
             notifyHolyMolyGameEvent(
                 eventSummary = "Snap Rope match is over! $finishBanner",
                 highPriority = true
@@ -4058,6 +4437,15 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         _skyCatchState.value = updated
         broadcastSkyCatchState(updated, persist = true)
         if (nextLives <= 0) {
+            if (updated.totalFamilyScore > 0) {
+                awardIslandBonusStars(10, "🚀 Sky Catch ${updated.totalFamilyScore} pts! +10 ★")
+                recordFamilyActivityEvent(
+                    actor = currentSelfMember(),
+                    area = "PLAY",
+                    summary = "Family scored ${updated.totalFamilyScore} in Sky Catch!",
+                    targetTabIndex = WorkspaceTab.PLAY.index
+                )
+            }
             notifyHolyMolyGameEvent(
                 eventSummary = "Sky Catch run ended with ${updated.totalFamilyScore} awesome team points! Cheer them on!",
                 highPriority = true
@@ -4142,7 +4530,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         holyMolyXoxoTurnJob?.cancel()
         val self = currentSelfMember()
         val prev = _xoxoState.value
-        val fallbackO = FamilyMemberId.entries.first { it != self }
+        val fallbackO = _familyUnit.value.activeSlots.firstOrNull { it != self } ?: FamilyMemberId.entries.first { it != self }
         val updated = prev.copy(
             board = List(9) { "" },
             playerX = if (enabled) self else prev.playerX,
@@ -4266,18 +4654,38 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val moverName = if (isHolyMolyAction) "Holy Moly" else updated.displayNameForMark(state.currentTurn)
         when {
             winner != null && updated.winnerIsHolyMoly -> {
+                recordFamilyActivityEvent(
+                    actor = currentSelfMember(),
+                    area = "PLAY",
+                    summary = "Holy Moly won XOXO R${updated.roundNumber}!",
+                    targetTabIndex = WorkspaceTab.PLAY.index
+                )
                 notifyHolyMolyGameEvent(
                     eventSummary = "Holy Moly got three O's in a row and won XOXO Round ${updated.roundNumber}! Giggle playfully and challenge ${updated.playerX.displayName} to a rematch!",
                     highPriority = true
                 )
             }
             winner != null -> {
+                awardIslandBonusStars(10, "🏆 $moverName won XOXO! +10 ★")
+                recordFamilyActivityEvent(
+                    actor = updated.winnerMember ?: currentSelfMember(),
+                    area = "PLAY",
+                    summary = "$moverName won XOXO R${updated.roundNumber}!",
+                    targetTabIndex = WorkspaceTab.PLAY.index
+                )
                 notifyHolyMolyGameEvent(
                     eventSummary = "WOOHOO! $moverName got three in a row and WON XOXO Round ${updated.roundNumber}! Give them a huge superhero cheer!",
                     highPriority = true
                 )
             }
             isDraw -> {
+                awardIslandBonusStars(5, "🤝 XOXO tie! +5 ★")
+                recordFamilyActivityEvent(
+                    actor = currentSelfMember(),
+                    area = "PLAY",
+                    summary = "XOXO R${updated.roundNumber} ended in a tie!",
+                    targetTabIndex = WorkspaceTab.PLAY.index
+                )
                 notifyHolyMolyGameEvent(
                     eventSummary = "XOXO Round ${updated.roundNumber} ended in a super close tie! Celebrate both players!",
                     highPriority = true
@@ -4451,7 +4859,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             val updated = prev.copy(
                 familyStars = prev.familyStars + earnedStars,
                 totalFireworksLaunched = nextCount,
-                statusBanner = "${self.displayName.substringBefore(" ")} lit up the sky! +$earnedStars ⭐",
+                statusBanner = "${self.displayName.substringBefore(" ")} lit sky! +$earnedStars ★",
                 lastUpdatedMs = now
             )
             _islandState.value = updated
@@ -4459,157 +4867,14 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         } else {
             _islandState.value = prev.copy(totalFireworksLaunched = nextCount)
         }
-    }
-
-    fun sendParachuteDrop(
-        kind: ParachuteDropKind,
-        title: String,
-        message: String,
-        doodleStrokes: List<DoodleStrokeData> = emptyList(),
-        localPhotoUri: String? = null,
-        soundEffect: IslandSoundEffect = IslandSoundEffect.TREASURE_CHIME,
-        onComplete: (Boolean) -> Unit = {}
-    ) {
-        recordUserInteraction()
-        if (_isSendingParachute.value) return
-        val self = currentSelfMember()
-        val now = System.currentTimeMillis()
-        val dropId = "drop_${now}_${(100..999).random()}"
-
-        viewModelScope.launch {
-            _isSendingParachute.value = true
-            val resolvedPhotoUrl = if (kind == ParachuteDropKind.PHOTO_PEEK && !localPhotoUri.isNullOrBlank()) {
-                val uploaded = withContext(Dispatchers.IO) {
-                    syncRepo.uploadIslandPhoto(appContext, dropId, localPhotoUri)
-                        ?: syncRepo.uploadIslandPhoto(appContext, dropId, localPhotoUri)
-                }
-                if (uploaded == null && syncRepo.isSupabaseConfigured()) {
-                    _isSendingParachute.value = false
-                    _uiFeedback.tryEmit("Couldn't upload photo right now. Check internet and try again.")
-                    onComplete(false)
-                    return@launch
-                }
-                uploaded ?: localPhotoUri
-            } else {
-                null
-            }
-
-            // Pick a clean non-overlapping landing spot across the island beach & lagoon
-            val existingUnopened = _islandState.value.drops.count { !it.isOpened }
-            val slotPositions = listOf(
-                0.36f to 0.57f,
-                0.62f to 0.56f,
-                0.49f to 0.65f,
-                0.24f to 0.61f,
-                0.73f to 0.61f
+        if (nextCount % 5 == 0) {
+            recordFamilyActivityEvent(
+                actor = self,
+                area = "WORLD",
+                summary = "${_familyUnit.value.shortNameFor(self)} lit $nextCount sky fireworks!",
+                targetTabIndex = WorkspaceTab.HOME.index
             )
-            val (dropX, dropY) = slotPositions[existingUnopened % slotPositions.size]
-            val reward = when (kind) {
-                ParachuteDropKind.MINI_MISSION -> 50
-                ParachuteDropKind.PHOTO_PEEK -> 25
-                ParachuteDropKind.DOODLE -> 25
-                ParachuteDropKind.SOUND_SURPRISE -> 20
-            }
-            val cleanTitle = title.trim().ifBlank {
-                when (kind) {
-                    ParachuteDropKind.DOODLE -> "Secret Neon Art!"
-                    ParachuteDropKind.PHOTO_PEEK -> "Photo Surprise!"
-                    ParachuteDropKind.MINI_MISSION -> "Captain Adam Mission!"
-                    ParachuteDropKind.SOUND_SURPRISE -> soundEffect.label
-                }
-            }
-            val newDrop = ParachuteDropItem(
-                id = dropId,
-                sender = self,
-                kind = kind,
-                title = cleanTitle,
-                message = message.trim(),
-                doodleStrokes = doodleStrokes.take(16),
-                photoUrl = resolvedPhotoUrl,
-                soundEffect = soundEffect,
-                starReward = reward,
-                normX = dropX,
-                normY = dropY,
-                isOpened = false,
-                createdAtMs = now
-            )
-
-            val prev = _islandState.value
-            val updated = prev.copy(
-                familyStars = prev.familyStars + 10,
-                drops = (listOf(newDrop) + prev.drops).take(14),
-                lastPlaneFlyoverId = now,
-                lastPlaneSender = self,
-                statusBanner = "${self.displayName.substringBefore(" ")} air-dropped a ${kind.label}! (+10 ⭐)",
-                lastUpdatedMs = now
-            )
-            _islandState.value = updated
-            cacheIslandState(updated)
-            broadcastIslandState(updated, persist = true)
-            _isSendingParachute.value = false
-            _uiFeedback.tryEmit("Parachute drop launched! +10 ⭐")
-            onComplete(true)
         }
-    }
-
-    fun openParachuteDrop(dropId: String) {
-        recordUserInteraction()
-        val self = currentSelfMember()
-        val now = System.currentTimeMillis()
-        val prev = _islandState.value
-        val target = prev.drops.firstOrNull { it.id == dropId } ?: return
-        if (target.isOpened) return
-
-        val earned = if (target.kind == ParachuteDropKind.MINI_MISSION) 10 else target.starReward
-        val updatedDrops = prev.drops.map { drop ->
-            if (drop.id == dropId) {
-                drop.copy(isOpened = true, openedBy = self)
-            } else {
-                drop
-            }
-        }
-        val updated = prev.copy(
-            familyStars = prev.familyStars + earned,
-            drops = updatedDrops,
-            statusBanner = "${self.displayName.substringBefore(" ")} opened ${target.sender.displayName.substringBefore(" ")}'s drop! +$earned ⭐",
-            lastUpdatedMs = now
-        )
-        _islandState.value = updated
-        cacheIslandState(updated)
-        broadcastIslandState(updated, persist = true)
-    }
-
-    fun completeIslandMission(dropId: String) {
-        recordUserInteraction()
-        val self = currentSelfMember()
-        val now = System.currentTimeMillis()
-        val prev = _islandState.value
-        val target = prev.drops.firstOrNull { it.id == dropId } ?: return
-        if (target.isMissionCompleted) return
-
-        val updatedDrops = prev.drops.map { drop ->
-            if (drop.id == dropId) {
-                drop.copy(
-                    isOpened = true,
-                    openedBy = drop.openedBy ?: self,
-                    isMissionCompleted = true,
-                    completedBy = self
-                )
-            } else {
-                drop
-            }
-        }
-        val updated = prev.copy(
-            familyStars = prev.familyStars + target.starReward,
-            drops = updatedDrops,
-            totalMissionsCompleted = prev.totalMissionsCompleted + 1,
-            statusBanner = "MISSION COMPLETE! ${self.displayName.substringBefore(" ")} earned +${target.starReward} ⭐!",
-            lastUpdatedMs = now
-        )
-        _islandState.value = updated
-        cacheIslandState(updated)
-        broadcastIslandState(updated, persist = true)
-        launchIslandFirework(0.50f, 0.24f)
     }
 
     fun unlockIslandToy(toy: IslandToyType) {
@@ -4626,12 +4891,18 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             lastToyTriggerId = now,
             lastToyTriggered = toy,
             lastToyTriggeredBy = self,
-            statusBanner = "${self.displayName.substringBefore(" ")} unlocked ${toy.displayName} on Holy Moly Island!",
+            statusBanner = "${_familyUnit.value.shortNameFor(self)} unlocked ${toy.displayName} on Holy Moly Island!",
             lastUpdatedMs = now
         )
         _islandState.value = updated
         cacheIslandState(updated)
         broadcastIslandState(updated, persist = true)
+        recordFamilyActivityEvent(
+            actor = self,
+            area = "WORLD",
+            summary = "${_familyUnit.value.shortNameFor(self)} unlocked ${toy.displayName}!",
+            targetTabIndex = WorkspaceTab.HOME.index
+        )
         launchIslandFirework(toy.normX, (toy.normY - 0.16f).coerceIn(0.14f, 0.45f))
     }
 
@@ -4669,15 +4940,15 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         broadcastIslandState(updated, persist = true)
     }
 
-    private fun loadCachedIslandState(): HolyMolyIslandState {
-        val raw = devicePrefs.getString(KEY_ISLAND_STATE_CACHE, null) ?: return HolyMolyIslandState()
+    private fun loadCachedIslandState(familyId: String = _familyUnit.value.familyId): HolyMolyIslandState {
+        val raw = devicePrefs.getString(islandCacheKey(familyId), null) ?: return HolyMolyIslandState()
         return runCatching { json.decodeFromString<HolyMolyIslandState>(raw) }
             .getOrDefault(HolyMolyIslandState())
     }
 
     private fun cacheIslandState(state: HolyMolyIslandState) {
         runCatching { json.encodeToString(state) }.getOrNull()?.let { encoded ->
-            devicePrefs.edit().putString(KEY_ISLAND_STATE_CACHE, encoded).apply()
+            devicePrefs.edit().putString(islandCacheKey(), encoded).apply()
         }
     }
 
@@ -4711,6 +4982,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             unlockedToys = island.unlockedToys.toSet(),
             isVideoCallMode = withVideo,
             manageSystemAudio = true,
+            familyUnit = _familyUnit.value,
             onMemorySaved = { aboutMember, fact, learnedFrom ->
                 saveHolyMolyMemoryFactInternal(aboutMember, fact, learnedFrom)
             },
@@ -4733,6 +5005,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             isVideoCallMode = false,
             manageSystemAudio = true,
             playAreaGameName = activeGameLabel,
+            familyUnit = _familyUnit.value,
             onMemorySaved = { aboutMember, fact, learnedFrom ->
                 saveHolyMolyMemoryFactInternal(aboutMember, fact, learnedFrom)
             },
@@ -4742,110 +5015,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    fun startHolyMolyBedtimeStoryVoice() {
-        recordUserInteraction()
-        bedtimeStoryManager.stopNarration()
-        val speaker = currentSelfMember()
-        val island = _islandState.value
-        val storyContext = bedtimeStoryManager.buildLiveVoiceStoryContext()
-        holyMolyLiveManager.startVoiceConversation(
-            speaker = speaker,
-            memory = _holyMolyMemory.value,
-            islandStars = island.familyStars,
-            unlockedToys = island.unlockedToys.toSet(),
-            isVideoCallMode = false,
-            manageSystemAudio = true,
-            bedtimeStoryContext = storyContext,
-            onMemorySaved = { aboutMember, fact, learnedFrom ->
-                saveHolyMolyMemoryFactInternal(aboutMember, fact, learnedFrom)
-            },
-            onTurnCompleted = { turn ->
-                recordHolyMolyConversationTurn(turn)
-            }
-        )
-    }
-
-    fun toggleBedtimeStoryCompanion(companion: StoryHeroCompanion) {
-        recordUserInteraction()
-        bedtimeStoryManager.toggleCompanion(companion)
-    }
-
-    fun selectBedtimeStoryWorld(world: StoryWorldTheme) {
-        recordUserInteraction()
-        bedtimeStoryManager.selectWorld(world)
-    }
-
-    fun selectBedtimeStoryMood(mood: StoryMood) {
-        recordUserInteraction()
-        bedtimeStoryManager.selectMood(mood)
-    }
-
-    fun updateBedtimeStoryWish(wish: String) {
-        bedtimeStoryManager.updateCustomWish(wish)
-    }
-
-    fun startNewBedtimeStory() {
-        recordUserInteraction()
-        bedtimeStoryManager.startNewStory(
-            speaker = currentSelfMember(),
-            familyMemory = _holyMolyMemory.value
-        )
-    }
-
-    fun chooseBedtimeStoryBranch(
-        choice: StoryChoice? = null,
-        customTwist: String? = null,
-        forceSleepyEnding: Boolean = false
-    ) {
-        recordUserInteraction()
-        bedtimeStoryManager.chooseNextBranch(
-            choice = choice,
-            customTwist = customTwist,
-            forceSleepyEnding = forceSleepyEnding
-        )
-    }
-
-    fun toggleBedtimeStoryNarration() {
-        recordUserInteraction()
-        bedtimeStoryManager.togglePlayPauseNarration()
-    }
-
-    fun toggleBedtimeStoryAutoNarrate() {
-        recordUserInteraction()
-        bedtimeStoryManager.toggleAutoNarrate()
-    }
-
-    fun stopBedtimeStoryNarration() {
-        bedtimeStoryManager.stopNarration()
-    }
-
-    fun viewBedtimeStoryChapter(index: Int) {
-        recordUserInteraction()
-        bedtimeStoryManager.viewChapterAt(index)
-    }
-
-    fun resetBedtimeStoryBuilder() {
-        recordUserInteraction()
-        bedtimeStoryManager.resetToStoryBuilder()
-    }
-
-    fun openSavedBedtimeTale(tale: SavedBedtimeTale) {
-        recordUserInteraction()
-        bedtimeStoryManager.openSavedTale(tale)
-    }
-
-    fun clearBedtimeStoryError() {
-        bedtimeStoryManager.clearError()
-    }
-
     // =========================================================================
-    // HOLY MOLY MAGIC PAGE (WORD MATCH MINI-GAME & STORY QUEST ADVENTURE)
+    // WORD MATCH MINI-GAME (INSIDE PLAY ARENA)
     // =========================================================================
-
-    fun selectMagicPlayMode(mode: MagicPlayMode) {
-        recordUserInteraction()
-        adamEnglishCoach.selectMode(mode)
-    }
 
     fun toggleMagicSound() {
         recordUserInteraction()
@@ -4901,53 +5073,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         adamEnglishCoach.speakText("${gift.name}! ${gift.funNote}", slow = false)
     }
 
-    fun selectStoryQuest(questId: String) {
+    fun speakVocabWord(word: String) {
         recordUserInteraction()
-        adamEnglishCoach.selectStoryQuest(questId)
-    }
-
-    fun restartStoryQuest() {
-        recordUserInteraction()
-        adamEnglishCoach.restartActiveQuest()
-    }
-
-    fun startQuestVoiceListening() {
-        recordUserInteraction()
-        bedtimeStoryManager.stopNarration()
-        adamEnglishCoach.startQuestVoiceListening()
-    }
-
-    fun stopQuestVoiceNow() {
-        recordUserInteraction()
-        adamEnglishCoach.stopQuestVoiceNow()
-    }
-
-    fun cancelQuestVoice() {
-        adamEnglishCoach.cancelRecording()
-    }
-
-    fun speakQuestSceneNow() {
-        recordUserInteraction()
-        adamEnglishCoach.speakQuestSceneNow()
-    }
-
-    fun speakQuestMagicWord(word: String) {
-        recordUserInteraction()
-        adamEnglishCoach.speakMagicWordSlowly(word)
-    }
-
-    fun submitQuestSparkIdea(spark: String) {
-        recordUserInteraction()
-        adamEnglishCoach.submitSparkIdea(spark)
-    }
-
-    fun updateQuestTypedDraft(text: String) {
-        adamEnglishCoach.updateQuestTypedDraft(text)
-    }
-
-    fun submitTypedQuestGuide() {
-        recordUserInteraction()
-        adamEnglishCoach.submitTypedQuestGuide()
+        adamEnglishCoach.speakWord(word)
     }
 
     fun notifyHolyMolyGameEvent(eventSummary: String, highPriority: Boolean = false) {
@@ -5074,6 +5202,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 isVideoCallMode = true,
                 manageSystemAudio = false, // WebRTC already owns MODE_IN_COMMUNICATION & speakerphone
                 inCallParticipantsLabel = participantsLabel,
+                familyUnit = _familyUnit.value,
                 onLiveStatusUpdate = { isConnecting, isSpeaking, caption, framesSent ->
                     val latest = _holyMolyInCallVision.value
                     if (latest.ownerMember == self) {
@@ -5286,6 +5415,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             memory = _holyMolyMemory.value,
             islandStars = island.familyStars,
             unlockedToys = island.unlockedToys.toSet(),
+            familyUnit = _familyUnit.value,
             onTurnCompleted = { turn ->
                 recordHolyMolyConversationTurn(turn)
             },
@@ -5369,6 +5499,32 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         persistHolyMolyMemory(updated)
     }
 
+    fun recordFamilyActivityEvent(
+        actor: FamilyMemberId = currentSelfMember(),
+        area: String,
+        summary: String,
+        targetTabIndex: Int
+    ) {
+        val clean = summary.trim().take(80)
+        if (clean.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val event = FamilyActivityEvent(
+            id = "act_${now}_${clean.hashCode().toUInt().toString(16).take(6)}",
+            actor = actor,
+            area = area,
+            summary = clean,
+            targetTabIndex = targetTabIndex,
+            timestampMs = now
+        )
+        val current = _holyMolyMemory.value
+        val updated = current.copy(
+            activityLog = (current.activityLog + event).takeLast(30),
+            lastUpdatedMs = now
+        )
+        _holyMolyMemory.value = updated
+        persistHolyMolyMemory(updated)
+    }
+
     private fun mergeHolyMolyMemory(
         local: HolyMolyMemoryState,
         remote: HolyMolyMemoryState
@@ -5384,25 +5540,35 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             .distinctBy { it.id }
             .sortedBy { it.timestampMs }
             .takeLast(40)
+        val mergedActivity = (local.activityLog + remote.activityLog)
+            .distinctBy { it.id }
+            .sortedBy { it.timestampMs }
+            .takeLast(30)
         return newest.copy(
             facts = keptSeeds + dynamicFacts,
             recentTurns = mergedTurns,
+            activityLog = mergedActivity,
             totalConversations = maxOf(local.totalConversations, remote.totalConversations),
             lastUpdatedMs = maxOf(local.lastUpdatedMs, remote.lastUpdatedMs)
         )
     }
 
-    private fun loadCachedHolyMolyMemory(): HolyMolyMemoryState {
-        val raw = devicePrefs.getString(KEY_HOLY_MOLY_MEMORY_CACHE, null) ?: return HolyMolyMemoryState()
+    private fun loadCachedHolyMolyMemory(
+        familyId: String = _familyUnit.value.familyId,
+        family: FamilyUnit = _familyUnit.value
+    ): HolyMolyMemoryState {
+        val seeds = HolyMolyMemoryState.seedFactsForFamily(family)
+        val raw = devicePrefs.getString(holyMolyMemoryCacheKey(familyId), null)
+            ?: return HolyMolyMemoryState(facts = seeds)
         val decoded = runCatching { json.decodeFromString<HolyMolyMemoryState>(raw) }.getOrNull()
-            ?: return HolyMolyMemoryState()
+            ?: return HolyMolyMemoryState(facts = seeds)
         val hasSeeds = decoded.facts.any { it.id.startsWith("seed_") }
-        return if (hasSeeds) decoded else decoded.copy(facts = HolyMolyMemoryState.defaultSeedFacts() + decoded.facts)
+        return if (hasSeeds) decoded else decoded.copy(facts = seeds + decoded.facts)
     }
 
     private fun cacheHolyMolyMemory(state: HolyMolyMemoryState) {
         runCatching { json.encodeToString(state) }.getOrNull()?.let { encoded ->
-            devicePrefs.edit().putString(KEY_HOLY_MOLY_MEMORY_CACHE, encoded).apply()
+            devicePrefs.edit().putString(holyMolyMemoryCacheKey(), encoded).apply()
         }
     }
 
@@ -5424,7 +5590,6 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     override fun onCleared() {
         super.onCleared()
         holyMolyLiveManager.release()
-        bedtimeStoryManager.release()
         adamEnglishCoach.release()
         snapRopeSimJob?.cancel()
         holyMolyXoxoTurnJob?.cancel()
@@ -5448,6 +5613,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     companion object {
         private const val PREFS_DEVICE_BINDING = "holymoly_device_binding"
         private const val KEY_ASSIGNED_MEMBER = "logged_in_member_v2"
+        private const val KEY_FAMILY_UNIT_JSON = "active_family_unit_v1"
+        private const val KEY_LOCAL_PIN_HASHES = "active_family_pin_hashes_v1"
         private const val KEY_ISLAND_STATE_CACHE = "holy_moly_island_state_v1"
         private const val KEY_HOLY_MOLY_MEMORY_CACHE = "holy_moly_memory_state_v1"
         private const val PRESENCE_TIMEOUT_MS = 35_000L

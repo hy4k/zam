@@ -377,3 +377,579 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- =============================================================================
+-- 11. Multi-Tenant Public Family Units (Max 5 Humans: <=2 Parents + <=3 Kids)
+--     + Holy Moly = 6 Total per Family Unit
+--     Legacy family ('mzafam_default') keeps unprefixed keys for compatibility.
+--     New public families prefix row keys with '<family_id>:'.
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.families (
+    family_id TEXT PRIMARY KEY,
+    family_name TEXT NOT NULL CHECK (char_length(trim(family_name)) BETWEEN 2 AND 32),
+    invite_code TEXT NOT NULL UNIQUE,
+    invite_expires_at_ms BIGINT,
+    created_at_ms BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT
+);
+
+INSERT INTO public.families (family_id, family_name, invite_code, invite_expires_at_ms, created_at_ms)
+VALUES ('mzafam_default', 'MZA Family', 'MZAFAM', NULL, 0)
+ON CONFLICT (family_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.family_members (
+    family_id TEXT NOT NULL REFERENCES public.families(family_id) ON DELETE CASCADE,
+    slot_id TEXT NOT NULL CHECK (slot_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3')),
+    role TEXT NOT NULL CHECK (role IN ('FATHER', 'MOTHER', 'KID')),
+    display_name TEXT NOT NULL CHECK (char_length(trim(display_name)) BETWEEN 1 AND 24),
+    call_sign TEXT NOT NULL DEFAULT '',
+    avatar_emoji TEXT NOT NULL DEFAULT '',
+    halo_color_hex BIGINT NOT NULL DEFAULT 4281908984,
+    pin_hash TEXT NOT NULL,
+    updated_at_ms BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
+    PRIMARY KEY (family_id, slot_id)
+);
+
+INSERT INTO public.family_members (family_id, slot_id, role, display_name, call_sign, halo_color_hex, pin_hash)
+VALUES
+    ('mzafam_default', 'MITHUN',  'FATHER', 'Mithun',    'Vapi',     4281908984, crypt('8509', gen_salt('bf'))),
+    ('mzafam_default', 'MAFITHA', 'MOTHER', 'Mafitha',   'Ummi',     4294668677, crypt('4249', gen_salt('bf'))),
+    ('mzafam_default', 'ZAYN',    'KID',    'Zayn Adam', 'Explorer', 4294688548, crypt('0204', gen_salt('bf')))
+ON CONFLICT (family_id, slot_id) DO NOTHING;
+
+ALTER TABLE public.families ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.families FROM anon, authenticated;
+
+ALTER TABLE public.family_members ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.family_members FROM anon, authenticated;
+
+-- Enforce max 5 humans, max 2 parents (1 FATHER + 1 MOTHER), max 3 kids per family
+CREATE OR REPLACE FUNCTION public.enforce_family_unit_limits()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_total INT;
+    v_parents INT;
+    v_same_parent_role INT;
+    v_kids INT;
+BEGIN
+    SELECT
+        COUNT(*) FILTER (WHERE slot_id <> NEW.slot_id),
+        COUNT(*) FILTER (WHERE slot_id <> NEW.slot_id AND role IN ('FATHER', 'MOTHER')),
+        COUNT(*) FILTER (WHERE slot_id <> NEW.slot_id AND role = NEW.role),
+        COUNT(*) FILTER (WHERE slot_id <> NEW.slot_id AND role = 'KID')
+    INTO v_total, v_parents, v_same_parent_role, v_kids
+    FROM public.family_members
+    WHERE family_id = NEW.family_id;
+
+    IF v_total >= 5 THEN
+        RAISE EXCEPTION 'Family unit limit exceeded (maximum 5 human members)';
+    END IF;
+
+    IF NEW.role IN ('FATHER', 'MOTHER') THEN
+        IF v_parents >= 2 THEN
+            RAISE EXCEPTION 'Family unit limit exceeded (maximum 2 parents)';
+        END IF;
+        IF v_same_parent_role >= 1 THEN
+            RAISE EXCEPTION 'Family unit already has a %', NEW.role;
+        END IF;
+    ELSIF NEW.role = 'KID' AND v_kids >= 3 THEN
+        RAISE EXCEPTION 'Family unit limit exceeded (maximum 3 kids)';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_family_unit_limits ON public.family_members;
+CREATE TRIGGER trg_enforce_family_unit_limits
+    BEFORE INSERT OR UPDATE ON public.family_members
+    FOR EACH ROW EXECUTE FUNCTION public.enforce_family_unit_limits();
+
+-- Idempotently add family_id column and widen slot/room_key/xoxo CHECK constraints
+ALTER TABLE public.family_profiles ADD COLUMN IF NOT EXISTS family_id TEXT NOT NULL DEFAULT 'mzafam_default';
+ALTER TABLE public.family_messages ADD COLUMN IF NOT EXISTS family_id TEXT NOT NULL DEFAULT 'mzafam_default';
+ALTER TABLE public.xoxo_games ADD COLUMN IF NOT EXISTS family_id TEXT NOT NULL DEFAULT 'mzafam_default';
+ALTER TABLE public.family_presence ADD COLUMN IF NOT EXISTS family_id TEXT NOT NULL DEFAULT 'mzafam_default';
+ALTER TABLE public.family_parent_logs ADD COLUMN IF NOT EXISTS family_id TEXT NOT NULL DEFAULT 'mzafam_default';
+ALTER TABLE public.family_call_logs ADD COLUMN IF NOT EXISTS family_id TEXT NOT NULL DEFAULT 'mzafam_default';
+ALTER TABLE public.family_live_states ADD COLUMN IF NOT EXISTS family_id TEXT NOT NULL DEFAULT 'mzafam_default';
+
+ALTER TABLE public.family_profiles DROP CONSTRAINT IF EXISTS family_profiles_member_id_check;
+ALTER TABLE public.family_profiles ADD CONSTRAINT family_profiles_member_id_check
+    CHECK (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+ALTER TABLE public.family_messages DROP CONSTRAINT IF EXISTS family_messages_sender_id_check;
+ALTER TABLE public.family_messages ADD CONSTRAINT family_messages_sender_id_check
+    CHECK (sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+ALTER TABLE public.xoxo_games DROP CONSTRAINT IF EXISTS xoxo_games_player_x_check;
+ALTER TABLE public.xoxo_games ADD CONSTRAINT xoxo_games_player_x_check
+    CHECK (player_x IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+ALTER TABLE public.xoxo_games DROP CONSTRAINT IF EXISTS xoxo_games_player_o_check;
+ALTER TABLE public.xoxo_games ADD CONSTRAINT xoxo_games_player_o_check
+    CHECK (player_o IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+ALTER TABLE public.family_presence DROP CONSTRAINT IF EXISTS family_presence_member_id_check;
+ALTER TABLE public.family_presence ADD CONSTRAINT family_presence_member_id_check
+    CHECK (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+ALTER TABLE public.family_parent_logs DROP CONSTRAINT IF EXISTS family_parent_logs_author_id_check;
+ALTER TABLE public.family_parent_logs ADD CONSTRAINT family_parent_logs_author_id_check
+    CHECK (author_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+ALTER TABLE public.family_call_logs DROP CONSTRAINT IF EXISTS family_call_logs_caller_id_check;
+ALTER TABLE public.family_call_logs ADD CONSTRAINT family_call_logs_caller_id_check
+    CHECK (caller_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+ALTER TABLE public.family_live_states DROP CONSTRAINT IF EXISTS family_live_states_room_key_check;
+ALTER TABLE public.family_live_states ADD CONSTRAINT family_live_states_room_key_check
+    CHECK (room_key ~ '^([a-zA-Z0-9_-]+:)?(holy_moly_island|play_hub|snap_rope|sky_catch|holy_moly_memory)$');
+
+ALTER TABLE public.family_live_states DROP CONSTRAINT IF EXISTS family_live_states_sender_id_check;
+ALTER TABLE public.family_live_states ADD CONSTRAINT family_live_states_sender_id_check
+    CHECK (sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+-- Update RLS policies for 5-slot multi-tenant keys
+DROP POLICY IF EXISTS "family_profiles_select" ON public.family_profiles;
+CREATE POLICY "family_profiles_select" ON public.family_profiles
+    FOR SELECT USING (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_profiles_insert" ON public.family_profiles;
+CREATE POLICY "family_profiles_insert" ON public.family_profiles
+    FOR INSERT WITH CHECK (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_profiles_update" ON public.family_profiles;
+CREATE POLICY "family_profiles_update" ON public.family_profiles
+    FOR UPDATE USING (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'))
+    WITH CHECK (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+DROP POLICY IF EXISTS "family_messages_select" ON public.family_messages;
+CREATE POLICY "family_messages_select" ON public.family_messages
+    FOR SELECT USING (sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_messages_insert" ON public.family_messages;
+CREATE POLICY "family_messages_insert" ON public.family_messages
+    FOR INSERT WITH CHECK (sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_messages_update" ON public.family_messages;
+CREATE POLICY "family_messages_update" ON public.family_messages
+    FOR UPDATE USING (sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'))
+    WITH CHECK (sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+DROP POLICY IF EXISTS "xoxo_games_select" ON public.xoxo_games;
+CREATE POLICY "xoxo_games_select" ON public.xoxo_games
+    FOR SELECT USING (id = 'family_main' OR id ~ '^[a-zA-Z0-9_-]+:xoxo_main$');
+DROP POLICY IF EXISTS "xoxo_games_insert" ON public.xoxo_games;
+CREATE POLICY "xoxo_games_insert" ON public.xoxo_games
+    FOR INSERT WITH CHECK ((id = 'family_main' OR id ~ '^[a-zA-Z0-9_-]+:xoxo_main$') AND player_x <> player_o);
+DROP POLICY IF EXISTS "xoxo_games_update" ON public.xoxo_games;
+CREATE POLICY "xoxo_games_update" ON public.xoxo_games
+    FOR UPDATE USING (id = 'family_main' OR id ~ '^[a-zA-Z0-9_-]+:xoxo_main$')
+    WITH CHECK ((id = 'family_main' OR id ~ '^[a-zA-Z0-9_-]+:xoxo_main$') AND player_x <> player_o);
+
+DROP POLICY IF EXISTS "family_presence_select" ON public.family_presence;
+CREATE POLICY "family_presence_select" ON public.family_presence
+    FOR SELECT USING (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_presence_insert" ON public.family_presence;
+CREATE POLICY "family_presence_insert" ON public.family_presence
+    FOR INSERT WITH CHECK (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_presence_update" ON public.family_presence;
+CREATE POLICY "family_presence_update" ON public.family_presence
+    FOR UPDATE USING (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'))
+    WITH CHECK (member_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+DROP POLICY IF EXISTS "family_parent_logs_select" ON public.family_parent_logs;
+CREATE POLICY "family_parent_logs_select" ON public.family_parent_logs
+    FOR SELECT USING (author_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_parent_logs_insert" ON public.family_parent_logs;
+CREATE POLICY "family_parent_logs_insert" ON public.family_parent_logs
+    FOR INSERT WITH CHECK (author_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_parent_logs_update" ON public.family_parent_logs;
+CREATE POLICY "family_parent_logs_update" ON public.family_parent_logs
+    FOR UPDATE USING (author_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'))
+    WITH CHECK (author_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+DROP POLICY IF EXISTS "family_call_logs_select" ON public.family_call_logs;
+CREATE POLICY "family_call_logs_select" ON public.family_call_logs
+    FOR SELECT USING (caller_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+DROP POLICY IF EXISTS "family_call_logs_insert" ON public.family_call_logs;
+CREATE POLICY "family_call_logs_insert" ON public.family_call_logs
+    FOR INSERT WITH CHECK (caller_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3'));
+
+DROP POLICY IF EXISTS "family_live_states_select" ON public.family_live_states;
+CREATE POLICY "family_live_states_select" ON public.family_live_states
+    FOR SELECT USING (room_key ~ '^([a-zA-Z0-9_-]+:)?(holy_moly_island|play_hub|snap_rope|sky_catch|holy_moly_memory)$');
+DROP POLICY IF EXISTS "family_live_states_insert" ON public.family_live_states;
+CREATE POLICY "family_live_states_insert" ON public.family_live_states
+    FOR INSERT WITH CHECK (
+        room_key ~ '^([a-zA-Z0-9_-]+:)?(holy_moly_island|play_hub|snap_rope|sky_catch|holy_moly_memory)$'
+        AND sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3')
+    );
+DROP POLICY IF EXISTS "family_live_states_update" ON public.family_live_states;
+CREATE POLICY "family_live_states_update" ON public.family_live_states
+    FOR UPDATE USING (room_key ~ '^([a-zA-Z0-9_-]+:)?(holy_moly_island|play_hub|snap_rope|sky_catch|holy_moly_memory)$')
+    WITH CHECK (
+        room_key ~ '^([a-zA-Z0-9_-]+:)?(holy_moly_island|play_hub|snap_rope|sky_catch|holy_moly_memory)$'
+        AND sender_id IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3')
+    );
+
+-- Helper to generate 6-char unambiguous invite code
+CREATE OR REPLACE FUNCTION public.generate_family_invite_code()
+RETURNS TEXT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_alphabet CONSTANT TEXT := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    v_code TEXT;
+    v_idx INT;
+    v_attempt INT := 0;
+BEGIN
+    LOOP
+        v_attempt := v_attempt + 1;
+        v_code := '';
+        FOR i IN 1..6 LOOP
+            v_idx := 1 + FLOOR(RANDOM() * LENGTH(v_alphabet))::INT;
+            v_code := v_code || SUBSTRING(v_alphabet FROM v_idx FOR 1);
+        END LOOP;
+        EXIT WHEN NOT EXISTS (SELECT 1 FROM public.families WHERE invite_code = v_code);
+        IF v_attempt > 40 THEN
+            RAISE EXCEPTION 'Could not generate unique invite code';
+        END IF;
+    END LOOP;
+    RETURN v_code;
+END;
+$$;
+
+-- Helper to serialize a family unit WITHOUT pin_hash
+CREATE OR REPLACE FUNCTION public.family_unit_json(p_family_id TEXT)
+RETURNS JSONB
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT jsonb_build_object(
+        'family_id', f.family_id,
+        'family_name', f.family_name,
+        'invite_code', f.invite_code,
+        'invite_expires_at_ms', f.invite_expires_at_ms,
+        'created_at_ms', f.created_at_ms,
+        'members', COALESCE((
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'slot_id', m.slot_id,
+                    'role', m.role,
+                    'display_name', m.display_name,
+                    'call_sign', m.call_sign,
+                    'avatar_emoji', m.avatar_emoji,
+                    'halo_color_hex', m.halo_color_hex
+                ) ORDER BY CASE m.slot_id
+                    WHEN 'MITHUN' THEN 1
+                    WHEN 'MAFITHA' THEN 2
+                    WHEN 'ZAYN' THEN 3
+                    WHEN 'KID_2' THEN 4
+                    ELSE 5 END
+            )
+            FROM public.family_members m
+            WHERE m.family_id = f.family_id
+        ), '[]'::jsonb)
+    )
+    FROM public.families f
+    WHERE f.family_id = p_family_id;
+$$;
+
+-- RPC 1: Create a new public family unit atomically
+CREATE OR REPLACE FUNCTION public.create_family_unit(
+    p_family_name TEXT,
+    p_members_json JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+    v_clean_name TEXT := TRIM(COALESCE(p_family_name, ''));
+    v_family_id TEXT := 'fam_' || LOWER(REPLACE(gen_random_uuid()::TEXT, '-', ''));
+    v_invite_code TEXT;
+    v_now_ms BIGINT := (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT;
+    v_expires_ms BIGINT := v_now_ms + (7 * 24 * 60 * 60 * 1000);
+    v_item JSONB;
+    v_count INT;
+    v_parents INT := 0;
+    v_fathers INT := 0;
+    v_mothers INT := 0;
+    v_kids INT := 0;
+    v_slot TEXT;
+    v_role TEXT;
+    v_display_name TEXT;
+    v_call_sign TEXT;
+    v_pin TEXT;
+    v_halo BIGINT;
+BEGIN
+    IF CHAR_LENGTH(v_clean_name) < 2 OR CHAR_LENGTH(v_clean_name) > 32 THEN
+        RAISE EXCEPTION 'Family name must be 2 to 32 characters';
+    END IF;
+    IF p_members_json IS NULL OR jsonb_typeof(p_members_json) <> 'array' THEN
+        RAISE EXCEPTION 'Members array is required';
+    END IF;
+    v_count := jsonb_array_length(p_members_json);
+    IF v_count < 1 OR v_count > 5 THEN
+        RAISE EXCEPTION 'Family unit must contain 1 to 5 human members';
+    END IF;
+
+    v_invite_code := public.generate_family_invite_code();
+    INSERT INTO public.families (family_id, family_name, invite_code, invite_expires_at_ms, created_at_ms)
+    VALUES (v_family_id, v_clean_name, v_invite_code, v_expires_ms, v_now_ms);
+
+    FOR v_item IN SELECT * FROM jsonb_array_elements(p_members_json)
+    LOOP
+        v_slot := UPPER(TRIM(COALESCE(v_item->>'slot_id', '')));
+        v_role := UPPER(TRIM(COALESCE(v_item->>'role', '')));
+        v_display_name := TRIM(COALESCE(v_item->>'display_name', ''));
+        v_call_sign := TRIM(COALESCE(v_item->>'call_sign', ''));
+        v_pin := TRIM(COALESCE(v_item->>'pin', ''));
+        v_halo := COALESCE((v_item->>'halo_color_hex')::BIGINT, 4281908984);
+
+        IF v_slot NOT IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3') THEN
+            RAISE EXCEPTION 'Invalid slot_id: %', v_slot;
+        END IF;
+        IF v_role NOT IN ('FATHER', 'MOTHER', 'KID') THEN
+            RAISE EXCEPTION 'Invalid role: %', v_role;
+        END IF;
+        IF CHAR_LENGTH(v_display_name) < 1 OR CHAR_LENGTH(v_display_name) > 24 THEN
+            RAISE EXCEPTION 'Invalid display name';
+        END IF;
+        IF v_pin !~ '^\d{4,6}$' THEN
+            RAISE EXCEPTION 'PIN must be 4 to 6 digits';
+        END IF;
+
+        IF v_role IN ('FATHER', 'MOTHER') THEN
+            v_parents := v_parents + 1;
+            IF v_role = 'FATHER' THEN v_fathers := v_fathers + 1; END IF;
+            IF v_role = 'MOTHER' THEN v_mothers := v_mothers + 1; END IF;
+        ELSE
+            v_kids := v_kids + 1;
+        END IF;
+
+        INSERT INTO public.family_members (
+            family_id, slot_id, role, display_name, call_sign, halo_color_hex, pin_hash, updated_at_ms
+        ) VALUES (
+            v_family_id, v_slot, v_role, v_display_name, v_call_sign, v_halo, crypt(v_pin, gen_salt('bf')), v_now_ms
+        );
+    END LOOP;
+
+    IF v_parents < 1 OR v_parents > 2 OR v_fathers > 1 OR v_mothers > 1 OR v_kids > 3 THEN
+        RAISE EXCEPTION 'Invalid family composition (require >=1 parent, <=2 parents, <=1 Father, <=1 Mother, <=3 kids)';
+    END IF;
+
+    RETURN public.family_unit_json(v_family_id);
+END;
+$$;
+
+-- RPC 2: Lookup family roster by expiring 6-char invite code (returns NULL if invalid/expired)
+CREATE OR REPLACE FUNCTION public.lookup_family_by_invite_code(
+    p_invite_code TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_code TEXT := UPPER(TRIM(COALESCE(p_invite_code, '')));
+    v_family_id TEXT;
+    v_expires_ms BIGINT;
+    v_now_ms BIGINT := (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT;
+BEGIN
+    IF CHAR_LENGTH(v_code) < 4 THEN
+        RETURN NULL;
+    END IF;
+    SELECT family_id, invite_expires_at_ms
+    INTO v_family_id, v_expires_ms
+    FROM public.families
+    WHERE UPPER(invite_code) = v_code
+    LIMIT 1;
+
+    IF v_family_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+    IF v_expires_ms IS NOT NULL AND v_expires_ms < v_now_ms THEN
+        RETURN NULL;
+    END IF;
+
+    RETURN public.family_unit_json(v_family_id);
+END;
+$$;
+
+-- RPC 3: Verify a member's PIN within a family unit
+CREATE OR REPLACE FUNCTION public.verify_family_member_pin(
+    p_family_id TEXT,
+    p_slot_id TEXT,
+    p_pin TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+    v_hash TEXT;
+BEGIN
+    IF p_family_id IS NULL OR p_slot_id IS NULL OR p_pin IS NULL THEN
+        RETURN FALSE;
+    END IF;
+    SELECT pin_hash INTO v_hash
+    FROM public.family_members
+    WHERE family_id = TRIM(p_family_id)
+      AND slot_id = UPPER(TRIM(p_slot_id))
+    LIMIT 1;
+
+    IF v_hash IS NULL THEN
+        RETURN FALSE;
+    END IF;
+    RETURN v_hash = crypt(TRIM(p_pin), v_hash);
+END;
+$$;
+
+-- RPC 4: Rotate a family's invite code (requires valid parent PIN)
+CREATE OR REPLACE FUNCTION public.rotate_family_invite_code(
+    p_family_id TEXT,
+    p_actor_slot TEXT,
+    p_actor_pin TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+    v_is_parent BOOLEAN := FALSE;
+    v_code TEXT;
+    v_expires_ms BIGINT := (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT + (7 * 24 * 60 * 60 * 1000);
+BEGIN
+    SELECT EXISTS (
+        SELECT 1 FROM public.family_members
+        WHERE family_id = TRIM(p_family_id)
+          AND slot_id = UPPER(TRIM(p_actor_slot))
+          AND role IN ('FATHER', 'MOTHER')
+          AND pin_hash = crypt(TRIM(p_actor_pin), pin_hash)
+    ) INTO v_is_parent;
+
+    IF NOT v_is_parent THEN
+        RAISE EXCEPTION 'Parent verification required';
+    END IF;
+
+    v_code := public.generate_family_invite_code();
+    UPDATE public.families
+    SET invite_code = v_code,
+        invite_expires_at_ms = v_expires_ms
+    WHERE family_id = TRIM(p_family_id);
+
+    RETURN jsonb_build_object(
+        'invite_code', v_code,
+        'invite_expires_at_ms', v_expires_ms
+    );
+END;
+$$;
+
+-- RPC 5: Add or update a family member (authorized by parent PIN or valid invite code for new slot)
+CREATE OR REPLACE FUNCTION public.upsert_family_unit_member(
+    p_family_id TEXT,
+    p_actor_slot TEXT,
+    p_actor_pin TEXT,
+    p_slot_id TEXT,
+    p_role TEXT,
+    p_display_name TEXT,
+    p_call_sign TEXT,
+    p_pin TEXT,
+    p_halo_color_hex BIGINT DEFAULT NULL,
+    p_invite_code TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+    v_family_id TEXT := TRIM(COALESCE(p_family_id, ''));
+    v_slot TEXT := UPPER(TRIM(COALESCE(p_slot_id, '')));
+    v_role TEXT := UPPER(TRIM(COALESCE(p_role, '')));
+    v_display_name TEXT := TRIM(COALESCE(p_display_name, ''));
+    v_call_sign TEXT := TRIM(COALESCE(p_call_sign, ''));
+    v_pin TEXT := TRIM(COALESCE(p_pin, ''));
+    v_now_ms BIGINT := (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT;
+    v_parent_ok BOOLEAN := FALSE;
+    v_invite_ok BOOLEAN := FALSE;
+    v_exists BOOLEAN := FALSE;
+BEGIN
+    IF v_slot NOT IN ('MITHUN', 'MAFITHA', 'ZAYN', 'KID_2', 'KID_3') THEN
+        RAISE EXCEPTION 'Invalid slot_id';
+    END IF;
+    IF v_role NOT IN ('FATHER', 'MOTHER', 'KID') THEN
+        RAISE EXCEPTION 'Invalid role';
+    END IF;
+    IF CHAR_LENGTH(v_display_name) < 1 OR CHAR_LENGTH(v_display_name) > 24 THEN
+        RAISE EXCEPTION 'Invalid display name';
+    END IF;
+    IF v_pin !~ '^\d{4,6}$' THEN
+        RAISE EXCEPTION 'PIN must be 4 to 6 digits';
+    END IF;
+
+    SELECT EXISTS (
+        SELECT 1 FROM public.family_members
+        WHERE family_id = v_family_id AND slot_id = v_slot
+    ) INTO v_exists;
+
+    IF p_actor_slot IS NOT NULL AND p_actor_pin IS NOT NULL THEN
+        SELECT EXISTS (
+            SELECT 1 FROM public.family_members
+            WHERE family_id = v_family_id
+              AND slot_id = UPPER(TRIM(p_actor_slot))
+              AND role IN ('FATHER', 'MOTHER')
+              AND pin_hash = crypt(TRIM(p_actor_pin), pin_hash)
+        ) INTO v_parent_ok;
+    END IF;
+
+    IF NOT v_exists AND p_invite_code IS NOT NULL THEN
+        SELECT EXISTS (
+            SELECT 1 FROM public.families
+            WHERE family_id = v_family_id
+              AND UPPER(invite_code) = UPPER(TRIM(p_invite_code))
+              AND (invite_expires_at_ms IS NULL OR invite_expires_at_ms >= v_now_ms)
+        ) INTO v_invite_ok;
+    END IF;
+
+    IF NOT v_parent_ok AND NOT v_invite_ok THEN
+        RAISE EXCEPTION 'Authorization required to edit or add member';
+    END IF;
+
+    INSERT INTO public.family_members (
+        family_id, slot_id, role, display_name, call_sign, halo_color_hex, pin_hash, updated_at_ms
+    ) VALUES (
+        v_family_id, v_slot, v_role, v_display_name, v_call_sign,
+        COALESCE(p_halo_color_hex, 4281908984), crypt(v_pin, gen_salt('bf')), v_now_ms
+    )
+    ON CONFLICT (family_id, slot_id) DO UPDATE SET
+        role = EXCLUDED.role,
+        display_name = EXCLUDED.display_name,
+        call_sign = EXCLUDED.call_sign,
+        halo_color_hex = COALESCE(p_halo_color_hex, public.family_members.halo_color_hex),
+        pin_hash = EXCLUDED.pin_hash,
+        updated_at_ms = v_now_ms;
+
+    RETURN public.family_unit_json(v_family_id);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.generate_family_invite_code() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.family_unit_json(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.create_family_unit(TEXT, JSONB) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.lookup_family_by_invite_code(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.verify_family_member_pin(TEXT, TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.rotate_family_invite_code(TEXT, TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.upsert_family_unit_member(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BIGINT, TEXT) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.create_family_unit(TEXT, JSONB) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.lookup_family_by_invite_code(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.verify_family_member_pin(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rotate_family_invite_code(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.upsert_family_unit_member(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BIGINT, TEXT) TO anon, authenticated;
+

@@ -3,7 +3,7 @@ import { MAX_ROOM_PARTICIPANTS } from "./auth.js";
 /**
  * Manages WebRTC signaling rooms with strict enforcement of:
  * - Dynamic room creation on first authorized join
- * - Maximum 3 authorized family participants per room (4th joiner rejected gracefully with ROOM_FULL)
+ * - Maximum 5 authorized family participants per room (6th joiner rejected gracefully with ROOM_FULL)
  * - Automatic stale/dead socket sweeping via heartbeat timestamps
  * - Immediate empty-room cleanup when the last participant leaves
  */
@@ -19,7 +19,7 @@ export class RoomManager {
 
   /**
    * Adds an authorized family member to a room, creating the room if it does not exist.
-   * Rejects unauthorized members, duplicate active sessions (when room is full), or any 4th joiner.
+   * Rejects unauthorized members, duplicate active sessions (when room is full), or any 6th joiner.
    */
   joinRoom({ roomId, socketId, memberId, cameraEnabled = true, micEnabled = true, now = Date.now() }) {
     if (this.allowedMembers && !this.allowedMembers.has(memberId)) {
@@ -44,12 +44,9 @@ export class RoomManager {
     let replacedSocketId = null;
     for (const [existingSocketId, peer] of room.entries()) {
       if (peer.memberId === memberId && existingSocketId !== socketId) {
-        // If room is already at capacity (3 active members) and a 4th device tries to piggyback,
-        // or if replacing an orphaned reconnect from the same user:
-        // Allow replacing the old socket only if it's a clean reconnect, OR reject if caller
-        // explicitly shouldn't evict. For 3-way family calls where a phone switches Wi-Fi -> 5G,
+        // For multi-way family calls where a phone switches Wi-Fi -> 5G,
         // replacing the stale socket for the SAME authorized member avoids locking them out,
-        // while keeping room size strictly <= 3.
+        // while keeping room size strictly <= 5.
         replacedSocketId = existingSocketId;
         room.delete(existingSocketId);
         this.socketToRoom.delete(existingSocketId);
@@ -57,7 +54,7 @@ export class RoomManager {
       }
     }
 
-    // Enforce strict max-3 participant cap
+    // Enforce strict max-5 participant cap
     if (!room.has(socketId) && room.size >= this.maxParticipants) {
       if (room.size === 0) {
         this.rooms.delete(roomId);

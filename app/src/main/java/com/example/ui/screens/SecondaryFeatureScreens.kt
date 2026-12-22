@@ -1,17 +1,11 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,21 +23,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
-import androidx.compose.material.icons.automirrored.rounded.NavigateNext
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -53,35 +45,32 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.example.data.local.FamilyActivityEntity
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.BadgeElement
+import com.example.data.model.FamilyMemberDraft
 import com.example.data.model.FamilyMemberId
-import com.example.data.model.LiveStroke
+import com.example.data.model.FamilyUnit
 import com.example.data.model.UserSessionState
-import com.example.data.model.VoiceLanguage
 import com.example.security.ParentalAuthManager
+import com.example.ui.components.AddFamilyMemberDialog
 import com.example.ui.components.ClayActionButton
 import com.example.ui.components.ClayCircleButton
 import com.example.ui.components.ClayTextOnLight
@@ -94,7 +83,6 @@ import com.example.ui.theme.ClayCoral
 import com.example.ui.theme.ClayCoralDeep
 import com.example.ui.theme.ClayDeepTealInk
 import com.example.ui.theme.ClayHoney
-import com.example.ui.theme.ClayHoneyDeep
 import com.example.ui.theme.ClayMutedInk
 import com.example.ui.theme.ClayPeach
 import com.example.ui.theme.ClayPeachDeep
@@ -102,7 +90,6 @@ import com.example.ui.theme.ClaySage
 import com.example.ui.theme.ClayTealShadow
 import com.example.ui.theme.ClayTextCream
 import com.example.ui.theme.ClayVanilla
-import com.example.ui.theme.ClayVanillaDeep
 import com.example.ui.theme.ClayVanillaLight
 import com.example.ui.theme.clayDisc3D
 import com.example.ui.theme.claymorphic
@@ -141,462 +128,6 @@ private fun clayLightFieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 /**
- * Synchronized Multiplayer Vector Sketching Canvas.
- */
-@Composable
-fun LiveDrawingBoardScreen(
-    strokes: List<LiveStroke>,
-    onAddStroke: (Color, Float, List<Pair<Float, Float>>) -> Unit,
-    onClearBoard: () -> Unit,
-    onSaveToCapsules: () -> Unit,
-    onBack: () -> Unit
-) {
-    BackHandler { onBack() }
-
-    val palette = listOf(
-        ClayCoral,
-        ClayAqua,
-        ClaySage,
-        ClayHoney,
-        ClayDeepTealInk,
-        ClayCocoaInk
-    )
-    var selectedColor by remember { mutableStateOf(palette.first()) }
-    val activePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        SubScreenTopBar(onBack = onBack)
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .claymorphic(
-                    cornerRadius = 30.dp,
-                    surfaceColor = ClayVanillaLight,
-                    elevation = 14.dp,
-                    shadowTint = ClayTealShadow,
-                    ledgeDepth = 6.dp
-                )
-                .padding(6.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color.White)
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(selectedColor) {
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                activePoints.clear()
-                                activePoints.add(offset.x / size.width to offset.y / size.height)
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                activePoints.add(
-                                    (change.position.x / size.width).coerceIn(0f, 1f) to
-                                        (change.position.y / size.height).coerceIn(0f, 1f)
-                                )
-                            },
-                            onDragEnd = {
-                                onAddStroke(selectedColor, 10f, activePoints.toList())
-                                activePoints.clear()
-                            }
-                        )
-                    }
-            ) {
-                fun drawPoints(points: List<Pair<Float, Float>>, color: Color, widthDp: Float) {
-                    if (points.size < 2) return
-                    val path = Path().apply {
-                        moveTo(points.first().first * size.width, points.first().second * size.height)
-                        points.drop(1).forEach { (x, y) ->
-                            lineTo(x * size.width, y * size.height)
-                        }
-                    }
-                    drawPath(
-                        path = path,
-                        color = color,
-                        style = Stroke(width = widthDp.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-
-                strokes.forEach { stroke ->
-                    drawPoints(stroke.points, Color(stroke.colorArgb), stroke.strokeWidthDp)
-                }
-                drawPoints(activePoints, selectedColor, 10f)
-            }
-
-            if (strokes.isEmpty() && activePoints.isEmpty()) {
-                ClayTextOnLight(
-                    text = "Draw together! Every stroke syncs across all 3 screens.",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                    textColor = ClayMutedInk,
-                    textAlign = TextAlign.Center,
-                    depthDp = 1.dp,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(32.dp)
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .claymorphic(
-                    cornerRadius = 24.dp,
-                    surfaceColor = ClayPeach,
-                    elevation = 10.dp,
-                    ledgeDepth = 4.dp
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            palette.forEach { swatch ->
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clayDisc3D(
-                            surfaceColor = swatch,
-                            elevation = if (selectedColor == swatch) 10.dp else 5.dp,
-                            ledgeDepth = 3.dp
-                        )
-                        .then(
-                            if (selectedColor == swatch) Modifier.border(3.dp, ClayVanillaLight, CircleShape)
-                            else Modifier
-                        )
-                        .clickable { selectedColor = swatch }
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ClayActionButton(
-                text = "Clear",
-                containerColor = ClayCoral,
-                icon = Icons.Rounded.Clear,
-                testTag = "drawing_clear_button",
-                modifier = Modifier.weight(1f),
-                onClick = onClearBoard
-            )
-            ClayActionButton(
-                text = "Save",
-                containerColor = ClaySage,
-                icon = Icons.Rounded.Save,
-                testTag = "drawing_save_button",
-                modifier = Modifier.weight(1f),
-                onClick = onSaveToCapsules
-            )
-        }
-    }
-}
-
-/**
- * Story Together: Synchronized Digital Storybook with Live Voice Narration (EN & Malayalam).
- */
-@Composable
-fun StoryTogetherScreen(
-    pageIndex: Int,
-    voiceLanguage: VoiceLanguage,
-    onChangePage: (Int) -> Unit,
-    onNarratePage: (String, String) -> Unit,
-    onBack: () -> Unit
-) {
-    BackHandler { onBack() }
-
-    data class StoryPage(val emoji: String, val title: String, val english: String, val malayalam: String)
-
-    val pages = remember {
-        listOf(
-            StoryPage(
-                emoji = "🚀",
-                title = "Chapter 1: The Mint Rocket",
-                english = "Zayn Adam, Vapi Mithun, and Ummi Mafitha hopped inside a glowing mint rocket bound for Starlight Island.",
-                malayalam = "സെയ്ൻ ആദവും വാപ്പി മിഥുനും ഉമ്മി മഫിതയും തിളങ്ങുന്ന റോക്കറ്റിൽ നക്ഷത്രദ്വീപിലേക്ക് പറന്നു."
-            ),
-            StoryPage(
-                emoji = "🦕",
-                title = "Chapter 2: The Singing Dino",
-                english = "On the cloud beach, a baby green dinosaur was humming a happy Malayalam lullaby.",
-                malayalam = "മേഘക്കടൽത്തീരത്ത് ഒരു കുഞ്ഞു ദിനോസർ സന്തോഷത്തോടെ പാട്ടു പാടുന്നുണ്ടായിരുന്നു."
-            ),
-            StoryPage(
-                emoji = "🌈",
-                title = "Chapter 3: The Rainbow Slide",
-                english = "They slid down a giant rainbow right into a bowl of mango ice cream!",
-                malayalam = "അവർ വലിയൊരു മഴവില്ലിലൂടെ തെന്നി മാമ്പഴ ഐസ്ക്രീം കുളത്തിലേക്ക് വീണു!"
-            ),
-            StoryPage(
-                emoji = "🏡",
-                title = "Chapter 4: Home to Our Treehouse",
-                english = "Three golden stars tucked them safely back into the Holy Moly ! treehouse. Goodnight!",
-                malayalam = "മൂന്ന് സ്വർണ്ണ നക്ഷത്രങ്ങൾ അവരെ തിരികെ ട്രീഹൗസിൽ എത്തിച്ചു. ശുഭരാത്രി!"
-            )
-        )
-    }
-
-    val current = pages[pageIndex.coerceIn(0, pages.lastIndex)]
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        SubScreenTopBar(onBack = onBack)
-
-        Box(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(vertical = 14.dp)
-                .claymorphic(
-                    cornerRadius = 32.dp,
-                    surfaceColor = ClayPeach,
-                    elevation = 16.dp,
-                    shadowTint = ClayTealShadow,
-                    ledgeDepth = 8.dp
-                )
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(110.dp)
-                        .clayDisc3D(
-                            surfaceColor = ClayVanillaLight,
-                            elevation = 10.dp,
-                            ledgeDepth = 4.dp
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = current.emoji, fontSize = 58.sp)
-                }
-
-                ClayTextOnLight(
-                    text = current.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    textColor = ClayDeepTealInk,
-                    textAlign = TextAlign.Center,
-                    depthDp = 1.6.dp
-                )
-
-                ClayTextOnLight(
-                    text = if (voiceLanguage == VoiceLanguage.MALAYALAM) current.malayalam else current.english,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    textColor = ClayCocoaInk,
-                    textAlign = TextAlign.Center,
-                    depthDp = 1.dp
-                )
-
-                Box(
-                    modifier = Modifier
-                        .claymorphic(
-                            cornerRadius = 18.dp,
-                            surfaceColor = ClayAqua,
-                            elevation = 6.dp,
-                            ledgeDepth = 3.dp
-                        )
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Text3D(
-                        text = "Page ${pageIndex + 1} of ${pages.size} • Synced",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        depthDp = 1.2.dp
-                    )
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ClayActionButton(
-                text = "Read Aloud (${voiceLanguage.label})",
-                containerColor = ClayHoney,
-                icon = Icons.Rounded.VolumeUp,
-                testTag = "story_narrate_button",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onNarratePage(current.english, current.malayalam) }
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ClayActionButton(
-                    text = "Prev",
-                    containerColor = ClayAqua,
-                    icon = Icons.AutoMirrored.Rounded.NavigateBefore,
-                    testTag = "story_prev_button",
-                    modifier = Modifier.weight(1f),
-                    onClick = { onChangePage(pageIndex - 1) }
-                )
-                ClayActionButton(
-                    text = "Next",
-                    containerColor = ClaySage,
-                    icon = Icons.AutoMirrored.Rounded.NavigateNext,
-                    testTag = "story_next_button",
-                    modifier = Modifier.weight(1f),
-                    onClick = { onChangePage(pageIndex + 1) }
-                )
-            }
-        }
-    }
-}
-
-/**
- * Adventure Missions: Indoor AR Camera Clue Hunt for Zayn Adam.
- */
-@Composable
-fun AdventureMissionScreen(
-    onMissionFound: () -> Unit,
-    onBack: () -> Unit
-) {
-    BackHandler { onBack() }
-
-    val context = LocalContext.current
-    var hasCameraPerm by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted -> hasCameraPerm = granted }
-
-    var clueIndex by remember { mutableStateOf(0) }
-    val clues = listOf(
-        "Clue 1: Point your Space Scanner at something BLUE & SOFT!",
-        "Clue 2: Find a shiny spoon or cup in the kitchen!",
-        "Clue 3: Take a goofy victory selfie with Ummi or Vapi!"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        SubScreenTopBar(onBack = onBack)
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .claymorphic(
-                    cornerRadius = 30.dp,
-                    surfaceColor = ClayPeach,
-                    elevation = 14.dp,
-                    ledgeDepth = 6.dp
-                )
-                .padding(6.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF241810))
-        ) {
-            if (hasCameraPerm) {
-                CameraXLivePreview(
-                    useFrontCamera = false,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(84.dp)
-                            .clayDisc3D(surfaceColor = ClayPeach, elevation = 10.dp, ledgeDepth = 4.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CameraAlt,
-                            contentDescription = null,
-                            tint = ClayAquaDeep,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
-                    Text3D(
-                        text = "Turn on the camera to start Zayn's Treasure Hunt!",
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center,
-                        depthDp = 2.dp
-                    )
-                    ClayActionButton(
-                        text = "Allow Camera",
-                        containerColor = ClayAqua,
-                        testTag = "ar_allow_camera_button",
-                        onClick = { launcher.launch(Manifest.permission.CAMERA) }
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(14.dp)
-                    .fillMaxWidth()
-                    .claymorphic(
-                        cornerRadius = 22.dp,
-                        surfaceColor = ClayVanilla,
-                        elevation = 10.dp,
-                        ledgeDepth = 4.dp
-                    )
-                    .padding(14.dp)
-            ) {
-                ClayTextOnLight(
-                    text = clues[clueIndex],
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    textColor = ClayDeepTealInk,
-                    depthDp = 1.2.dp
-                )
-            }
-        }
-
-        ClayActionButton(
-            text = if (clueIndex < clues.lastIndex) "Clue Found! Next Clue 🎉" else "Mission Complete! +25 Stars 🌟",
-            containerColor = ClaySage,
-            icon = Icons.Rounded.CheckCircle,
-            testTag = "ar_clue_found_button",
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                if (clueIndex < clues.lastIndex) {
-                    clueIndex++
-                } else {
-                    onMissionFound()
-                    onBack()
-                }
-            }
-        )
-    }
-}
-
-/**
  * Gear Hub (Settings & Profile Edit):
  * Smooth Pixar-style 3D Matte Clay cards (Warm Peach-Cream & Vanilla-Cream)
  * with guaranteed-legible Deep-Teal / Cocoa 3D typography and sculpted Aqua / Coral / Honey / Sage buttons.
@@ -617,11 +148,17 @@ fun ParentalSettingsScreen(
     onReassignDeviceOwner: (FamilyMemberId) -> Unit,
     onAddParentLog: (title: String, note: String, cost: String) -> Unit,
     onLockAndBack: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
+    onRotateInviteCode: () -> Unit = {},
+    onAddFamilyMember: (FamilyMemberDraft) -> Unit = {}
 ) {
     BackHandler { onLockAndBack() }
 
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    var showAddMemberDialog by remember { mutableStateOf(false) }
+    var copiedCodeBanner by remember { mutableStateOf(false) }
     val selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN
     val selfProfile = profiles.firstOrNull { it.memberId == selfMember.name }
     val currentBadge = runCatching {
@@ -679,7 +216,7 @@ fun ParentalSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ClayTextOnLight(
-                        text = "Style Your Look (${selfMember.displayName})",
+                        text = "Style Your Look (${familyUnit.displayNameFor(selfMember)})",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         textColor = ClayDeepTealInk,
                         depthDp = 1.5.dp,
@@ -788,10 +325,12 @@ fun ParentalSettingsScreen(
                         depthDp = 1.4.dp
                     )
                     ClayTextOnLight(
-                        text = "Signed in as ${selfMember.displayName} (${selfMember.title}). Sign out to log in with another username & password.",
+                        text = "${familyUnit.displayNameFor(selfMember)} • ${familyUnit.callSignFor(selfMember)} (${familyUnit.familyName})",
                         style = MaterialTheme.typography.bodyMedium,
                         textColor = ClayCocoaInk,
-                        depthDp = 0.8.dp
+                        depthDp = 0.8.dp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     ClayActionButton(
                         text = "Sign Out / Switch User",
@@ -838,7 +377,7 @@ fun ParentalSettingsScreen(
                         )
                     }
                     ClayTextOnLight(
-                        text = "Vapi & Ummi's Grown-Up Corner",
+                        text = if (familyUnit.isLegacyDefault()) "Vapi & Ummi's Grown-Up Corner" else "Parents' Grown-Up Corner",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         textColor = ClayDeepTealInk,
                         depthDp = 1.5.dp,
@@ -984,6 +523,117 @@ fun ParentalSettingsScreen(
                 }
             }
 
+            // Family Unit & Expiring Invite Code Management (Parent-only)
+            item {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .claymorphic(
+                            cornerRadius = 28.dp,
+                            surfaceColor = ClayVanilla,
+                            elevation = 14.dp,
+                            shadowTint = ClayTealShadow,
+                            ledgeDepth = 7.dp
+                        )
+                        .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 20.dp)
+                        .testTag("family_unit_settings_card")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ClayTextOnLight(
+                            text = "${familyUnit.familyName} (${familyUnit.members.size}/5 + Moly)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            textColor = ClayDeepTealInk,
+                            depthDp = 1.4.dp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(ClayPeach)
+                                    .border(1.2.dp, ClayPeachDeep, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = if (copiedCodeBanner) "Copied: ${familyUnit.inviteCode}" else "Code: ${familyUnit.inviteCode}",
+                                    color = ClayDeepTealInk,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            ClayCircleButton(
+                                icon = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy invite code",
+                                clayColor = ClayAqua,
+                                iconTint = ClayTextCream,
+                                size = 44.dp,
+                                testTag = "copy_invite_code_button",
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(familyUnit.inviteCode))
+                                    copiedCodeBanner = true
+                                }
+                            )
+                            ClayCircleButton(
+                                icon = Icons.Rounded.Refresh,
+                                contentDescription = "Generate new invite code",
+                                clayColor = ClayHoney,
+                                iconTint = ClayTextCream,
+                                size = 44.dp,
+                                testTag = "rotate_invite_code_button",
+                                onClick = {
+                                    copiedCodeBanner = false
+                                    onRotateInviteCode()
+                                }
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            familyUnit.members.forEach { m ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(ClayVanillaLight)
+                                        .border(1.dp, ClayPeachDeep, RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "${m.displayName} • ${m.role.label}",
+                                        color = ClayDeepTealInk,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        if (familyUnit.members.size < FamilyMemberId.MAX_FAMILY_HUMANS) {
+                            ClayActionButton(
+                                text = "+ Add Member",
+                                containerColor = ClaySage,
+                                icon = Icons.Rounded.PersonAdd,
+                                testTag = "open_add_family_member_button",
+                                modifier = Modifier.fillMaxWidth(),
+                                minHeight = 46.dp,
+                                onClick = { showAddMemberDialog = true }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Quick Phone Owner Switch (Parent-only)
             item {
                 val currentOwner = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN
@@ -1007,18 +657,18 @@ fun ParentalSettingsScreen(
                             textColor = ClayDeepTealInk,
                             depthDp = 1.4.dp
                         )
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FamilyMemberId.entries.forEach { member ->
+                            familyUnit.activeSlots.forEach { member ->
                                 val isAssigned = member == currentOwner
                                 ClayActionButton(
-                                    text = member.title,
+                                    text = familyUnit.shortNameFor(member),
                                     containerColor = if (isAssigned) ClaySage else ClayAqua,
                                     testTag = "reassign_device_${member.name.lowercase()}",
-                                    modifier = Modifier.weight(1f),
-                                    minHeight = 48.dp,
+                                    minHeight = 44.dp,
                                     onClick = { onReassignDeviceOwner(member) }
                                 )
                             }
@@ -1044,7 +694,7 @@ fun ParentalSettingsScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ClayTextOnLight(
-                            text = "Vapi & Ummi's Classified Log",
+                            text = if (familyUnit.isLegacyDefault()) "Vapi & Ummi's Classified Log" else "Parents' Classified Log",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                             textColor = ClayDeepTealInk,
                             depthDp = 1.5.dp
@@ -1128,5 +778,16 @@ fun ParentalSettingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(18.dp)) }
+    }
+
+    if (showAddMemberDialog) {
+        AddFamilyMemberDialog(
+            familyUnit = familyUnit,
+            onDismiss = { showAddMemberDialog = false },
+            onSaveMember = { draft ->
+                showAddMemberDialog = false
+                onAddFamilyMember(draft)
+            }
+        )
     }
 }

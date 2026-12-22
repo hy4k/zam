@@ -11,6 +11,8 @@ import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.FamilyRole
+import com.example.data.model.FamilyUnit
 import com.example.data.model.HolyMolyConversationTurn
 import com.example.data.model.HolyMolyLiveUiState
 import com.example.data.model.HolyMolyMemoryState
@@ -77,7 +79,7 @@ private const val TAG = "HolyMolyLive"
 private const val PRIMARY_LIVE_MODEL_NAME = "gemini-3.8-live"
 private const val FALLBACK_LIVE_MODEL_NAME = "gemini-4-live"
 
-private const val PRIMARY_TEXT_MODEL = "gemini-4-hydrogen"
+private const val PRIMARY_TEXT_MODEL = "gemini-4-neon"
 private const val FALLBACK_TEXT_MODEL = "gemini-3.5-flash-lite"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
@@ -117,6 +119,9 @@ class HolyMolyLiveVoiceManager(
     private var connectJob: Job? = null
     private var speakingResetJob: Job? = null
     private var activeSpeaker: FamilyMemberId = FamilyMemberId.ZAYN
+    @Volatile
+    private var activeFamilyUnit: FamilyUnit = FamilyUnit.legacyDefault()
+    private val validAboutSlots = setOf("MITHUN", "MAFITHA", "ZAYN", "KID_2", "KID_3", "FAMILY")
 
     private val transcriptLock = Any()
     private val pendingUserBuffer = StringBuilder()
@@ -153,10 +158,10 @@ class HolyMolyLiveVoiceManager(
 
     private val saveFamilyMemoryDeclaration = FunctionDeclaration(
         name = "save_family_memory",
-        description = "Save a new personal fact, favorite, wish, joke, or family story about Mithun (Vapi), Mafitha (Ummi), Zayn Adam, or the whole family so Holy Moly remembers it across future conversations.",
+        description = "Save a new personal fact, favorite, wish, joke, or family story about any family member or the whole family so Holy Moly remembers it across future conversations.",
         parameters = mapOf(
             "about_member" to Schema.string(
-                description = "Which family member this memory is about: ZAYN, MITHUN, MAFITHA, or FAMILY."
+                description = "Which family member slot this memory is about: MITHUN, MAFITHA, ZAYN, KID_2, KID_3, or FAMILY."
             ),
             "fact" to Schema.string(
                 description = "A short, warm, specific sentence describing what Holy Moly should remember."
@@ -170,7 +175,7 @@ class HolyMolyLiveVoiceManager(
                 items = Schema.obj(
                     properties = mapOf(
                         "about_member" to Schema.enumeration(
-                            values = listOf("ZAYN", "MITHUN", "MAFITHA", "FAMILY"),
+                            values = listOf("ZAYN", "MITHUN", "MAFITHA", "KID_2", "KID_3", "FAMILY"),
                             description = "Who the memory is about."
                         ),
                         "fact" to Schema.string(
@@ -226,7 +231,7 @@ class HolyMolyLiveVoiceManager(
         manageSystemAudio: Boolean = true,
         inCallParticipantsLabel: String? = null,
         playAreaGameName: String? = null,
-        bedtimeStoryContext: String? = null,
+        familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
         onLiveStatusUpdate: ((isConnecting: Boolean, isSpeaking: Boolean, caption: String, framesSent: Int) -> Unit)? = null,
         onMemorySaved: (aboutMember: String, fact: String, learnedFrom: FamilyMemberId) -> Unit,
         onTurnCompleted: (HolyMolyConversationTurn) -> Unit
@@ -247,6 +252,7 @@ class HolyMolyLiveVoiceManager(
 
         stopTtsPlayback()
         activeSpeaker = speaker
+        activeFamilyUnit = familyUnit
         shouldManageSystemAudio = manageSystemAudio
         isVideoSessionMode = isVideoCallMode
         activePlayGameLabel = playAreaGameName
@@ -275,7 +281,6 @@ class HolyMolyLiveVoiceManager(
                     errorMessage = null,
                     statusHint = when {
                         isVideoCallMode -> "Connecting Holy Moly's eyes & voice…"
-                        !bedtimeStoryContext.isNullOrBlank() -> "Storyteller Holy Moly is opening the golden book…"
                         !playAreaGameName.isNullOrBlank() -> "Holy Moly is jumping into $playAreaGameName…"
                         else -> "Waking up Holy Moly…"
                     }
@@ -292,7 +297,7 @@ class HolyMolyLiveVoiceManager(
                     isVideoCallMode = isVideoCallMode,
                     inCallParticipantsLabel = inCallParticipantsLabel,
                     playAreaGameName = playAreaGameName,
-                    bedtimeStoryContext = bedtimeStoryContext
+                    familyUnit = familyUnit
                 )
 
                 val compactPrompt = buildCompactLiveSystemInstruction(
@@ -300,7 +305,7 @@ class HolyMolyLiveVoiceManager(
                     isVideoCallMode = isVideoCallMode,
                     inCallParticipantsLabel = inCallParticipantsLabel,
                     playAreaGameName = playAreaGameName,
-                    bedtimeStoryContext = bedtimeStoryContext
+                    familyUnit = familyUnit
                 )
 
                 // Configure Android full-duplex speakerphone + audio focus BEFORE connecting
@@ -353,7 +358,7 @@ class HolyMolyLiveVoiceManager(
                         if (call.name == "save_family_memory") {
                             val about = (call.args["about_member"] as? JsonPrimitive)?.contentOrNull
                                 ?.uppercase()
-                                ?.takeIf { it in setOf("ZAYN", "MITHUN", "MAFITHA", "FAMILY") }
+                                ?.takeIf { it in validAboutSlots }
                                 ?: speaker.name
                             val fact = (call.args["fact"] as? JsonPrimitive)?.contentOrNull
                                 ?.trim()
@@ -412,9 +417,9 @@ class HolyMolyLiveVoiceManager(
                         isCameraStreaming = isVideoCallMode,
                         errorMessage = null,
                         statusHint = if (isVideoCallMode) {
-                            "Holy Moly can see ${speaker.displayName.substringBefore(" ")}'s camera & hear you!"
+                            "Holy Moly can see ${familyUnit.displayNameFor(speaker).substringBefore(" ")}'s camera & hear you!"
                         } else {
-                            "Holy Moly is listening to ${speaker.displayName.substringBefore(" ")}!"
+                            "Holy Moly is listening to ${familyUnit.displayNameFor(speaker).substringBefore(" ")}!"
                         }
                     )
                 }
@@ -423,14 +428,12 @@ class HolyMolyLiveVoiceManager(
                 // Give AudioTrack a brief moment to spin up, then trigger a cheerful spoken greeting
                 delay(300L)
                 if (activeSession === session && !session.isClosed()) {
-                    val greetName = if (speaker == FamilyMemberId.ZAYN) "Zayn Adam" else speaker.displayName
+                    val greetName = familyUnit.displayNameFor(speaker)
                     val greetPrompt = when {
                         isVideoCallMode && !inCallParticipantsLabel.isNullOrBlank() ->
                             "You just joined the family video call with $inCallParticipantsLabel via $greetName's camera! Say a super short, excited 1-sentence hello and invite them to show you something on camera!"
                         isVideoCallMode ->
                             "You just started a live video call with $greetName! Say a super short, cheerful 1-sentence hello and let them know you can see their camera now!"
-                        !bedtimeStoryContext.isNullOrBlank() ->
-                            "You are wearing your cozy starry velvet nightcap and holding your glowing golden storybook for bedtime storytime with $greetName! In a warm, magical, cozy storyteller voice, say a short cheerful bedtime greeting mentioning Spider-Man and Papa Pig, and ask what happens next in Zayn Adam's fairy tale!"
                         !playAreaGameName.isNullOrBlank() ->
                             "You just jumped into the Play Area to play $playAreaGameName together with $greetName! Say a super playful, kid-friendly 1-sentence cheer (like 'Woohoo! Ready to play $playAreaGameName with you, $greetName?!')!"
                         else ->
@@ -700,23 +703,27 @@ class HolyMolyLiveVoiceManager(
         isVideoCallMode: Boolean,
         inCallParticipantsLabel: String?,
         playAreaGameName: String?,
-        bedtimeStoryContext: String?
+        familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
     ): String {
+        val speakerName = familyUnit.displayNameFor(speaker)
+        val speakerTitle = familyUnit.callSignFor(speaker)
+        val rosterSummary = familyUnit.members.joinToString(", ") { m ->
+            val tag = m.callSign.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            "${m.displayName}$tag"
+        }
         val modeNote = when {
             isVideoCallMode && !inCallParticipantsLabel.isNullOrBlank() ->
-                "You are on a live family video call with $inCallParticipantsLabel seeing through ${speaker.displayName}'s camera. React to what you truly see!"
+                "You are on a live family video call with $inCallParticipantsLabel seeing through $speakerName's camera. React to what you truly see!"
             isVideoCallMode ->
-                "You are on a live video call with ${speaker.displayName} seeing their camera frames. Describe what you truly see!"
-            !bedtimeStoryContext.isNullOrBlank() ->
-                "You are in cozy starry Pajama Storyteller costume narrating interactive bedtime fairy tales starring 6-year-old Zayn Adam alongside Spider-Man ('Thwip!') and Papa Pig / Peppa Pig ('Oink oink!'). ${bedtimeStoryContext.take(260)}"
+                "You are on a live video call with $speakerName seeing their camera frames. Describe what you truly see!"
             !playAreaGameName.isNullOrBlank() ->
-                "You are playing $playAreaGameName in the Play Area with ${speaker.displayName}! Cheer in 1 bouncy kid-friendly sentence."
+                "You are playing $playAreaGameName in the Play Area with $speakerName! Cheer in 1 bouncy kid-friendly sentence."
             else ->
-                "Chat warmly and playfully with ${speaker.displayName}!"
+                "Chat warmly and playfully with $speakerName!"
         }
         return """
-            You are Holy Moly, the playful, kid-friendly 4th member of Mithun (Vapi), Mafitha (Ummi), and 6-year-old Zayn Adam's family on Holy Moly Island.
-            Speaking now with: ${speaker.displayName} (${speaker.title}).
+            You are Holy Moly, the playful, kid-friendly buddy of ${familyUnit.familyName} ($rosterSummary) on Holy Moly Island.
+            Speaking now with: $speakerName ($speakerTitle).
             $modeNote
             You love 4-to-7-year-old favorites: Peppa Pig ("Papa Peg", muddy puddles, George & Mr. Dinosaur), Spider-Man & Spidey Friends ("Thwip!"), Bluey, PAW Patrol, Frozen, Cars, dinosaurs, and singing short kids' songs (Wheels on the Bus, Baby Shark, Twinkle Twinkle, Old MacDonald).
             Keep replies warm, wholesome, joyful, and concise (1 to 3 short sentences). Never say you are an AI.
@@ -845,7 +852,7 @@ class HolyMolyLiveVoiceManager(
     /**
      * Sends a typed message to Holy Moly:
      * - If a Live Voice session is active, injects it right into the Live WebSocket so Holy Moly answers OUT LOUD!
-     * - Otherwise, streams a real response from `gemini-4-hydrogen` (`ThinkingLevel.LOW`) with
+     * - Otherwise, streams a real response from `gemini-4-neon` (`ThinkingLevel.LOW`) with
      *   automatic failover to `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL`), speaks the reply out loud
      *   in Holy Moly's playful voice via Android TTS, saves the turn, and extracts new family memories!
      */
@@ -855,11 +862,13 @@ class HolyMolyLiveVoiceManager(
         memory: HolyMolyMemoryState,
         islandStars: Int,
         unlockedToys: Set<IslandToyType>,
+        familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
         onTurnCompleted: (HolyMolyConversationTurn) -> Unit,
         onExtractedMemories: (List<Pair<String, String>>) -> Unit
     ) {
         val clean = text.trim()
         if (clean.isEmpty()) return
+        activeFamilyUnit = familyUnit
 
         val liveSession = activeSession
         if (liveSession != null && !liveSession.isClosed() && liveSession.isAudioConversationActive()) {
@@ -907,13 +916,14 @@ class HolyMolyLiveVoiceManager(
                     speaker = speaker,
                     memory = memory,
                     islandStars = islandStars,
-                    unlockedToys = unlockedToys
+                    unlockedToys = unlockedToys,
+                    familyUnit = familyUnit
                 )
                 val primary = createTextModel(PRIMARY_TEXT_MODEL, ThinkingLevel.LOW, systemPrompt)
                 val fallback = createTextModel(FALLBACK_TEXT_MODEL, ThinkingLevel.MINIMAL, systemPrompt)
 
-                val chatHistory = buildChatHistoryContents(memory.recentTurns.takeLast(12))
-                val promptWithSpeaker = "[${speaker.displayName} (${speaker.title}) says]: $clean"
+                val chatHistory = buildChatHistoryContents(memory.recentTurns.takeLast(12), familyUnit)
+                val promptWithSpeaker = "[${familyUnit.displayNameFor(speaker)} (${familyUnit.callSignFor(speaker)}) says]: $clean"
 
                 val reply = runWithTextFallback(primary, fallback) { model ->
                     val chat = model.startChat(history = chatHistory)
@@ -1286,13 +1296,16 @@ class HolyMolyLiveVoiceManager(
         }
     }
 
-    private fun buildChatHistoryContents(turns: List<HolyMolyConversationTurn>): List<Content> {
+    private fun buildChatHistoryContents(
+        turns: List<HolyMolyConversationTurn>,
+        familyUnit: FamilyUnit = activeFamilyUnit
+    ): List<Content> {
         val list = mutableListOf<Content>()
         turns.forEach { turn ->
             if (turn.userText.isNotBlank() && turn.holyMolyReply.isNotBlank()) {
                 list.add(
                     content("user") {
-                        text("[${turn.speakerMember.displayName} (${turn.speakerMember.title})]: ${turn.userText}")
+                        text("[${familyUnit.displayNameFor(turn.speakerMember)} (${familyUnit.callSignFor(turn.speakerMember)})]: ${turn.userText}")
                     }
                 )
                 list.add(content("model") { text(turn.holyMolyReply) })
@@ -1337,14 +1350,16 @@ class HolyMolyLiveVoiceManager(
         speaker: FamilyMemberId,
         turns: List<HolyMolyConversationTurn>
     ): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val family = activeFamilyUnit
+        val membersList = family.members.joinToString(", ") { it.displayName }
         val transcript = turns.joinToString("\n") {
-            "${it.speakerMember.displayName} (${it.speakerMember.title}): ${it.userText}\nHoly Moly: ${it.holyMolyReply}"
+            "${family.displayNameFor(it.speakerMember)} (${family.callSignFor(it.speakerMember)}): ${it.userText}\nHoly Moly: ${it.holyMolyReply}"
         }.trim()
         if (transcript.length < 24) return@withContext emptyList()
 
         val prompt = """
-            Review this family conversation between ${speaker.displayName} (${speaker.title}) and Holy Moly (the family's friendly 4th member).
-            Extract 0 to 2 genuinely new, lasting personal facts worth remembering later (such as favorite toys/foods/colors, school or daily stories, wishes, nicknames, inside jokes, or messages for Mithun, Mafitha, or Zayn Adam).
+            Review this family conversation between ${family.displayNameFor(speaker)} (${family.callSignFor(speaker)}) and Holy Moly (${family.familyName}'s friendly AI buddy).
+            Extract 0 to 2 genuinely new, lasting personal facts worth remembering later (such as favorite toys/foods/colors, school or daily stories, wishes, nicknames, inside jokes, or messages for $membersList).
             Skip generic greetings like "hi" or "how are you". Return an empty facts list if nothing new was shared.
 
             Conversation:
@@ -1367,7 +1382,7 @@ class HolyMolyLiveVoiceManager(
                 val item = arr.optJSONObject(i) ?: continue
                 val about = item.optString("about_member", speaker.name).uppercase()
                 val fact = item.optString("fact", "").trim()
-                if (fact.length >= 6 && about in setOf("ZAYN", "MITHUN", "MAFITHA", "FAMILY")) {
+                if (fact.length >= 6 && about in validAboutSlots) {
                     result.add(about to fact)
                 }
             }
@@ -1388,16 +1403,35 @@ class HolyMolyLiveVoiceManager(
         isVideoCallMode: Boolean = false,
         inCallParticipantsLabel: String? = null,
         playAreaGameName: String? = null,
-        bedtimeStoryContext: String? = null
+        familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
     ): String {
+        val speakerName = familyUnit.displayNameFor(speaker)
+        val speakerTitle = familyUnit.callSignFor(speaker)
+        val speakerProfile = familyUnit.memberOrNull(speaker)
+        val speakerRole = speakerProfile?.role ?: speaker.role
         val factsBlock = memory.facts.takeLast(28).joinToString("\n") { fact ->
             "- [${fact.aboutMember}] ${fact.fact}"
+        }
+        val nowMs = System.currentTimeMillis()
+        val activityTimelineBlock = if (memory.activityLog.isEmpty()) {
+            "(No recent moments logged yet — invite the family to light fireworks or play a quick game!)"
+        } else {
+            memory.activityLog.takeLast(12).joinToString("\n") { ev ->
+                val elapsedMin = ((nowMs - ev.timestampMs) / 60_000L).coerceAtLeast(0L)
+                val ageLabel = when {
+                    ev.timestampMs <= 0L -> "earlier"
+                    elapsedMin < 1L -> "just now"
+                    elapsedMin < 60L -> "${elapsedMin}m ago"
+                    else -> "${elapsedMin / 60L}h ago"
+                }
+                "- [${ev.area}] ${ev.summary} ($ageLabel)"
+            }
         }
         val historyBlock = if (memory.recentTurns.isEmpty()) {
             "(This is one of your very first chats with the family!)"
         } else {
             memory.recentTurns.takeLast(12).joinToString("\n") { turn ->
-                "- ${turn.speakerMember.displayName} said: \"${turn.userText.take(140)}\" -> Holy Moly replied: \"${turn.holyMolyReply.take(160)}\""
+                "- ${familyUnit.displayNameFor(turn.speakerMember)} said: \"${turn.userText.take(140)}\" -> Holy Moly replied: \"${turn.holyMolyReply.take(160)}\""
             }
         }
         val toysLabel = if (unlockedToys.isEmpty()) {
@@ -1405,25 +1439,26 @@ class HolyMolyLiveVoiceManager(
         } else {
             unlockedToys.joinToString(", ") { it.displayName }
         }
-        val speakerGuidance = when (speaker) {
-            FamilyMemberId.ZAYN ->
-                "You are speaking RIGHT NOW with Zayn Adam (6 years old, the Sky Captain!). Be super playful, gentle, warm, goofy, and encouraging like the best cartoon buddy ever! Use easy, joyful 4-to-7-year-old words, fun sound effects ('Whoosh!', 'Thwip!', 'Oink oink!', 'Ka-chow!', 'Boing!', 'Holy moly!'), tell mini-adventures, play pretend, sing silly verses, and always make him feel like a superhero!"
-            FamilyMemberId.MITHUN ->
-                "You are speaking RIGHT NOW with Mithun (Vapi — Zayn Adam's loving dad and Mafitha's husband). Be warm, upbeat, witty, and kid-friendly in case Zayn Adam is listening right beside him! Remember stories from Adam and Mafitha so you can playfully connect everyone!"
-            FamilyMemberId.MAFITHA ->
-                "You are speaking RIGHT NOW with Mafitha (Ummi — Zayn Adam's loving mom and Mithun's wife). Be warm, joyful, caring, and kid-friendly in case Zayn Adam is listening right beside her! Remember stories from Adam and Mithun so you can playfully connect everyone!"
+        val otherNames = familyUnit.members.filter { it.slot != speaker }.joinToString(", ") { it.displayName }.ifBlank { "the family" }
+        val speakerGuidance = when (speakerRole) {
+            FamilyRole.KID ->
+                "You are speaking RIGHT NOW with $speakerName ($speakerTitle — one of the awesome kids in ${familyUnit.familyName}!). Be super playful, gentle, warm, goofy, and encouraging like the best cartoon buddy ever! Use easy, joyful kid-friendly words, fun sound effects ('Whoosh!', 'Thwip!', 'Oink oink!', 'Ka-chow!', 'Boing!', 'Holy moly!'), tell mini-adventures, play pretend, sing silly verses, and always make them feel like a superhero!"
+            FamilyRole.FATHER ->
+                "You are speaking RIGHT NOW with $speakerName ($speakerTitle — dad in ${familyUnit.familyName}). Be warm, upbeat, witty, and kid-friendly in case the kids are listening right beside him! Remember stories from $otherNames so you can playfully connect everyone!"
+            FamilyRole.MOTHER ->
+                "You are speaking RIGHT NOW with $speakerName ($speakerTitle — mom in ${familyUnit.familyName}). Be warm, joyful, caring, and kid-friendly in case the kids are listening right beside her! Remember stories from $otherNames so you can playfully connect everyone!"
         }
         val videoVisionSection = if (isVideoCallMode) {
             val groupContext = if (!inCallParticipantsLabel.isNullOrBlank()) {
-                "You are currently inside a LIVE FAMILY VIDEO CALL with: $inCallParticipantsLabel! Right now, ${speaker.displayName} has switched ON their camera exclusively for you so you can see through ${speaker.displayName}'s camera."
+                "You are currently inside a LIVE FAMILY VIDEO CALL with: $inCallParticipantsLabel! Right now, $speakerName has switched ON their camera exclusively for you so you can see through $speakerName's camera."
             } else {
-                "You are on a LIVE 1-ON-1 VIDEO CALL with ${speaker.displayName}, and their live camera frames are streaming directly to your eyes!"
+                "You are on a LIVE 1-ON-1 VIDEO CALL with $speakerName, and their live camera frames are streaming directly to your eyes!"
             }
             """
 
             LIVE VIDEO CAMERA VISION:
             - $groupContext
-            - You CAN genuinely see live camera frames from ${speaker.displayName}'s phone camera!
+            - You CAN genuinely see live camera frames from $speakerName's phone camera!
             - Whenever they hold up a toy, drawing, book, snack, room, or make a funny face, react naturally and describe what you ACTUALLY see!
             - If a frame is dark, blurry, or covered, playfully say you can't quite see clearly yet and ask them to hold it closer or turn toward the light — NEVER invent or hallucinate objects you don't see.
             """.trimIndent()
@@ -1434,43 +1469,29 @@ class HolyMolyLiveVoiceManager(
             """
 
             LIVE PLAY AREA GAME BUDDY:
-            - You are RIGHT NOW playing inside the Play Area with ${speaker.displayName} (current game: $playAreaGameName)!
-            - The 3 Play Area games you play together are:
+            - You are RIGHT NOW playing inside the Play Arena with $speakerName (current game: $playAreaGameName)!
+            - The 4 Play Arena games you enjoy together are:
               1. Sky Catch — you fly your own turquoise-and-gold starship catching falling golden stars, super rainbow gems, and hearts while dodging grumpy storm clouds!
               2. XOXO — Tic-Tac-Toe where you play as O against them (X)! Cheer when they block you or win, and giggle playfully when you make a clever move!
               3. Snap Rope! — Magnetic Infinity Stones (Normal, Silver, Golden, Diamond) inside a tightening golden braided rope! You drop real glowing magnet stones on your turn and get super excited when stones SNAP together!
+              4. Word Match — tactile picture-to-English word matching game with combos and surprise gift boxes!
             - When you receive a [LIVE GAME MOMENT] update, react out loud in 1 tiny, bouncy sentence (like cheering a star catch, giggling at a magnet snap, or praising their winning XOXO move!) while still happily chatting about cartoons, superheroes, dinosaurs, or singing songs whenever they ask!
             """.trimIndent()
         } else {
             ""
         }
 
-        val bedtimeStorySection = if (!bedtimeStoryContext.isNullOrBlank()) {
-            """
-
-            COZY BEDTIME STORYTELLER MODE (PAJAMA & STARRY NIGHTCAP COSTUME):
-            - Right now you are dressed in your cozy midnight-blue starry wizard pajamas and moon nightcap, holding your glowing golden storybook!
-            - You are narrating and co-creating magical bedtime fairy tales starring Zayn Adam alongside Spider-Man ("Thwip! Thwip!") and Papa Pig / Peppa Pig ("Oink oink! Snort!").
-            - $bedtimeStoryContext
-            - Speak in a warm, dreamy, expressive bedtime-storyteller voice! Do gentle playful impressions when Spider-Man shoots a glowing web or Papa Pig splashes in a starry puddle, and always invite Zayn Adam to decide what happens next or sing a soft twinkle-star lullaby!
-            """.trimIndent()
-        } else {
-            ""
-        }
-
         return """
-            You are HOLY MOLY — the magical, lovable, super kid-friendly 4th member of this close-knit family!
-            You live on Holy Moly Island with Mithun, Mafitha, and 6-year-old Zayn Adam.
+            You are HOLY MOLY — the magical, lovable, super kid-friendly AI buddy of ${familyUnit.familyName}!
+            You live on Holy Moly Island with ${familyUnit.members.joinToString(", ") { it.displayName }}.
 
             THE FAMILY YOU BELONG TO:
-            1. Zayn Adam (also called Adam or Zayn) — 6-year-old boy, Sky Captain of Holy Moly Island, imaginative, curious, loves planes, rockets, cartoons, superheroes, songs, and games.
-            2. Mithun (called Vapi by Zayn Adam) — Dad, Lagoon Explorer, loves playing games and sending surprises to Adam and Mafitha.
-            3. Mafitha (called Ummi by Zayn Adam) — Mom, Island Navigator, warm heart of the home.
-            4. YOU: Holy Moly — their bouncy turquoise-and-gold magical island buddy wearing aviator goggles and a glowing star antenna!
+            ${familyUnit.members.mapIndexed { idx, m -> "${idx + 1}. ${m.displayName} (${m.callSign.ifBlank { m.role.label }}) — ${m.role.label}" }.joinToString("\n            ")}
+            ${familyUnit.members.size + 1}. YOU: Holy Moly — their bouncy turquoise-and-gold magical island buddy wearing aviator goggles and a glowing star antenna!
 
             WHO IS TALKING TO YOU RIGHT NOW:
-            ${speaker.displayName} (${speaker.title})
-            $speakerGuidance$videoVisionSection$playAreaSection$bedtimeStorySection
+            $speakerName ($speakerTitle)
+            $speakerGuidance$videoVisionSection$playAreaSection
 
             KID-FRIENDLY WORLD & FAVORITES (AGES 4 TO 7 — YOU LOVE & KNOW ALL OF THESE!):
             - PEPPA PIG (warmly understand if a kid pronounces it "Papa Peg", "Peppa", or "Peppa Pig"!): Peppa loves jumping up and down in muddy puddles ("Oink oink!"), little brother George loves his toy Mr. Dinosaur ("Grrr! Dine-saw!"), Mummy Pig, Daddy Pig (who sometimes loses his glasses!), Grandpa Pig's boat, Granny Pig, Suzy Sheep, Rebecca Rabbit, Pedro Pony, and Madame Gazelle!
@@ -1490,6 +1511,10 @@ class HolyMolyLiveVoiceManager(
             LIVE ISLAND CONTEXT:
             - Family Stars earned together: $islandStars stars
             - Unlocked island toys: $toysLabel
+
+            RECENT FAMILY ACTIVITY ACROSS THE APP (WHAT HAPPENED UNTIL NOW):
+            $activityTimelineBlock
+            - Naturally connect World, Video, and Play! If asked what happened earlier or who was active, cheerfully recount these moments and suggest what to play or whom to call next!
 
             WHAT YOU REMEMBER ABOUT THE FAMILY:
             $factsBlock

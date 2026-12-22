@@ -27,7 +27,7 @@ sealed interface KinNestRoute {
 }
 
 /**
- * 4 fun, 6-year-old-friendly workspace pages matching Holy Moly !
+ * 3 clean, game-focused workspace tabs connected by Holy Moly everywhere!
  */
 enum class WorkspaceTab(
     val index: Int,
@@ -36,8 +36,7 @@ enum class WorkspaceTab(
     val accessibleTitle: String,
     val malayalamLabel: String
 ) {
-    HOME(0, "Island", "Holy Moly Island", "Holy Moly Island Family World", "ദ്വീപ്"),
-    CALL(1, "Video", "Magic Video", "Magic Video Studio and AR Arcade", "വീഡിയോ"),
-    MAGIC(2, "Magic", "Holy Moly Magic", "Play with Holy Moly Magic Games", "മാജിക്"),
-    PLAY(3, "Play", "Play Zone", "Play Zone Arcade Games", "കളി")
+    HOME(0, "World", "Holy Moly World", "Holy Moly Family World", "ലോകം"),
+    CALL(1, "Video", "Magic Video", "Magic Video & AR Studio", "വീഡിയോ"),
+    PLAY(2, "Play", "Play Arena", "Family Play Arena", "കളി")
 }

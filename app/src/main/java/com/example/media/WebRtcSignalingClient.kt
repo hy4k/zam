@@ -284,7 +284,7 @@ class WebRtcSignalingClient(
     }
 
     companion object {
-        const val MAX_ROOM_PARTICIPANTS = 3
+        const val MAX_ROOM_PARTICIPANTS = 5
 
         const val TYPE_JOIN = "JOIN"
         const val TYPE_JOIN_ACK = "JOIN_ACK"

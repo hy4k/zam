@@ -130,7 +130,7 @@ data class HolyMolyIslandState(
     val lastToyTriggerId: Long = 0L,
     val lastToyTriggered: IslandToyType? = null,
     val lastToyTriggeredBy: FamilyMemberId? = null,
-    val statusBanner: String = "Tap the sky for live fireworks or drop a mystery parachute!",
+    val statusBanner: String = "Tap sky for fireworks!",
     val lastUpdatedMs: Long = 0L
 ) {
     val unopenedDropCount: Int
