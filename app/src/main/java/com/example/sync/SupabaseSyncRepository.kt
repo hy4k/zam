@@ -27,6 +27,7 @@ import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.storage.Storage
 import io.github.jan.supabase.storage.storage
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.http.ContentType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +43,7 @@ import java.io.File
 
 @Serializable
 data class SupabaseProfileDto(
+    val family_id: String = FamilyUnit.LEGACY_FAMILY_ID,
     val member_id: String,
     val display_name: String,
     val role_label: String,
@@ -53,6 +55,7 @@ data class SupabaseProfileDto(
 
 @Serializable
 data class SupabaseFamilyMessageDto(
+    val family_id: String = FamilyUnit.LEGACY_FAMILY_ID,
     val id: String,
     val thread_id: String,
     val sender_id: String,
@@ -67,6 +70,7 @@ data class SupabaseFamilyMessageDto(
 
 @Serializable
 data class SupabaseXoxoGameDto(
+    val family_id: String = FamilyUnit.LEGACY_FAMILY_ID,
     val id: String = "family_main",
     val board_json: String = "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"]",
     val player_x: String = "MITHUN",
@@ -85,6 +89,7 @@ data class SupabaseXoxoGameDto(
 
 @Serializable
 data class SupabasePresenceDto(
+    val family_id: String = FamilyUnit.LEGACY_FAMILY_ID,
     val member_id: String,
     val is_online: Boolean = false,
     val availability: String? = null,
@@ -94,6 +99,7 @@ data class SupabasePresenceDto(
 
 @Serializable
 data class SupabaseLiveStateDto(
+    val family_id: String = FamilyUnit.LEGACY_FAMILY_ID,
     val room_key: String,
     val sender_id: String,
     val state_json: String,
@@ -102,6 +108,7 @@ data class SupabaseLiveStateDto(
 
 @Serializable
 data class SupabaseParentLogDto(
+    val family_id: String = FamilyUnit.LEGACY_FAMILY_ID,
     val id: String,
     val author_id: String,
     val title: String,
@@ -113,6 +120,7 @@ data class SupabaseParentLogDto(
 
 @Serializable
 data class SupabaseCallLogDto(
+    val family_id: String = FamilyUnit.LEGACY_FAMILY_ID,
     val id: String,
     val caller_id: String,
     val participants_csv: String,
@@ -169,7 +177,30 @@ data class SupabaseFamilyUnitDto(
     val invite_code: String,
     val invite_expires_at_ms: Long? = null,
     val created_at_ms: Long = 0L,
-    val members: List<SupabaseFamilyMemberDto> = emptyList()
+    val members: List<SupabaseFamilyMemberDto> = emptyList(),
+    val session_token: String? = null,
+    val session_slot: String? = null
+)
+
+@Serializable
+data class SupabaseAuthResultDto(
+    val ok: Boolean = false,
+    val session_token: String? = null,
+    val family_id: String? = null,
+    val slot_id: String? = null,
+    val role: String? = null,
+    val family_unit: SupabaseFamilyUnitDto? = null
+)
+
+data class FamilyUnitWithSession(
+    val unit: FamilyUnit,
+    val sessionToken: String?
+)
+
+data class FamilyAuthSession(
+    val ok: Boolean,
+    val sessionToken: String?,
+    val familyUnit: FamilyUnit?
 )
 
 @Serializable
@@ -216,8 +247,15 @@ class KinNestSyncRepository(
     @Volatile
     private var activeFamilyId: String = FamilyUnit.LEGACY_FAMILY_ID
 
+    @Volatile
+    private var activeSessionToken: String? = null
+
     fun setActiveFamilyId(familyId: String) {
         activeFamilyId = familyId.trim().ifBlank { FamilyUnit.LEGACY_FAMILY_ID }
+    }
+
+    fun setActiveSessionToken(token: String?) {
+        activeSessionToken = token?.trim()?.ifBlank { null }
     }
 
     private fun isLegacyFamily(): Boolean = activeFamilyId == FamilyUnit.LEGACY_FAMILY_ID
@@ -272,6 +310,21 @@ class KinNestSyncRepository(
                 supabaseUrl = BuildConfig.SUPABASE_URL.trim(),
                 supabaseKey = BuildConfig.SUPABASE_ANON_KEY.trim()
             ) {
+                httpEngine = OkHttp.create {
+                    config {
+                        addInterceptor { chain ->
+                            val token = activeSessionToken
+                            val req = if (!token.isNullOrBlank()) {
+                                chain.request().newBuilder()
+                                    .header(HEADER_FAMILY_SESSION, token)
+                                    .build()
+                            } else {
+                                chain.request()
+                            }
+                            chain.proceed(req)
+                        }
+                    }
+                }
                 install(Auth)
                 install(Postgrest)
                 install(Realtime)
@@ -373,7 +426,7 @@ class KinNestSyncRepository(
     suspend fun createFamilyUnit(
         familyName: String,
         drafts: List<FamilyMemberDraft>
-    ): FamilyUnitRpcResult<FamilyUnit> = withContext(Dispatchers.IO) {
+    ): FamilyUnitRpcResult<FamilyUnitWithSession> = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext FamilyUnitRpcResult.RpcUnavailable
         val membersJson = buildJsonArray {
             drafts.forEach { d ->
@@ -400,7 +453,12 @@ class KinNestSyncRepository(
                 return@withContext FamilyUnitRpcResult.Failure("Could not create family.")
             }
             val dto = json.decodeFromString<SupabaseFamilyUnitDto>(raw)
-            FamilyUnitRpcResult.Success(dto.toDomain())
+            FamilyUnitRpcResult.Success(
+                FamilyUnitWithSession(
+                    unit = dto.toDomain(),
+                    sessionToken = dto.session_token?.takeIf { it.isNotBlank() }
+                )
+            )
         }.getOrElse { err ->
             if (isRpcUnavailableError(err)) FamilyUnitRpcResult.RpcUnavailable
             else FamilyUnitRpcResult.Failure(err.message ?: "Could not create family.")
@@ -451,10 +509,66 @@ class KinNestSyncRepository(
         }
     }
 
+    suspend fun authenticateFamilyMember(
+        familyId: String,
+        slot: FamilyMemberId,
+        pin: String
+    ): FamilyUnitRpcResult<FamilyAuthSession> = withContext(Dispatchers.IO) {
+        val client = supabaseClient ?: return@withContext FamilyUnitRpcResult.RpcUnavailable
+        runCatching {
+            val raw = client.postgrest.rpc(
+                function = RPC_AUTHENTICATE_MEMBER,
+                parameters = buildJsonObject {
+                    put("p_family_id", familyId.trim())
+                    put("p_slot_id", slot.name)
+                    put("p_pin", pin.trim())
+                }
+            ).data.trim()
+            val dto = json.decodeFromString<SupabaseAuthResultDto>(raw)
+            FamilyUnitRpcResult.Success(
+                FamilyAuthSession(
+                    ok = dto.ok,
+                    sessionToken = dto.session_token?.takeIf { it.isNotBlank() },
+                    familyUnit = dto.family_unit?.toDomain()
+                )
+            )
+        }.getOrElse { err ->
+            if (isRpcUnavailableError(err)) FamilyUnitRpcResult.RpcUnavailable
+            else FamilyUnitRpcResult.Failure(err.message ?: "Could not sign in.")
+        }
+    }
+
+    suspend fun validateFamilySession(): FamilyUnitRpcResult<FamilyUnit?> = withContext(Dispatchers.IO) {
+        val client = supabaseClient ?: return@withContext FamilyUnitRpcResult.RpcUnavailable
+        if (activeSessionToken.isNullOrBlank()) {
+            return@withContext FamilyUnitRpcResult.Success(null)
+        }
+        runCatching {
+            val raw = client.postgrest.rpc(function = RPC_VALIDATE_SESSION).data.trim()
+            if (raw.isBlank() || raw == "null") {
+                return@withContext FamilyUnitRpcResult.Success(null)
+            }
+            val dto = json.decodeFromString<SupabaseFamilyUnitDto>(raw)
+            FamilyUnitRpcResult.Success(dto.toDomain())
+        }.getOrElse { err ->
+            if (isRpcUnavailableError(err)) FamilyUnitRpcResult.RpcUnavailable
+            else FamilyUnitRpcResult.Failure(err.message ?: "Could not validate session.")
+        }
+    }
+
+    suspend fun revokeFamilySession(): Boolean = withContext(Dispatchers.IO) {
+        val client = supabaseClient ?: return@withContext false
+        if (activeSessionToken.isNullOrBlank()) return@withContext false
+        runCatching {
+            val raw = client.postgrest.rpc(function = RPC_REVOKE_SESSION).data.trim()
+            raw.equals("true", ignoreCase = true)
+        }.getOrDefault(false)
+    }
+
     suspend fun rotateFamilyInviteCode(
         familyId: String,
-        actorSlot: FamilyMemberId,
-        actorPin: String
+        actorSlot: FamilyMemberId? = null,
+        actorPin: String? = null
     ): FamilyUnitRpcResult<Pair<String, Long?>> = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext FamilyUnitRpcResult.RpcUnavailable
         runCatching {
@@ -462,8 +576,8 @@ class KinNestSyncRepository(
                 function = RPC_ROTATE_INVITE_CODE,
                 parameters = buildJsonObject {
                     put("p_family_id", familyId.trim())
-                    put("p_actor_slot", actorSlot.name)
-                    put("p_actor_pin", actorPin.trim())
+                    if (actorSlot != null) put("p_actor_slot", actorSlot.name) else put("p_actor_slot", null as String?)
+                    if (actorPin != null) put("p_actor_pin", actorPin.trim()) else put("p_actor_pin", null as String?)
                 }
             ).data.trim()
             val dto = json.decodeFromString<SupabaseInviteRotationDto>(raw)
@@ -480,7 +594,7 @@ class KinNestSyncRepository(
         actorPin: String?,
         draft: FamilyMemberDraft,
         inviteCode: String? = null
-    ): FamilyUnitRpcResult<FamilyUnit> = withContext(Dispatchers.IO) {
+    ): FamilyUnitRpcResult<FamilyUnitWithSession> = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext FamilyUnitRpcResult.RpcUnavailable
         val slot = draft.slot ?: return@withContext FamilyUnitRpcResult.Failure("Missing member slot.")
         runCatching {
@@ -500,7 +614,12 @@ class KinNestSyncRepository(
                 }
             ).data.trim()
             val dto = json.decodeFromString<SupabaseFamilyUnitDto>(raw)
-            FamilyUnitRpcResult.Success(dto.toDomain())
+            FamilyUnitRpcResult.Success(
+                FamilyUnitWithSession(
+                    unit = dto.toDomain(),
+                    sessionToken = dto.session_token?.takeIf { it.isNotBlank() }
+                )
+            )
         }.getOrElse { err ->
             if (isRpcUnavailableError(err)) FamilyUnitRpcResult.RpcUnavailable
             else FamilyUnitRpcResult.Failure(err.message ?: "Could not save member.")
@@ -597,14 +716,16 @@ class KinNestSyncRepository(
     suspend fun fetchAllProfiles(): List<SupabaseProfileDto> = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext emptyList()
         runCatching {
-            client.from(TABLE_PROFILES).select().decodeList<SupabaseProfileDto>()
+            client.from(TABLE_PROFILES).select {
+                filter { eq("family_id", activeFamilyId) }
+            }.decodeList<SupabaseProfileDto>()
         }.getOrDefault(emptyList())
     }
 
     suspend fun upsertProfile(dto: SupabaseProfileDto): Boolean = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext false
         runCatching {
-            client.from(TABLE_PROFILES).upsert(dto)
+            client.from(TABLE_PROFILES).upsert(dto.copy(family_id = activeFamilyId))
             true
         }.getOrDefault(false)
     }
@@ -617,6 +738,7 @@ class KinNestSyncRepository(
             runCatching {
                 client.from(TABLE_MESSAGES).select {
                     filter {
+                        eq("family_id", activeFamilyId)
                         neq("thread_id", LIVE_GAME_STATE_THREAD_ID)
                     }
                     order(column = "timestamp_ms", order = Order.DESCENDING)
@@ -630,7 +752,7 @@ class KinNestSyncRepository(
         withContext(Dispatchers.IO) {
             val client = supabaseClient ?: return@withContext false
             runCatching {
-                client.from(TABLE_MESSAGES).upsert(dto)
+                client.from(TABLE_MESSAGES).upsert(dto.copy(family_id = activeFamilyId))
                 true
             }.getOrDefault(false)
         }
@@ -644,6 +766,7 @@ class KinNestSyncRepository(
                 }) {
                     filter {
                         eq("id", messageId)
+                        eq("family_id", activeFamilyId)
                     }
                 }
                 true
@@ -656,7 +779,10 @@ class KinNestSyncRepository(
         val client = supabaseClient ?: return@withContext null
         runCatching {
             val dto = client.from(TABLE_XOXO).select {
-                filter { eq("id", xoxoRowId()) }
+                filter {
+                    eq("id", xoxoRowId())
+                    eq("family_id", activeFamilyId)
+                }
                 limit(1)
             }.decodeList<SupabaseXoxoGameDto>().firstOrNull() ?: return@runCatching null
 
@@ -694,6 +820,7 @@ class KinNestSyncRepository(
         val client = supabaseClient ?: return@withContext false
         runCatching {
             val dto = SupabaseXoxoGameDto(
+                family_id = activeFamilyId,
                 id = xoxoRowId(),
                 board_json = json.encodeToString(state.board),
                 player_x = state.playerX.name,
@@ -736,7 +863,9 @@ class KinNestSyncRepository(
 
             // 1. Primary dedicated table: public.family_live_states
             runCatching {
-                val rows = client.from(TABLE_LIVE_STATES).select().decodeList<SupabaseLiveStateDto>()
+                val rows = client.from(TABLE_LIVE_STATES).select {
+                    filter { eq("family_id", activeFamilyId) }
+                }.decodeList<SupabaseLiveStateDto>()
                 rows.forEach { row ->
                     acceptKey(row.room_key, row.state_json, row.updated_at_ms)
                 }
@@ -746,6 +875,7 @@ class KinNestSyncRepository(
             runCatching {
                 val rows = client.from(TABLE_MESSAGES).select {
                     filter {
+                        eq("family_id", activeFamilyId)
                         eq("thread_id", LIVE_GAME_STATE_THREAD_ID)
                     }
                 }.decodeList<SupabaseFamilyMessageDto>()
@@ -771,6 +901,7 @@ class KinNestSyncRepository(
         val primaryOk = runCatching {
             client.from(TABLE_LIVE_STATES).upsert(
                 SupabaseLiveStateDto(
+                    family_id = activeFamilyId,
                     room_key = scopedKey,
                     sender_id = sender.name,
                     state_json = stateJson,
@@ -785,6 +916,7 @@ class KinNestSyncRepository(
 
         runCatching {
             val dto = SupabaseFamilyMessageDto(
+                family_id = activeFamilyId,
                 id = "$LIVE_GAME_ID_PREFIX$scopedKey",
                 thread_id = LIVE_GAME_STATE_THREAD_ID,
                 sender_id = sender.name,
@@ -806,7 +938,9 @@ class KinNestSyncRepository(
     suspend fun fetchAllPresence(): List<SupabasePresenceDto> = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext emptyList()
         runCatching {
-            client.from(TABLE_PRESENCE).select().decodeList<SupabasePresenceDto>()
+            client.from(TABLE_PRESENCE).select {
+                filter { eq("family_id", activeFamilyId) }
+            }.decodeList<SupabasePresenceDto>()
         }.getOrDefault(emptyList())
     }
 
@@ -823,6 +957,7 @@ class KinNestSyncRepository(
             val extendedOk = runCatching {
                 client.from(TABLE_PRESENCE).upsert(
                     SupabasePresenceDto(
+                        family_id = activeFamilyId,
                         member_id = member.name,
                         is_online = isOnline,
                         availability = resolvedAvail,
@@ -838,6 +973,7 @@ class KinNestSyncRepository(
             runCatching {
                 client.from(TABLE_PRESENCE).upsert(
                     buildJsonObject {
+                        put("family_id", activeFamilyId)
                         put("member_id", member.name)
                         put("is_online", isOnline)
                         put("last_seen_ms", nowMs)
@@ -853,6 +989,7 @@ class KinNestSyncRepository(
         val client = supabaseClient ?: return@withContext emptyList()
         runCatching {
             client.from(TABLE_PARENT_LOGS).select {
+                filter { eq("family_id", activeFamilyId) }
                 order(column = "created_at_ms", order = Order.DESCENDING)
                 limit(50)
             }.decodeList<SupabaseParentLogDto>()
@@ -862,7 +999,7 @@ class KinNestSyncRepository(
     suspend fun upsertParentLog(dto: SupabaseParentLogDto): Boolean = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext false
         runCatching {
-            client.from(TABLE_PARENT_LOGS).upsert(dto)
+            client.from(TABLE_PARENT_LOGS).upsert(dto.copy(family_id = activeFamilyId))
             true
         }.getOrDefault(false)
     }
@@ -874,6 +1011,7 @@ class KinNestSyncRepository(
             val client = supabaseClient ?: return@withContext emptyList()
             runCatching {
                 client.from(TABLE_CALL_LOGS).select {
+                    filter { eq("family_id", activeFamilyId) }
                     order(column = "started_at_ms", order = Order.DESCENDING)
                     limit(limit)
                 }.decodeList<SupabaseCallLogDto>()
@@ -883,7 +1021,7 @@ class KinNestSyncRepository(
     suspend fun insertCallLog(dto: SupabaseCallLogDto): Boolean = withContext(Dispatchers.IO) {
         val client = supabaseClient ?: return@withContext false
         runCatching {
-            client.from(TABLE_CALL_LOGS).upsert(dto)
+            client.from(TABLE_CALL_LOGS).upsert(dto.copy(family_id = activeFamilyId))
             true
         }.getOrDefault(false)
     }
@@ -954,6 +1092,10 @@ class KinNestSyncRepository(
         private const val RPC_VERIFY_FAMILY_MEMBER_PIN = "verify_family_member_pin"
         private const val RPC_ROTATE_INVITE_CODE = "rotate_family_invite_code"
         private const val RPC_UPSERT_FAMILY_MEMBER = "upsert_family_unit_member"
+        private const val RPC_AUTHENTICATE_MEMBER = "authenticate_family_member"
+        private const val RPC_VALIDATE_SESSION = "validate_family_session"
+        private const val RPC_REVOKE_SESSION = "revoke_family_session"
+        const val HEADER_FAMILY_SESSION = "x-family-session"
         private const val TABLE_PROFILES = "family_profiles"
         private const val TABLE_MESSAGES = "family_messages"
         private const val TABLE_XOXO = "xoxo_games"

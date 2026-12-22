@@ -351,6 +351,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         syncRepo.setActiveFamilyId(_familyUnit.value.familyId)
+        syncRepo.setActiveSessionToken(devicePrefs.getString(KEY_FAMILY_SESSION_TOKEN, null))
         realtimeSignaling.setActiveFamilyChannel(_familyUnit.value.realtimeChannelName())
         observeWebRtcDataChannel()
         observeWebRtcRoomState()
@@ -372,6 +373,16 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             }
             runCatching { registerConnectivityMonitor() }
             if (_isOnline.value) {
+                if (!devicePrefs.getString(KEY_FAMILY_SESSION_TOKEN, null).isNullOrBlank()) {
+                    when (val validation = syncRepo.validateFamilySession()) {
+                        is FamilyUnitRpcResult.Success -> {
+                            validation.data?.let { refreshed ->
+                                applyActiveFamilyUnit(refreshed, resetMemoryAndIsland = false)
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
                 val (avail, note) = computeEffectiveSelfPresence()
                 realtimeSignaling.connectIfConfigured(
                     member = initialDeviceOwner,
@@ -1556,6 +1567,15 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         return stored == FamilyUnitValidator.hashLocalPin(familyId, slot, pin)
     }
 
+    private fun saveActiveSessionToken(token: String?) {
+        val clean = token?.trim()?.ifBlank { null }
+        syncRepo.setActiveSessionToken(clean)
+        devicePrefs.edit().apply {
+            if (clean != null) putString(KEY_FAMILY_SESSION_TOKEN, clean)
+            else remove(KEY_FAMILY_SESSION_TOKEN)
+        }.apply()
+    }
+
     private fun applyActiveFamilyUnit(unit: FamilyUnit, resetMemoryAndIsland: Boolean) {
         runCatching { json.encodeToString(unit) }.getOrNull()?.let { encoded ->
             devicePrefs.edit().putString(KEY_FAMILY_UNIT_JSON, encoded).apply()
@@ -1639,8 +1659,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (_familyOnboardingState.value.isLoading) return
         _familyOnboardingState.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launch {
+            var issuedToken: String? = null
             val resolvedUnit = when (val rpc = syncRepo.createFamilyUnit(familyName.trim(), slottedDrafts)) {
-                is FamilyUnitRpcResult.Success -> rpc.data
+                is FamilyUnitRpcResult.Success -> {
+                    issuedToken = rpc.data.sessionToken
+                    rpc.data.unit
+                }
                 is FamilyUnitRpcResult.RpcUnavailable -> {
                     val famId = "fam_${UUID.randomUUID().toString().replace("-", "").take(12)}"
                     val now = System.currentTimeMillis()
@@ -1671,6 +1695,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
             }
+            saveActiveSessionToken(issuedToken)
             slottedDrafts.forEach { d ->
                 val slot = d.slot ?: return@forEach
                 saveLocalPinHash(resolvedUnit.familyId, slot, d.pin)
@@ -1747,21 +1772,40 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         }
         _familyOnboardingState.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launch {
+            var issuedToken: String? = null
             val targetUnit: FamilyUnit = if (newMemberDraft == null) {
-                val pinOk = when (val rpc = syncRepo.verifyFamilyMemberPin(family.familyId, slot, cleanPin)) {
-                    is FamilyUnitRpcResult.Success -> rpc.data
-                    is FamilyUnitRpcResult.RpcUnavailable -> {
-                        if (verifyLocalPinHash(family.familyId, slot, cleanPin)) {
+                var refreshedUnit: FamilyUnit = family
+                val pinOk = when (val authRpc = syncRepo.authenticateFamilyMember(family.familyId, slot, cleanPin)) {
+                    is FamilyUnitRpcResult.Success -> {
+                        if (authRpc.data.ok) {
+                            issuedToken = authRpc.data.sessionToken
+                            authRpc.data.familyUnit?.let { refreshedUnit = it }
                             true
-                        } else if (family.isLegacyDefault() && syncRepo.isSupabaseConfigured()) {
-                            val legacy = syncRepo.verifyFamilyLogin(legacyUsernameForSlot(slot), cleanPin)
-                            legacy is FamilyLoginResult.Success
                         } else {
                             false
                         }
                     }
+                    is FamilyUnitRpcResult.RpcUnavailable -> {
+                        when (val rpc = syncRepo.verifyFamilyMemberPin(family.familyId, slot, cleanPin)) {
+                            is FamilyUnitRpcResult.Success -> rpc.data
+                            is FamilyUnitRpcResult.RpcUnavailable -> {
+                                if (verifyLocalPinHash(family.familyId, slot, cleanPin)) {
+                                    true
+                                } else if (family.isLegacyDefault() && syncRepo.isSupabaseConfigured()) {
+                                    val legacy = syncRepo.verifyFamilyLogin(legacyUsernameForSlot(slot), cleanPin)
+                                    legacy is FamilyLoginResult.Success
+                                } else {
+                                    false
+                                }
+                            }
+                            is FamilyUnitRpcResult.Failure -> {
+                                _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = rpc.reason) }
+                                return@launch
+                            }
+                        }
+                    }
                     is FamilyUnitRpcResult.Failure -> {
-                        _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = rpc.reason) }
+                        _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = authRpc.reason) }
                         return@launch
                     }
                 }
@@ -1769,8 +1813,8 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     _familyOnboardingState.update { it.copy(isLoading = false, errorMessage = "Incorrect PIN for slot") }
                     return@launch
                 }
-                saveLocalPinHash(family.familyId, slot, cleanPin)
-                family
+                saveLocalPinHash(refreshedUnit.familyId, slot, cleanPin)
+                refreshedUnit
             } else {
                 val slotted = newMemberDraft.copy(slot = slot, pin = cleanPin)
                 val existingDrafts = family.members.map {
@@ -1788,7 +1832,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     draft = slotted,
                     inviteCode = family.inviteCode
                 )) {
-                    is FamilyUnitRpcResult.Success -> rpc.data
+                    is FamilyUnitRpcResult.Success -> {
+                        issuedToken = rpc.data.sessionToken
+                        rpc.data.unit
+                    }
                     is FamilyUnitRpcResult.RpcUnavailable -> {
                         val added = FamilyMemberProfile(
                             slot = slot,
@@ -1810,6 +1857,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
 
+            if (issuedToken != null || targetUnit.familyId != _familyUnit.value.familyId) {
+                saveActiveSessionToken(issuedToken)
+            }
             applyActiveFamilyUnit(targetUnit, resetMemoryAndIsland = targetUnit.familyId != _familyUnit.value.familyId)
             assignThisDeviceToMember(slot)
             _familyOnboardingState.value = FamilyOnboardingUiState()
@@ -1828,13 +1878,38 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             _loginUiState.value = LoginUiState(isLoading = false, errorMessage = "Enter a valid 4-digit PIN.")
             return
         }
-        if (family.isLegacyDefault() && slot in FamilyMemberId.LEGACY_SLOTS && syncRepo.isSupabaseConfigured()) {
-            loginWithCredentials(legacyUsernameForSlot(slot), cleanPin, onLoginSuccess)
-            return
-        }
         if (_loginUiState.value.isLoading) return
         _loginUiState.value = LoginUiState(isLoading = true, errorMessage = null)
         viewModelScope.launch {
+            when (val authRpc = syncRepo.authenticateFamilyMember(family.familyId, slot, cleanPin)) {
+                is FamilyUnitRpcResult.Success -> {
+                    if (!authRpc.data.ok) {
+                        _loginUiState.value = LoginUiState(isLoading = false, errorMessage = "Incorrect PIN. Try again.")
+                        return@launch
+                    }
+                    saveActiveSessionToken(authRpc.data.sessionToken)
+                    authRpc.data.familyUnit?.let { refreshed ->
+                        applyActiveFamilyUnit(refreshed, resetMemoryAndIsland = false)
+                    }
+                    saveLocalPinHash(family.familyId, slot, cleanPin)
+                    assignThisDeviceToMember(slot)
+                    _loginUiState.value = LoginUiState(isLoading = false, errorMessage = null)
+                    withContext(Dispatchers.Main) { onLoginSuccess() }
+                    return@launch
+                }
+                is FamilyUnitRpcResult.Failure -> {
+                    _loginUiState.value = LoginUiState(isLoading = false, errorMessage = authRpc.reason)
+                    return@launch
+                }
+                is FamilyUnitRpcResult.RpcUnavailable -> Unit
+            }
+
+            if (family.isLegacyDefault() && slot in FamilyMemberId.LEGACY_SLOTS && syncRepo.isSupabaseConfigured()) {
+                _loginUiState.value = LoginUiState(isLoading = false, errorMessage = null)
+                loginWithCredentials(legacyUsernameForSlot(slot), cleanPin, onLoginSuccess)
+                return@launch
+            }
+
             val verified = when (val rpc = syncRepo.verifyFamilyMemberPin(family.familyId, slot, cleanPin)) {
                 is FamilyUnitRpcResult.Success -> rpc.data
                 is FamilyUnitRpcResult.RpcUnavailable -> verifyLocalPinHash(family.familyId, slot, cleanPin)
@@ -1860,18 +1935,14 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             ?: unit.parents.firstOrNull()?.slot
             ?: return
         viewModelScope.launch {
-            val pair = if (!actorPin.isNullOrBlank()) {
-                when (val rpc = syncRepo.rotateFamilyInviteCode(unit.familyId, actor, actorPin)) {
-                    is FamilyUnitRpcResult.Success -> rpc.data
-                    is FamilyUnitRpcResult.RpcUnavailable ->
-                        FamilyUnitValidator.generateInviteCode() to (System.currentTimeMillis() + 7L * 24L * 60L * 60L * 1000L)
-                    is FamilyUnitRpcResult.Failure -> {
-                        _uiFeedback.tryEmit(rpc.reason)
-                        return@launch
-                    }
+            val pair = when (val rpc = syncRepo.rotateFamilyInviteCode(unit.familyId, actor, actorPin)) {
+                is FamilyUnitRpcResult.Success -> rpc.data
+                is FamilyUnitRpcResult.RpcUnavailable ->
+                    FamilyUnitValidator.generateInviteCode() to (System.currentTimeMillis() + 7L * 24L * 60L * 60L * 1000L)
+                is FamilyUnitRpcResult.Failure -> {
+                    _uiFeedback.tryEmit(rpc.reason)
+                    return@launch
                 }
-            } else {
-                FamilyUnitValidator.generateInviteCode() to (System.currentTimeMillis() + 7L * 24L * 60L * 60L * 1000L)
             }
             val updated = unit.copy(inviteCode = pair.first, inviteExpiresAtMs = pair.second)
             applyActiveFamilyUnit(updated, resetMemoryAndIsland = false)
@@ -1919,7 +1990,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 draft = slotted,
                 inviteCode = if (actorPin.isNullOrBlank()) unit.inviteCode else null
             )) {
-                is FamilyUnitRpcResult.Success -> rpc.data
+                is FamilyUnitRpcResult.Success -> rpc.data.unit
                 is FamilyUnitRpcResult.RpcUnavailable -> {
                     val memberProfile = FamilyMemberProfile(
                         slot = resolvedSlot,
@@ -1995,11 +2066,30 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         val now = System.currentTimeMillis()
         if (previousOwner != null) {
             realtimeSignaling.broadcastPresenceOffline(previousOwner)
+        }
+        val tokenToRevoke = devicePrefs.getString(KEY_FAMILY_SESSION_TOKEN, null)
+        devicePrefs.edit()
+            .remove(KEY_FAMILY_SESSION_TOKEN)
+            .remove(KEY_ASSIGNED_MEMBER)
+            .apply()
+        if (tokenToRevoke.isNullOrBlank()) {
+            syncRepo.setActiveSessionToken(null)
+            if (previousOwner != null) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    syncRepo.upsertPresence(previousOwner, isOnline = false, nowMs = now)
+                }
+            }
+        } else {
             viewModelScope.launch(Dispatchers.IO) {
-                syncRepo.upsertPresence(previousOwner, isOnline = false, nowMs = now)
+                if (previousOwner != null) {
+                    syncRepo.upsertPresence(previousOwner, isOnline = false, nowMs = now)
+                }
+                syncRepo.revokeFamilySession()
+                if (devicePrefs.getString(KEY_FAMILY_SESSION_TOKEN, null) == null) {
+                    syncRepo.setActiveSessionToken(null)
+                }
             }
         }
-        devicePrefs.edit().remove(KEY_ASSIGNED_MEMBER).apply()
         _session.update {
             it.copy(
                 deviceOwner = null,
@@ -5615,6 +5705,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_ASSIGNED_MEMBER = "logged_in_member_v2"
         private const val KEY_FAMILY_UNIT_JSON = "active_family_unit_v1"
         private const val KEY_LOCAL_PIN_HASHES = "active_family_pin_hashes_v1"
+        private const val KEY_FAMILY_SESSION_TOKEN = "active_family_session_token_v1"
         private const val KEY_ISLAND_STATE_CACHE = "holy_moly_island_state_v1"
         private const val KEY_HOLY_MOLY_MEMORY_CACHE = "holy_moly_memory_state_v1"
         private const val PRESENCE_TIMEOUT_MS = 35_000L
