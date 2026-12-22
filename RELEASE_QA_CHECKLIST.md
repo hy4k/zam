@@ -24,6 +24,27 @@ Ensure these untracked files/secrets are configured (never commit them):
 - `app/google-services.json` (Firebase AI Logic + App Check)
 - `debug.keystore` (debug builds) / `my-upload-key.jks` + `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD` (release `.aab`)
 
+### Option C — GitHub Actions (Recommended One-Click Cloud Build)
+Use [.github/workflows/android-release.yml](.github/workflows/android-release.yml) to run unit tests and build a signed `app-release.aab` (for Play Console) and/or `app-release.apk` (for direct 2-phone QA).
+
+1. Add these **6 required secrets** under **GitHub repo → Settings → Secrets and variables → Actions**:
+   - `SUPABASE_URL`: `https://oaicmpwcqzrvzilrqwep.supabase.co`
+   - `SUPABASE_ANON_KEY`: your Supabase anon/public key
+   - `GOOGLE_SERVICES_JSON`: full contents of `app/google-services.json` (raw JSON or base64-encoded)
+   - `RELEASE_KEYSTORE_BASE64`: single-line base64 of `my-upload-key.jks` (must use key alias `upload`, matching `app/build.gradle.kts`)
+   - `STORE_PASSWORD`: keystore store password
+   - `KEY_PASSWORD`: `upload` key password
+   - *(Optional)* `WEBRTC_SIGNALING_URL`, `WEBRTC_SIGNALING_SECRET`, `WEBRTC_TURN_ENDPOINT`, `WEBRTC_TURN_URL`, `WEBRTC_TURN_USERNAME`, `WEBRTC_TURN_CREDENTIAL`
+
+2. Encode `my-upload-key.jks` to base64 (run locally, never commit the keystore):
+   - **macOS**: `base64 -i my-upload-key.jks | tr -d '\n' | pbcopy`
+   - **Linux**: `base64 -w 0 my-upload-key.jks`
+   - **Windows (PowerShell)**: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("my-upload-key.jks")) | Set-Clipboard`
+
+3. Trigger a build: open **Actions → Android Release Build → Run workflow**, pick `both` / `aab` / `apk`, and download the artifact from the completed run.
+
+> **Security note**: `hy4k/zam` is a public repository. Workflow artifacts are only retained for 14 days — delete them right after downloading (or switch the repository to private) if you prefer not to leave signed builds downloadable on GitHub.
+
 ---
 
 ## 3. Two-Phone QA Smoke Test
