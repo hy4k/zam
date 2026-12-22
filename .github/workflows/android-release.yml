@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       artifact_type:
-        description: "Artifacts to build (both = Play Console .aab + sideloadable signed .apk)"
+        description: "Artifacts to build (both = Play .aab + release .apk; debug_apk = QA APK without upload keystore)"
         required: true
         type: choice
         default: both
@@ -12,6 +12,7 @@ on:
           - both
           - aab
           - apk
+          - debug_apk
       run_tests:
         description: "Run unit tests before building release artifacts"
         required: true
@@ -39,6 +40,7 @@ jobs:
 
       - name: Validate required secrets
         env:
+          ARTIFACT_TYPE: ${{ inputs.artifact_type }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -47,8 +49,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          required=(SUPABASE_URL SUPABASE_ANON_KEY GOOGLE_SERVICES_JSON)
+          if [ "$ARTIFACT_TYPE" != "debug_apk" ]; then
+            required+=(RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD)
+          fi
           missing=()
-          for var in SUPABASE_URL SUPABASE_ANON_KEY GOOGLE_SERVICES_JSON RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
+          for var in "${required[@]}"; do
             if [ -z "${!var:-}" ]; then
               missing+=("$var")
             fi
@@ -88,8 +94,9 @@ jobs:
 
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36.1" "build-tools;36.0.0" || true
 
-      - name: Configure .env, google-services.json, and release keystore
+      - name: Configure .env, google-services.json, and keystore
         env:
+          ARTIFACT_TYPE: ${{ inputs.artifact_type }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           WEBRTC_SIGNALING_URL: ${{ secrets.WEBRTC_SIGNALING_URL }}
@@ -131,15 +138,28 @@ jobs:
             exit 1
           fi
 
-          KEYSTORE_FILE="${RUNNER_TEMP}/my-upload-key.jks"
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+          if [ "$ARTIFACT_TYPE" = "debug_apk" ]; then
+            rm -f debug.keystore
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storetype PKCS12 \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Configured .env, validated google-services.json, and generated ephemeral debug.keystore."
+          else
+            KEYSTORE_FILE="${RUNNER_TEMP}/my-upload-key.jks"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
 
-          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass:env STORE_PASSWORD -alias upload > /dev/null 2>&1; then
-            echo "::error::Failed to verify release keystore. Confirm RELEASE_KEYSTORE_BASE64 is valid, STORE_PASSWORD matches, and the keystore contains key alias 'upload' (required by app/build.gradle.kts)."
-            exit 1
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass:env STORE_PASSWORD -alias upload > /dev/null 2>&1; then
+              echo "::error::Failed to verify release keystore. Confirm RELEASE_KEYSTORE_BASE64 is valid, STORE_PASSWORD matches, and the keystore contains key alias 'upload' (required by app/build.gradle.kts)."
+              exit 1
+            fi
+
+            echo "Configured .env, validated google-services.json, and verified keystore alias 'upload'."
           fi
-
-          echo "Configured .env, validated google-services.json, and verified keystore alias 'upload'."
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -173,7 +193,7 @@ jobs:
             --tests "com.example.ExampleRobolectricTest.e2ee local vault encryption roundtrip succeeds" \
             --no-daemon
 
-      - name: Build and verify signed release artifact(s)
+      - name: Build and verify artifact(s)
         env:
           ARTIFACT_TYPE: ${{ inputs.artifact_type }}
           KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
@@ -191,6 +211,9 @@ jobs:
             apk)
               ./gradlew :app:assembleRelease --no-daemon --stacktrace
               ;;
+            debug_apk)
+              ./gradlew :app:assembleDebug --no-daemon --stacktrace
+              ;;
             *)
               echo "::error::Unsupported artifact_type: ${ARTIFACT_TYPE}"
               exit 1
@@ -202,8 +225,15 @@ jobs:
             jarsigner -verify app/build/outputs/bundle/release/app-release.aab
           fi
 
+          APK_PATH=""
           if [ "$ARTIFACT_TYPE" = "apk" ] || [ "$ARTIFACT_TYPE" = "both" ]; then
-            echo "Verifying APK signature..."
+            APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          elif [ "$ARTIFACT_TYPE" = "debug_apk" ]; then
+            APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+
+          if [ -n "$APK_PATH" ]; then
+            echo "Verifying APK signature (${APK_PATH})..."
             APKSIGNER=""
             if [ -x "${SDK_ROOT}/build-tools/36.0.0/apksigner" ]; then
               APKSIGNER="${SDK_ROOT}/build-tools/36.0.0/apksigner"
@@ -211,9 +241,9 @@ jobs:
               APKSIGNER="$(find "${SDK_ROOT}/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
             fi
             if [ -n "$APKSIGNER" ]; then
-              "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+              "$APKSIGNER" verify --print-certs "$APK_PATH"
             else
-              jarsigner -verify app/build/outputs/apk/release/app-release.apk
+              jarsigner -verify "$APK_PATH"
             fi
           fi
 
@@ -235,9 +265,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload debug QA APK artifact
+        if: ${{ inputs.artifact_type == 'debug_apk' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: holy-moly-v${{ steps.version.outputs.version_code }}-${{ steps.version.outputs.version_name }}-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Clean up temporary secrets
         if: always()
-        run: rm -f "${RUNNER_TEMP}/my-upload-key.jks" .env app/google-services.json
+        run: rm -f "${RUNNER_TEMP}/my-upload-key.jks" debug.keystore .env app/google-services.json
 
       - name: Write job summary
         if: success()
@@ -247,7 +286,7 @@ jobs:
           ARTIFACT_TYPE: ${{ inputs.artifact_type }}
         run: |
           {
-            echo "## Holy Moly ! Release Build Complete"
+            echo "## Holy Moly ! Build Complete"
             echo ""
             echo "- **Application ID**: \`com.aistudio.kinnest.mzafam\`"
             echo "- **Version**: \`versionCode = ${VERSION_CODE}\`, \`versionName = \"${VERSION_NAME}\"\`"
@@ -261,9 +300,16 @@ jobs:
             if [ "$ARTIFACT_TYPE" = "apk" ] || [ "$ARTIFACT_TYPE" = "both" ]; then
               echo "- \`holy-moly-v${VERSION_CODE}-${VERSION_NAME}-apk\` (\`app-release.apk\` for direct QA install)"
             fi
+            if [ "$ARTIFACT_TYPE" = "debug_apk" ]; then
+              echo "- \`holy-moly-v${VERSION_CODE}-${VERSION_NAME}-debug-apk\` (\`app-debug.apk\` for direct 2-phone QA; not for Play Console)"
+            fi
             echo ""
             echo "### Next Steps"
             echo "1. Download the build artifact(s) from this workflow run."
-            echo "2. **Public repo note**: Delete the workflow artifacts after downloading if you prefer not to keep signed builds downloadable for 14 days."
-            echo "3. Upload \`app-release.aab\` to Play Console **Internal testing**, update all 3 MZA Family phones to v${VERSION_CODE}+, then run the strict RLS cutover SQL from \`RELEASE_QA_CHECKLIST.md\`."
+            echo "2. **Public repo note**: Delete the workflow artifacts after downloading if you prefer not to keep builds downloadable for 14 days."
+            if [ "$ARTIFACT_TYPE" = "debug_apk" ]; then
+              echo "3. Install \`app-debug.apk\` on 2 test phones to run the QA checklist in \`RELEASE_QA_CHECKLIST.md\` (note: App Check uses the Debug provider in debug builds). For Play Console uploads, configure your upload keystore secrets and re-run with \`both\` or \`aab\`."
+            else
+              echo "3. Upload \`app-release.aab\` to Play Console **Internal testing**, update all 3 MZA Family phones to v${VERSION_CODE}+, then run the strict RLS cutover SQL from \`RELEASE_QA_CHECKLIST.md\`."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

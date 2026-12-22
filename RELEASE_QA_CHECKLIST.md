@@ -41,7 +41,10 @@ Use [.github/workflows/android-release.yml](.github/workflows/android-release.ym
    - **Linux**: `base64 -w 0 my-upload-key.jks`
    - **Windows (PowerShell)**: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("my-upload-key.jks")) | Set-Clipboard`
 
-3. Trigger a build: open **Actions → Android Release Build → Run workflow**, pick `both` / `aab` / `apk`, and download the artifact from the completed run.
+3. Trigger a build: open **Actions → Android Release Build → Run workflow**, pick `both` / `aab` / `apk` / `debug_apk`, and download the artifact from the completed run.
+   - `debug_apk` only needs the first **3 secrets** (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `GOOGLE_SERVICES_JSON`) and builds a sideloadable v29 `app-debug.apk` for fast 2-phone QA (no upload keystore needed).
+
+> **Lost upload key?** Because Play App Signing is enabled, generate a new `my-upload-key.jks` (alias `upload`) and export `upload_certificate.pem`, then submit **Play Console → Setup → App integrity → App signing → Request upload key reset**.
 
 > **Security note**: `hy4k/zam` is a public repository. Workflow artifacts are only retained for 14 days — delete them right after downloading (or switch the repository to private) if you prefer not to leave signed builds downloadable on GitHub.
 
