@@ -1,0 +1,82 @@
+name: Publish Temporary QA APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Actions run ID containing the APK artifact (e.g. 51219978417)"
+        required: true
+        type: string
+      artifact_name:
+        description: "Artifact name to publish (e.g. holy-moly-v29-29.0-apk)"
+        required: true
+        type: string
+      tag_name:
+        description: "Temporary pre-release tag name"
+        required: true
+        type: string
+        default: v29.0-qa
+      asset_filename:
+        description: "Published APK filename (must end with .apk)"
+        required: true
+        type: string
+        default: holy-moly-v29.0-release.apk
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-apk:
+    name: Publish Temporary QA APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.run_id }}
+          name: ${{ inputs.artifact_name }}
+          path: ./downloaded-apk
+
+      - name: Publish temporary pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG_NAME: ${{ inputs.tag_name }}
+          ASSET_FILENAME: ${{ inputs.asset_filename }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid tag_name: ${TAG_NAME}"
+            exit 1
+          fi
+          if [[ ! "$ASSET_FILENAME" =~ ^[A-Za-z0-9._-]+\.apk$ ]]; then
+            echo "::error::Invalid asset_filename (must end with .apk): ${ASSET_FILENAME}"
+            exit 1
+          fi
+
+          SRC_APK="$(find ./downloaded-apk -maxdepth 2 -name '*.apk' -type f | head -n 1 || true)"
+          if [ -z "$SRC_APK" ]; then
+            echo "::error::No .apk file found inside downloaded artifact"
+            exit 1
+          fi
+
+          TARGET_APK="./downloaded-apk/${ASSET_FILENAME}"
+          if [ "$SRC_APK" != "$TARGET_APK" ]; then
+            cp "$SRC_APK" "$TARGET_APK"
+          fi
+
+          gh release delete "$TAG_NAME" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+
+          gh release create "$TAG_NAME" \
+            "$TARGET_APK" \
+            -R "$GITHUB_REPOSITORY" \
+            --target main \
+            --prerelease \
+            --title "Holy Moly ! ${TAG_NAME} (Temporary QA APK)" \
+            --notes "Temporary direct 1-tap APK download exported from Actions run #${RUN_ID}."
+
+          gh release view "$TAG_NAME" -R "$GITHUB_REPOSITORY" --json url,assets --jq '{release_url: .url, download_url: .assets[0].url, size: .assets[0].size}'
