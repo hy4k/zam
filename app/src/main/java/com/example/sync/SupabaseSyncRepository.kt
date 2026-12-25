@@ -1112,6 +1112,7 @@ class KinNestSyncRepository(
         const val LIVE_KEY_ISLAND = "holy_moly_island"
         const val LIVE_KEY_HOLY_MOLY_MEMORY = "holy_moly_memory"
         const val LIVE_KEY_TREASURE_TRAIL = "treasure_trail"
+        const val LIVE_KEY_SHOW_DISCOVER = "show_discover"
 
         private const val MAX_VOICE_BYTES = 8L * 1024L * 1024L
         private const val MAX_VIDEO_BYTES = 25L * 1024L * 1024L

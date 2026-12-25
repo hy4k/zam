@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -140,7 +141,8 @@ fun HomeTreehouseScreen(
     onStartIndividualVideoCall: (FamilyMemberId) -> Unit = onStartIndividualVoiceCall,
     onStartGroupVideoCall: () -> Unit = onStartGroupVoiceCall,
     onOpenHolyMolyVideo: () -> Unit = onOpenHolyMolyBuddy,
-    onOpenJar: () -> Unit = {}
+    onOpenJar: () -> Unit = {},
+    isSleepyLampActive: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val a11y = LocalKinNestAccessibility.current
@@ -268,21 +270,26 @@ fun HomeTreehouseScreen(
                 .weight(1f)
         )
 
-        // 3. BOTTOM CARD: ONE Single Sculpted Pearl-Clay Card — Today's Family Spark
+        // 3. BOTTOM CARD: ONE Single Sculpted Pearl-Clay Card — Today's Family Spark (or cozy Sleepy Lamp)
         TodayFamilySparkCard(
             dayNumber = todaySpark.dayNumber,
             title = todaySpark.title,
             prompt = todaySpark.prompt,
             badgeEmoji = todaySpark.badgeEmoji,
+            isSleepyLampActive = isSleepyLampActive,
             isDark = isDark,
             reducedMotion = a11y.reducedMotion,
             onStartSpark = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                when (todaySpark.action) {
-                    SparkLaunchAction.HOLY_MOLY_VIDEO -> onOpenHolyMolyVideo()
-                    SparkLaunchAction.HOLY_MOLY_VOICE -> onOpenHolyMolyBuddy()
-                    SparkLaunchAction.FAMILY_PLAY -> onOpenPlay()
-                    SparkLaunchAction.FAMILY_VIDEO_CALL -> onStartGroupVideoCall()
+                if (isSleepyLampActive) {
+                    onOpenJar()
+                } else {
+                    when (todaySpark.action) {
+                        SparkLaunchAction.HOLY_MOLY_VIDEO -> onOpenHolyMolyVideo()
+                        SparkLaunchAction.HOLY_MOLY_VOICE -> onOpenHolyMolyBuddy()
+                        SparkLaunchAction.FAMILY_PLAY -> onOpenPlay()
+                        SparkLaunchAction.FAMILY_VIDEO_CALL -> onStartGroupVideoCall()
+                    }
                 }
             },
             modifier = Modifier
@@ -740,6 +747,7 @@ private fun TodayFamilySparkCard(
     title: String,
     prompt: String,
     badgeEmoji: String,
+    isSleepyLampActive: Boolean,
     isDark: Boolean,
     reducedMotion: Boolean,
     onStartSpark: () -> Unit,
@@ -760,7 +768,7 @@ private fun TodayFamilySparkCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Sculpted 3D Golden Spark Tile
+        // Sculpted 3D Golden Spark (or cozy Sleepy Lamp Moon) Tile
         Box(
             modifier = Modifier
                 .size(46.dp)
@@ -774,8 +782,8 @@ private fun TodayFamilySparkCard(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.Star,
-                contentDescription = badgeEmoji,
+                imageVector = if (isSleepyLampActive) Icons.Rounded.Bedtime else Icons.Rounded.Star,
+                contentDescription = if (isSleepyLampActive) "Sleepy Lamp" else badgeEmoji,
                 tint = PearlClayLight,
                 modifier = Modifier.size(24.dp)
             )
@@ -786,7 +794,7 @@ private fun TodayFamilySparkCard(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = "Today's Spark • $title",
+                text = if (isSleepyLampActive) "Sleepy Lamp • Wonder Full" else "Today's Spark • $title",
                 color = if (isDark) DarkOnSurface else LagoonTealInk,
                 fontWeight = FontWeight.Black,
                 fontSize = 14.sp,
@@ -794,7 +802,7 @@ private fun TodayFamilySparkCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Day $dayNumber • $prompt",
+                text = if (isSleepyLampActive) "Play offline & see Moly tomorrow!" else "Day $dayNumber • $prompt",
                 color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
@@ -803,7 +811,7 @@ private fun TodayFamilySparkCard(
             )
         }
 
-        // Glowing Mint-Aqua "Start" CTA Pill (Reference Image 3)
+        // Glowing Mint-Aqua CTA Pill (Reference Image 3)
         Box(
             modifier = Modifier
                 .clayPressScale(reducedMotion = reducedMotion)
@@ -820,7 +828,7 @@ private fun TodayFamilySparkCard(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "Start",
+                text = if (isSleepyLampActive) "Jar" else "Start",
                 color = MintGlowInk,
                 fontWeight = FontWeight.Black,
                 fontSize = 13.sp,

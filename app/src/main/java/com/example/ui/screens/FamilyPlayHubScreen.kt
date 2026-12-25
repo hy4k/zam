@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.FamilyUnit
 import com.example.data.model.PlayTabGame
+import com.example.data.model.ShowAndDiscoverEngine
+import com.example.data.model.ShowAndDiscoverState
 import com.example.data.model.TreasureTrailEngine
 import com.example.data.model.TreasureTrailState
 import com.example.ui.theme.ButtercupGold
@@ -70,12 +72,13 @@ import com.example.ui.theme.pearlClay3D
 /**
  * Clean 3-Card Family Play Hub (matching our calm 3D Seafoam & Pearl design):
  * 1. Treasure Trail (Hero Multi-Day Family Board Game with live miniature island preview)
- * 2. Show & Discover (Real-world camera quests + Word Match judged by Holy Moly)
+ * 2. Show & Discover (5-day real-world mysteries, sticker album & Word Match judged by Holy Moly)
  * 3. Smart Duels (XOXO, Snap Rope, and Sky Catch vs Holy Moly or Family)
  */
 @Composable
 fun FamilyPlayHubScreen(
     treasureTrailState: TreasureTrailState,
+    showDiscoverState: ShowAndDiscoverState,
     familyUnit: FamilyUnit,
     xoxoRoundNumber: Int,
     onRequestLiveSync: () -> Unit,
@@ -95,6 +98,10 @@ fun FamilyPlayHubScreen(
     }
     val dayCount = syncedTrail.currentDayCount()
     val turnName = TreasureTrailEngine.displayNameForKey(syncedTrail.suggestedTurnKey, familyUnit)
+    val activeMystery = remember(showDiscoverState.activeMysteryIndex) {
+        ShowAndDiscoverEngine.activeMystery(showDiscoverState)
+    }
+    val unlockedStickers = showDiscoverState.unlockedStickerCount()
 
     LaunchedEffect(Unit) {
         onRequestLiveSync()
@@ -285,7 +292,7 @@ fun FamilyPlayHubScreen(
             }
         }
 
-        // 3. CARD 2: Show & Discover (Real-World Camera Quests + Word Match)
+        // 3. CARD 2: Show & Discover (5-Day Real-World Mysteries, Sticker Album & Word Match)
         item {
             Row(
                 modifier = Modifier
@@ -301,7 +308,7 @@ fun FamilyPlayHubScreen(
                     )
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenWordMatch()
+                        onOpenShowAndDiscover()
                     }
                     .padding(horizontal = 15.dp, vertical = 15.dp)
                     .testTag("play_hub_show_discover_card"),
@@ -341,7 +348,7 @@ fun FamilyPlayHubScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Word Match & real-world camera quests",
+                        text = "Mystery ${activeMystery.number} • $unlockedStickers/${ShowAndDiscoverEngine.totalStickerCount} stickers",
                         color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
@@ -350,7 +357,7 @@ fun FamilyPlayHubScreen(
                     )
                 }
 
-                // Quick Camera Quest Pill
+                // Quick Word Match Shortcut Pill
                 Box(
                     modifier = Modifier
                         .clayPressScale(reducedMotion = a11y.reducedMotion)
@@ -363,13 +370,13 @@ fun FamilyPlayHubScreen(
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenShowAndDiscover()
+                            onOpenWordMatch()
                         }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("play_hub_camera_quest_btn")
+                        .testTag("play_hub_words_btn")
                 ) {
                     Text(
-                        text = "Cam",
+                        text = "Words",
                         color = PearlClayLight,
                         fontWeight = FontWeight.Black,
                         fontSize = 12.sp,

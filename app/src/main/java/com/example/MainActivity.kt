@@ -79,6 +79,7 @@ import com.example.ui.screens.HomeTreehouseScreen
 import com.example.ui.screens.IncomingCallOverlayScreen
 import com.example.ui.screens.ParentalSettingsScreen
 import com.example.ui.screens.PlayChestScreen
+import com.example.ui.screens.ShowAndDiscoverScreen
 import com.example.ui.screens.TreasureTrailScreen
 import com.example.ui.screens.VideoArSoloArenaScreen
 import com.example.ui.theme.KinNestAccessibilityConfig
@@ -170,6 +171,7 @@ private fun KinNestAppRoot(
     val skyCatchRemoteRockets by viewModel.skyCatchRemoteRockets.collectAsStateWithLifecycle()
     val islandState by viewModel.islandState.collectAsStateWithLifecycle()
     val treasureTrailState by viewModel.treasureTrailState.collectAsStateWithLifecycle()
+    val showDiscoverState by viewModel.showDiscoverState.collectAsStateWithLifecycle()
     val holyMolyMemory by viewModel.holyMolyMemory.collectAsStateWithLifecycle()
     val holyMolyLiveUiState by viewModel.holyMolyLiveUiState.collectAsStateWithLifecycle()
     val adamEnglishState by viewModel.adamEnglishState.collectAsStateWithLifecycle()
@@ -577,7 +579,8 @@ private fun KinNestAppRoot(
                                                             },
                                                             familyUnit = familyUnit,
                                                             memoryState = holyMolyMemory,
-                                                            liveUiState = holyMolyLiveUiState
+                                                            liveUiState = holyMolyLiveUiState,
+                                                            isSleepyLampActive = showDiscoverState.isSleepyLampActive()
                                                         )
                                                     }
 
@@ -587,7 +590,7 @@ private fun KinNestAppRoot(
                                                             selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN,
                                                             familyStars = islandState.familyStars,
                                                             memoryState = holyMolyMemory,
-                                                            quietHoursEnabled = session.quietHoursEnabled,
+                                                            quietHoursEnabled = session.quietHoursEnabled || showDiscoverState.isSleepyLampActive(),
                                                             onAddManualMemory = { about, fact ->
                                                                 viewModel.addManualHolyMolyMemory(about, fact)
                                                             },
@@ -609,6 +612,7 @@ private fun KinNestAppRoot(
                                                             0 -> {
                                                                 FamilyPlayHubScreen(
                                                                     treasureTrailState = treasureTrailState,
+                                                                    showDiscoverState = showDiscoverState,
                                                                     familyUnit = familyUnit,
                                                                     xoxoRoundNumber = xoxoState.roundNumber,
                                                                     onRequestLiveSync = viewModel::requestLiveGamesSync,
@@ -618,9 +622,7 @@ private fun KinNestAppRoot(
                                                                     },
                                                                     onOpenShowAndDiscover = {
                                                                         viewModel.recordUserInteraction()
-                                                                        navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = true)) {
-                                                                            launchSingleTop = true
-                                                                        }
+                                                                        playSubView = 3
                                                                     },
                                                                     onOpenWordMatch = {
                                                                         viewModel.recordUserInteraction()
@@ -652,6 +654,27 @@ private fun KinNestAppRoot(
                                                                     onToggleHolyMolyPlayer = viewModel::toggleTreasureTrailHolyMolyPlayer,
                                                                     onStartNextChapter = viewModel::startNextTreasureTrailChapter,
                                                                     onBack = { playSubView = 0 }
+                                                                )
+                                                            }
+
+                                                            3 -> {
+                                                                ShowAndDiscoverScreen(
+                                                                    state = showDiscoverState,
+                                                                    onBack = { playSubView = 0 },
+                                                                    onSelectMystery = viewModel::selectDiscoveryMystery,
+                                                                    onCompleteStep = viewModel::completeDiscoveryStep,
+                                                                    onOpenHolyMolyVideo = {
+                                                                        viewModel.recordUserInteraction()
+                                                                        navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = true)) {
+                                                                            launchSingleTop = true
+                                                                        }
+                                                                    },
+                                                                    onOpenWordMatch = {
+                                                                        viewModel.recordUserInteraction()
+                                                                        viewModel.selectActivePlayGame(PlayTabGame.WORD_MATCH)
+                                                                        playSubView = 2
+                                                                    },
+                                                                    onDismissSleepyLamp = viewModel::dismissSleepyLampForOneMore
                                                                 )
                                                             }
 

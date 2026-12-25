@@ -411,41 +411,43 @@ fun PlayChestScreen(
             }
         }
 
-        // Persistent Kid-Friendly Holy Moly Play Buddy & Live Voice Bar (works across all 4 games!)
-        HolyMolyPlayBuddyBar(
-            liveUiState = holyMolyLiveUiState,
-            isHolyMolyPlaying = isHolyMolyInPlayGames,
-            activeGame = activeGame,
-            reducedMotion = a11y.reducedMotion,
-            onToggleHolyMolyPlaying = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleHolyMolyInPlayGames(!isHolyMolyInPlayGames)
-            },
-            onStartVoice = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                val hasMic = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
-                if (hasMic) {
-                    onStartHolyMolyPlayVoice()
-                } else {
-                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }
-            },
-            onStopVoice = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onStopHolyMolyPlayVoice()
-            },
-            onToggleMute = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleHolyMolyMicMute()
-            },
-            modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 2.dp)
-        )
+        // Persistent Kid-Friendly Holy Moly Play Buddy & Live Voice Bar (hidden in Word Match to keep screen calm)
+        if (activeGame != PlayTabGame.WORD_MATCH) {
+            HolyMolyPlayBuddyBar(
+                liveUiState = holyMolyLiveUiState,
+                isHolyMolyPlaying = isHolyMolyInPlayGames,
+                activeGame = activeGame,
+                reducedMotion = a11y.reducedMotion,
+                onToggleHolyMolyPlaying = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleHolyMolyInPlayGames(!isHolyMolyInPlayGames)
+                },
+                onStartVoice = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasMic) {
+                        onStartHolyMolyPlayVoice()
+                    } else {
+                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                },
+                onStopVoice = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onStopHolyMolyPlayVoice()
+                },
+                onToggleMute = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleHolyMolyMicMute()
+                },
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
+            )
+        }
 
         if (activeGame == PlayTabGame.SKY_CATCH) {
             SkyHopArcadeGame(
@@ -521,102 +523,91 @@ fun PlayChestScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-        // 1. Minimal Top Bar (NO page name!) — Round pill + Sculpted Live / 1 Phone Switcher
-        item {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .claymorphic(
-                            cornerRadius = 20.dp,
-                            surfaceColor = ClayVanillaLight,
-                            elevation = 8.dp,
-                            ledgeDepth = 3.5.dp
-                        )
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    ClayTextOnLight(
-                        text = "ROUND ${xoxoState.roundNumber}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        textColor = ClayDeepTealInk,
-                        depthDp = 0.8.dp
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = ClayHoney
-                    ) {
-                        Text3D(
-                            text = "2 OF 3",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp
-                            ),
-                            extrudeColor = Color(0x558B4F08),
-                            depthDp = 0.8.dp,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                // Sculpted Frosted Clay-Glass Live vs 1 Phone Switcher
-                Row(
-                    modifier = Modifier
-                        .liquidGlass(
-                            shape = RoundedCornerShape(22.dp),
-                            surfaceAlpha = 0.86f,
-                            tintColor = ClayVanillaLight,
-                            cornerRadius = 22.dp
-                        )
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    ClayModePill(
-                        label = "Live",
-                        icon = Icons.Rounded.Wifi,
-                        selected = isLiveMode,
-                        activeColor = ClayAqua,
-                        testTag = "xoxo_mode_live",
-                        onClick = { onChangePlayMode(XoxoPlayMode.LIVE_TWO_PHONES) }
-                    )
-                    ClayModePill(
-                        label = "1 Phone",
-                        icon = Icons.Rounded.PhoneAndroid,
-                        selected = !isLiveMode,
-                        activeColor = ClayCoral,
-                        testTag = "xoxo_mode_local",
-                        onClick = { onChangePlayMode(XoxoPlayMode.PASS_AND_PLAY) }
-                    )
-                }
-            }
-        }
-
-        // 2. Warm Vanilla-Cream 3D Clay Scoreboard & Any-2-of-3 Picker
+        // 1. Decluttered Single Pearl-Clay Scoreboard & Compact Mode Strip (keeps 3x3 board fully visible!)
         item {
             Box(
                 modifier = Modifier
                     .widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .claymorphic(
-                        cornerRadius = 30.dp,
+                        cornerRadius = 24.dp,
                         surfaceColor = ClayVanilla,
-                        elevation = 14.dp,
+                        elevation = 10.dp,
                         shadowTint = ClayTealShadow,
-                        ledgeDepth = 6.dp
+                        ledgeDepth = 4.dp
                     )
-                    .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 18.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Compact Top Controls Row: Round + Live/1 Phone + vs HM toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        ClayTextOnLight(
+                            text = "R${xoxoState.roundNumber} • TIE ${xoxoState.drawScore}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                            textColor = ClayDeepTealInk,
+                            depthDp = 0.6.dp
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ClayModePill(
+                                label = "Live",
+                                icon = Icons.Rounded.Wifi,
+                                selected = isLiveMode,
+                                activeColor = ClayAqua,
+                                testTag = "xoxo_mode_live",
+                                onClick = { onChangePlayMode(XoxoPlayMode.LIVE_TWO_PHONES) }
+                            )
+                            ClayModePill(
+                                label = "1 Phone",
+                                icon = Icons.Rounded.PhoneAndroid,
+                                selected = !isLiveMode,
+                                activeColor = ClayCoral,
+                                testTag = "xoxo_mode_local",
+                                onClick = { onChangePlayMode(XoxoPlayMode.PASS_AND_PLAY) }
+                            )
+                            // Compact 1-tap "vs HM" Toggle Pill
+                            Box(
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .claymorphic(
+                                        cornerRadius = 14.dp,
+                                        surfaceColor = if (xoxoState.isHolyMolyPlaying) Color(0xFF16A085) else ClayVanillaLight,
+                                        elevation = if (xoxoState.isHolyMolyPlaying) 5.dp else 3.dp,
+                                        ledgeDepth = 2.dp
+                                    )
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        pickingSlot = null
+                                        onToggleXoxoVsHolyMoly(!xoxoState.isHolyMolyPlaying)
+                                    }
+                                    .padding(horizontal = 8.dp)
+                                    .testTag("xoxo_pick_holy_moly"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text3D(
+                                    text = if (xoxoState.isHolyMolyPlaying) "HM O" else "vs HM",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    textColor = if (xoxoState.isHolyMolyPlaying) Color.White else ClayDeepTealInk,
+                                    extrudeColor = if (xoxoState.isHolyMolyPlaying) Color(0x45000000) else Color.Transparent,
+                                    depthDp = 0.5.dp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    // Score Tiles Row: X vs O + Swap button (tap either tile to pick a family member!)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -638,32 +629,18 @@ fun PlayChestScreen(
                             }
                         )
 
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            ClayCircleButton(
-                                icon = Icons.Rounded.SwapHoriz,
-                                contentDescription = "Swap X and O players",
-                                clayColor = ClayHoney,
-                                iconTint = ClayTextCream,
-                                size = 44.dp,
-                                testTag = "xoxo_swap_sides_button",
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSwapSides()
-                                }
-                            )
-                            ClayTextOnLight(
-                                text = "TIE ${xoxoState.drawScore}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.5.sp
-                                ),
-                                textColor = ClayDeepTealInk,
-                                depthDp = 0.7.dp
-                            )
-                        }
+                        ClayCircleButton(
+                            icon = Icons.Rounded.SwapHoriz,
+                            contentDescription = "Swap X and O players",
+                            clayColor = ClayHoney,
+                            iconTint = ClayTextCream,
+                            size = 38.dp,
+                            testTag = "xoxo_swap_sides_button",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSwapSides()
+                            }
+                        )
 
                         StudioClayXoxoPlayerTile(
                             mark = XoxoMark.O,
@@ -687,189 +664,93 @@ fun PlayChestScreen(
                         )
                     }
 
-                    // 1-Tap "Pick Any 2 Players" + "vs Holy Moly" Sculpted Clay Pills
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        familyUnit.activeSlots.forEach { member ->
-                            val assignedMark = when {
-                                member == xoxoState.playerX -> XoxoMark.X
-                                !xoxoState.isHolyMolyPlaying && member == xoxoState.playerO -> XoxoMark.O
-                                else -> null
-                            }
-                            val online = memberPresence[member]?.isOnline == true
-                            val pillColor = when (assignedMark) {
-                                XoxoMark.X -> ClayPeach
-                                XoxoMark.O -> Color(0xFFE7DDD0)
-                                null -> ClayVanillaLight
-                            }
-                            val badgeColor = when (assignedMark) {
-                                XoxoMark.X -> ClayCoral
-                                XoxoMark.O -> ClayAqua
-                                null -> Color.Transparent
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .claymorphic(
-                                        cornerRadius = 18.dp,
-                                        surfaceColor = pillColor,
-                                        elevation = if (assignedMark != null) 7.dp else 4.dp,
-                                        ledgeDepth = 3.dp
-                                    )
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        when {
-                                            pickingSlot == XoxoMark.X -> {
-                                                val other = if (member == xoxoState.playerO) xoxoState.playerX else xoxoState.playerO
-                                                onSelectPlayers(member, other)
-                                                pickingSlot = null
-                                            }
-                                            pickingSlot == XoxoMark.O -> {
-                                                val other = if (member == xoxoState.playerX) xoxoState.playerO else xoxoState.playerX
-                                                onSelectPlayers(other, member)
-                                                pickingSlot = null
-                                            }
-                                            assignedMark == null -> {
-                                                if (selfMember == xoxoState.playerO && !xoxoState.isHolyMolyPlaying) {
-                                                    onSelectPlayers(member, selfMember)
-                                                } else {
-                                                    onSelectPlayers(xoxoState.playerX, member)
-                                                }
-                                            }
-                                            else -> {
-                                                pickingSlot = assignedMark
-                                            }
-                                        }
-                                    }
-                                    .padding(horizontal = 6.dp)
-                                    .testTag("xoxo_pick_${member.name.lowercase()}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(if (online) EmeraldAccept else Color(0xFFA89989))
-                                    )
-                                    ClayTextOnLight(
-                                        text = familyUnit.shortNameFor(member),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.ExtraBold
-                                        ),
-                                        textColor = ClayDeepTealInk,
-                                        depthDp = 0.6.dp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (assignedMark != null) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = badgeColor
-                                        ) {
-                                            Text3D(
-                                                text = assignedMark.name,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 9.5.sp
-                                                ),
-                                                extrudeColor = Color(0x452A170C),
-                                                depthDp = 0.7.dp,
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 1-Tap "Holy Moly O" Opponent Pill
-                        Box(
-                            modifier = Modifier
-                                .weight(1.05f)
-                                .height(40.dp)
-                                .claymorphic(
-                                    cornerRadius = 18.dp,
-                                    surfaceColor = if (xoxoState.isHolyMolyPlaying) Color(0xFF16A085) else ClayVanillaLight,
-                                    elevation = if (xoxoState.isHolyMolyPlaying) 8.dp else 4.dp,
-                                    ledgeDepth = 3.dp
-                                )
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    pickingSlot = null
-                                    onToggleXoxoVsHolyMoly(!xoxoState.isHolyMolyPlaying)
-                                }
-                                .padding(horizontal = 6.dp)
-                                .testTag("xoxo_pick_holy_moly"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_holy_moly_play_costume_1797011666136),
-                                    contentDescription = "Play vs Holy Moly",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                )
-                                if (xoxoState.isHolyMolyPlaying) {
-                                    Text3D(
-                                        text = "HM O",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                        textColor = Color.White,
-                                        depthDp = 0.6.dp,
-                                        maxLines = 1
-                                    )
-                                } else {
-                                    ClayTextOnLight(
-                                        text = "vs HM",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        textColor = ClayDeepTealInk,
-                                        depthDp = 0.5.dp,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-
+                    // Expandable Family Picker (only shown when user taps a player tile to switch players)
                     if (pickingSlot != null) {
-                        ClayTextOnLight(
-                            text = "Tap a family member above to play as ${pickingSlot!!.name}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            textColor = ClayCoralDeep,
-                            depthDp = 0.7.dp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            familyUnit.activeSlots.forEach { member ->
+                                val assignedMark = when {
+                                    member == xoxoState.playerX -> XoxoMark.X
+                                    !xoxoState.isHolyMolyPlaying && member == xoxoState.playerO -> XoxoMark.O
+                                    else -> null
+                                }
+                                val online = memberPresence[member]?.isOnline == true
+                                val pillColor = when (assignedMark) {
+                                    XoxoMark.X -> ClayPeach
+                                    XoxoMark.O -> Color(0xFFE7DDD0)
+                                    null -> ClayVanillaLight
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .claymorphic(
+                                            cornerRadius = 15.dp,
+                                            surfaceColor = pillColor,
+                                            elevation = 4.dp,
+                                            ledgeDepth = 2.dp
+                                        )
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            when (pickingSlot) {
+                                                XoxoMark.X -> {
+                                                    val other = if (member == xoxoState.playerO) xoxoState.playerX else xoxoState.playerO
+                                                    onSelectPlayers(member, other)
+                                                }
+                                                XoxoMark.O -> {
+                                                    val other = if (member == xoxoState.playerX) xoxoState.playerO else xoxoState.playerX
+                                                    onSelectPlayers(other, member)
+                                                }
+                                                null -> Unit
+                                            }
+                                            pickingSlot = null
+                                        }
+                                        .padding(horizontal = 6.dp)
+                                        .testTag("xoxo_pick_${member.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(if (online) EmeraldAccept else Color(0xFFA89989))
+                                        )
+                                        ClayTextOnLight(
+                                            text = familyUnit.shortNameFor(member),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            textColor = ClayDeepTealInk,
+                                            depthDp = 0.5.dp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 3. Sculpted 3D Clay Turn / Victory Banner (Aqua or Honey-Gold with Crisp 3D Cream-White Text)
+        // 2. Slim Turn / Victory Banner
         item {
             val statusText = when {
                 xoxoState.winnerIsHolyMoly -> "Holy Moly Wins Round ${xoxoState.roundNumber}!"
-                xoxoState.winnerMember != null -> "${xoxoState.winnerMember!!.displayName} Wins Round ${xoxoState.roundNumber}!"
+                xoxoState.winnerMember != null -> "${familyUnit.shortNameFor(xoxoState.winnerMember!!)} Wins Round ${xoxoState.roundNumber}!"
                 xoxoState.isDraw -> "Friendly Draw! Play Again!"
                 xoxoState.isHolyMolyTurn -> "Holy Moly is thinking… (O)"
-                xoxoState.isHolyMolyPlaying -> "Your Turn vs Holy Moly! Place X"
-                isSpectator -> "Watching Live • ${xoxoState.currentTurnMember.displayName}'s Turn"
+                xoxoState.isHolyMolyPlaying -> "Your Turn vs Holy Moly (X)"
+                isSpectator -> "Watching Live • ${familyUnit.shortNameFor(xoxoState.currentTurnMember)}'s Turn"
                 isLiveMode && isMyTurnNow -> "Your Turn! Place ${xoxoState.currentTurn.name}"
-                isLiveMode -> "Waiting for ${xoxoState.currentTurnMember.displayName} (${xoxoState.currentTurn.name})…"
-                else -> "${xoxoState.currentTurnMember.displayName}'s Turn (${xoxoState.currentTurn.name})"
+                isLiveMode -> "Waiting for ${familyUnit.shortNameFor(xoxoState.currentTurnMember)} (${xoxoState.currentTurn.name})"
+                else -> "${familyUnit.shortNameFor(xoxoState.currentTurnMember)}'s Turn (${xoxoState.currentTurn.name})"
             }
             val bannerClay = when {
                 xoxoState.isGameOver -> ClayHoney
@@ -883,13 +764,13 @@ fun PlayChestScreen(
                     .widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .claymorphic(
-                        cornerRadius = 24.dp,
+                        cornerRadius = 20.dp,
                         surfaceColor = bannerClay,
-                        elevation = 10.dp,
+                        elevation = 7.dp,
                         shadowTint = ClayTealShadow,
-                        ledgeDepth = 4.5.dp
+                        ledgeDepth = 3.dp
                     )
-                    .padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 14.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
                     .testTag("xoxo_status_banner"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
@@ -899,17 +780,17 @@ fun PlayChestScreen(
                         imageVector = Icons.Rounded.EmojiEvents,
                         contentDescription = "Winner",
                         tint = ClayTextCream,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                 }
                 Text3D(
                     text = statusText,
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.ExtraBold
                     ),
                     extrudeColor = Color(0x552A170C),
-                    depthDp = 1.6.dp,
+                    depthDp = 1.2.dp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

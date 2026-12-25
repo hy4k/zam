@@ -61,6 +61,8 @@ import com.example.data.model.SkyCatchLiveState
 import com.example.data.model.SkyCatchRocketUpdate
 import com.example.data.model.SnapRopeAimUpdate
 import com.example.data.model.FACE_MIMIC_CHALLENGES
+import com.example.data.model.ShowAndDiscoverEngine
+import com.example.data.model.ShowAndDiscoverState
 import com.example.data.model.TreasureTrailEngine
 import com.example.data.model.TreasureTrailState
 import com.example.data.model.UserSessionState
@@ -297,6 +299,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     )
     val treasureTrailState: StateFlow<TreasureTrailState> = _treasureTrailState.asStateFlow()
 
+    private val _showDiscoverState = MutableStateFlow(ShowAndDiscoverState())
+    val showDiscoverState: StateFlow<ShowAndDiscoverState> = _showDiscoverState.asStateFlow()
+
     private val _holyMolyMemory = MutableStateFlow(
         HolyMolyMemoryState(facts = HolyMolyMemoryState.seedFactsForFamily(initialFamilyUnit))
     )
@@ -313,6 +318,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         },
         onLevelCompleted = { level, pts ->
             val name = _familyUnit.value.shortNameFor(currentSelfMember())
+            incrementDailyWonderMeter()
             recordFamilyActivityEvent(
                 actor = currentSelfMember(),
                 area = "WORDS",
@@ -380,6 +386,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 val cachedTrail = loadCachedTreasureTrailState()
                 if (cachedTrail.lastUpdatedMs > _treasureTrailState.value.lastUpdatedMs) {
                     _treasureTrailState.value = TreasureTrailEngine.ensurePlayersSynced(cachedTrail, _familyUnit.value)
+                }
+                val cachedDiscover = loadCachedShowDiscoverState()
+                if (cachedDiscover.lastUpdatedMs > _showDiscoverState.value.lastUpdatedMs) {
+                    _showDiscoverState.value = cachedDiscover
                 }
             }
             runCatching { registerConnectivityMonitor() }
@@ -526,6 +536,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 val synced = TreasureTrailEngine.ensurePlayersSynced(decoded, _familyUnit.value)
                 _treasureTrailState.value = synced
                 cacheTreasureTrailState(synced)
+            }
+        }
+        liveSnapshots[KinNestSyncRepository.LIVE_KEY_SHOW_DISCOVER]?.let { (payload, _) ->
+            val decoded = runCatching { json.decodeFromString<ShowAndDiscoverState>(payload) }.getOrNull()
+            if (decoded != null && decoded.lastUpdatedMs > _showDiscoverState.value.lastUpdatedMs) {
+                _showDiscoverState.value = decoded
+                cacheShowDiscoverState(decoded)
             }
         }
 
@@ -1296,6 +1313,16 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                             cacheTreasureTrailState(synced)
                         }
                     }
+                    SupabaseRealtimeSignaling.KIND_SHOW_DISCOVER -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<ShowAndDiscoverState>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        if (incoming.lastUpdatedMs >= _showDiscoverState.value.lastUpdatedMs) {
+                            _showDiscoverState.value = incoming
+                            cacheShowDiscoverState(incoming)
+                        }
+                    }
                 }
             }
         }
@@ -1573,6 +1600,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private fun treasureTrailCacheKey(familyId: String = _familyUnit.value.familyId): String =
         if (familyId == FamilyUnit.LEGACY_FAMILY_ID) KEY_TREASURE_TRAIL_CACHE else "${familyId}_$KEY_TREASURE_TRAIL_CACHE"
 
+    private fun showDiscoverCacheKey(familyId: String = _familyUnit.value.familyId): String =
+        if (familyId == FamilyUnit.LEGACY_FAMILY_ID) KEY_SHOW_DISCOVER_CACHE else "${familyId}_$KEY_SHOW_DISCOVER_CACHE"
+
     private fun loadCachedFamilyUnit(): FamilyUnit {
         val raw = devicePrefs.getString(KEY_FAMILY_UNIT_JSON, null) ?: return FamilyUnit.legacyDefault()
         return runCatching { json.decodeFromString<FamilyUnit>(raw) }
@@ -1649,6 +1679,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             val freshMemory = loadCachedHolyMolyMemory(unit.familyId, unit)
             _holyMolyMemory.value = freshMemory
             _treasureTrailState.value = loadCachedTreasureTrailState(unit.familyId, unit)
+            _showDiscoverState.value = loadCachedShowDiscoverState(unit.familyId)
         } else {
             _treasureTrailState.value = TreasureTrailEngine.ensurePlayersSynced(_treasureTrailState.value, unit)
         }
@@ -3710,6 +3741,13 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                         cacheTreasureTrailState(synced)
                     }
                 }
+                liveSnapshots[KinNestSyncRepository.LIVE_KEY_SHOW_DISCOVER]?.let { (payload, _) ->
+                    val decoded = runCatching { json.decodeFromString<ShowAndDiscoverState>(payload) }.getOrNull()
+                    if (decoded != null && decoded.lastUpdatedMs > _showDiscoverState.value.lastUpdatedMs) {
+                        _showDiscoverState.value = decoded
+                        cacheShowDiscoverState(decoded)
+                    }
+                }
             }
         }
     }
@@ -3749,6 +3787,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (trail.lastUpdatedMs > 0L) {
             runCatching { json.encodeToString(trail) }.getOrNull()?.let {
                 realtimeSignaling.broadcastTreasureTrailState(self, it)
+            }
+        }
+        val discover = _showDiscoverState.value
+        if (discover.lastUpdatedMs > 0L) {
+            runCatching { json.encodeToString(discover) }.getOrNull()?.let {
+                realtimeSignaling.broadcastShowDiscoverState(self, it)
             }
         }
         val holyMolyMem = _holyMolyMemory.value
@@ -5128,6 +5172,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (outcome.bonusFamilyStars > 0) {
             awardIslandBonusStars(outcome.bonusFamilyStars, outcome.state.judgeBanner)
         }
+        if (outcome.state.winnerKey != null) {
+            incrementDailyWonderMeter()
+        }
         outcome.activitySummary?.let { summary ->
             recordFamilyActivityEvent(
                 actor = self,
@@ -5149,6 +5196,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         )
         _treasureTrailState.value = outcome.state
         broadcastTreasureTrailState(outcome.state, persist = true)
+        incrementDailyWonderMeter()
         if (outcome.bonusFamilyStars > 0) {
             awardIslandBonusStars(outcome.bonusFamilyStars, outcome.state.judgeBanner)
         }
@@ -5237,6 +5285,92 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             persistToCloud = persist
         ) { payload ->
             realtimeSignaling.broadcastTreasureTrailState(sender = sender, stateJson = payload)
+        }
+    }
+
+    // =========================================================================
+    // SHOW & DISCOVER — 5-DAY REAL-WORLD MYSTERIES, STICKER ALBUM & SLEEPY LAMP
+    // =========================================================================
+
+    fun completeDiscoveryStep(stepId: String) {
+        recordUserInteraction()
+        val self = currentSelfMember()
+        val actorName = _familyUnit.value.shortNameFor(self)
+        val outcome = ShowAndDiscoverEngine.completeStep(
+            current = _showDiscoverState.value,
+            stepId = stepId,
+            actorName = actorName
+        )
+        if (outcome.earnedStars <= 0) return
+        _showDiscoverState.value = outcome.state
+        broadcastShowDiscoverState(outcome.state, persist = true)
+        awardIslandBonusStars(outcome.earnedStars, outcome.state.lastBanner)
+        recordFamilyActivityEvent(
+            actor = self,
+            area = "PLAY",
+            summary = outcome.activitySummary,
+            targetTabIndex = WorkspaceTab.PLAY.index
+        )
+        outcome.unlockedSticker?.let { sticker ->
+            addManualHolyMolyMemory(
+                aboutMember = actorName,
+                fact = "$actorName unlocked ${sticker.stickerEmoji} ${sticker.stickerName} in Show & Discover!"
+            )
+            notifyHolyMolyGameEvent(
+                eventSummary = "$actorName just unlocked the ${sticker.stickerName} sticker (${sticker.title}) in Show & Discover! Celebrate with them!",
+                highPriority = true
+            )
+        }
+    }
+
+    fun selectDiscoveryMystery(index: Int) {
+        recordUserInteraction()
+        val updated = ShowAndDiscoverEngine.selectMystery(_showDiscoverState.value, index)
+        _showDiscoverState.value = updated
+        broadcastShowDiscoverState(updated, persist = true)
+    }
+
+    fun dismissSleepyLampForOneMore() {
+        recordUserInteraction()
+        val updated = ShowAndDiscoverEngine.allowOneMoreToday(_showDiscoverState.value)
+        _showDiscoverState.value = updated
+        broadcastShowDiscoverState(updated, persist = true)
+        _uiFeedback.tryEmit("🌙 Sleepy Lamp paused for 1 bonus round today!")
+    }
+
+    private fun incrementDailyWonderMeter() {
+        val updated = ShowAndDiscoverEngine.recordWonderActivity(_showDiscoverState.value)
+        _showDiscoverState.value = updated
+        broadcastShowDiscoverState(updated, persist = true)
+    }
+
+    private fun loadCachedShowDiscoverState(
+        familyId: String = _familyUnit.value.familyId
+    ): ShowAndDiscoverState {
+        val raw = devicePrefs.getString(showDiscoverCacheKey(familyId), null)
+            ?: return ShowAndDiscoverState()
+        return runCatching { json.decodeFromString<ShowAndDiscoverState>(raw) }.getOrNull()
+            ?: ShowAndDiscoverState()
+    }
+
+    private fun cacheShowDiscoverState(state: ShowAndDiscoverState) {
+        runCatching { json.encodeToString(state) }.getOrNull()?.let { encoded ->
+            devicePrefs.edit().putString(showDiscoverCacheKey(), encoded).apply()
+        }
+    }
+
+    private fun broadcastShowDiscoverState(state: ShowAndDiscoverState, persist: Boolean) {
+        cacheShowDiscoverState(state)
+        val sender = currentSelfMember()
+        val encoded = runCatching { json.encodeToString(state) }.getOrNull() ?: return
+        publishLiveGameSnapshot(
+            key = KinNestSyncRepository.LIVE_KEY_SHOW_DISCOVER,
+            sender = sender,
+            encoded = encoded,
+            updatedAtMs = state.lastUpdatedMs,
+            persistToCloud = persist
+        ) { payload ->
+            realtimeSignaling.broadcastShowDiscoverState(sender = sender, stateJson = payload)
         }
     }
 
@@ -5892,6 +6026,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_ISLAND_STATE_CACHE = "holy_moly_island_state_v1"
         private const val KEY_HOLY_MOLY_MEMORY_CACHE = "holy_moly_memory_state_v1"
         private const val KEY_TREASURE_TRAIL_CACHE = "holy_moly_treasure_trail_v1"
+        private const val KEY_SHOW_DISCOVER_CACHE = "holy_moly_show_discover_v1"
         private const val PRESENCE_TIMEOUT_MS = 35_000L
         private const val IDLE_AWAY_TIMEOUT_MS = 180_000L
     }
