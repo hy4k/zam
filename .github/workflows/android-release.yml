@@ -18,6 +18,25 @@ on:
         required: true
         type: boolean
         default: true
+      play_track:
+        description: "Google Play track to upload signed .aab to (none = build only)"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - internal
+          - alpha
+          - beta
+          - production
+      play_release_status:
+        description: "Google Play release status (use draft if app is still Draft in Play Console)"
+        required: true
+        type: choice
+        default: completed
+        options:
+          - completed
+          - draft
 
 permissions:
   contents: read
@@ -41,17 +60,26 @@ jobs:
       - name: Validate required secrets
         env:
           ARTIFACT_TYPE: ${{ inputs.artifact_type }}
+          PLAY_TRACK: ${{ inputs.play_track }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           set -euo pipefail
           required=(SUPABASE_URL SUPABASE_ANON_KEY GOOGLE_SERVICES_JSON)
           if [ "$ARTIFACT_TYPE" != "debug_apk" ]; then
             required+=(RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD)
+          fi
+          if [ "$PLAY_TRACK" != "none" ]; then
+            if [ "$ARTIFACT_TYPE" != "aab" ] && [ "$ARTIFACT_TYPE" != "both" ]; then
+              echo "::error::Google Play upload requires artifact_type=aab or both (got '${ARTIFACT_TYPE}')."
+              exit 1
+            fi
+            required+=(PLAY_SERVICE_ACCOUNT_JSON)
           fi
           missing=()
           for var in "${required[@]}"; do
@@ -274,6 +302,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload signed AAB to Google Play
+        if: ${{ inputs.play_track != 'none' && (inputs.artifact_type == 'aab' || inputs.artifact_type == 'both') }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.aistudio.kinnest.mzafam
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          track: ${{ inputs.play_track }}
+          status: ${{ inputs.play_release_status }}
+
       - name: Clean up temporary secrets
         if: always()
         run: rm -f "${RUNNER_TEMP}/my-upload-key.jks" debug.keystore .env app/google-services.json
@@ -284,6 +322,8 @@ jobs:
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           ARTIFACT_TYPE: ${{ inputs.artifact_type }}
+          PLAY_TRACK: ${{ inputs.play_track }}
+          PLAY_RELEASE_STATUS: ${{ inputs.play_release_status }}
         run: |
           {
             echo "## Holy Moly ! Build Complete"
@@ -292,6 +332,9 @@ jobs:
             echo "- **Version**: \`versionCode = ${VERSION_CODE}\`, \`versionName = \"${VERSION_NAME}\"\`"
             echo "- **Commit**: \`${GITHUB_SHA}\`"
             echo "- **Artifact Type**: \`${ARTIFACT_TYPE}\`"
+            if [ "$PLAY_TRACK" != "none" ]; then
+              echo "- **Google Play Upload**: track \`${PLAY_TRACK}\`, status \`${PLAY_RELEASE_STATUS}\`"
+            fi
             echo ""
             echo "### Artifacts"
             if [ "$ARTIFACT_TYPE" = "aab" ] || [ "$ARTIFACT_TYPE" = "both" ]; then

@@ -34,6 +34,7 @@ Use [.github/workflows/android-release.yml](.github/workflows/android-release.ym
    - `RELEASE_KEYSTORE_BASE64`: single-line base64 of `my-upload-key.jks` (must use key alias `upload`, matching `app/build.gradle.kts`)
    - `STORE_PASSWORD`: keystore store password
    - `KEY_PASSWORD`: `upload` key password
+   - *(Optional for automated Play upload)* `PLAY_SERVICE_ACCOUNT_JSON`: JSON key for `play-release-bot@vertex-gemini-clouid-assist.iam.gserviceaccount.com` (invite that email in **Play Console → Users and permissions**)
    - *(Optional)* `WEBRTC_SIGNALING_URL`, `WEBRTC_SIGNALING_SECRET`, `WEBRTC_TURN_ENDPOINT`, `WEBRTC_TURN_URL`, `WEBRTC_TURN_USERNAME`, `WEBRTC_TURN_CREDENTIAL`
 
 2. Encode `my-upload-key.jks` to base64 (run locally, never commit the keystore):
@@ -43,6 +44,7 @@ Use [.github/workflows/android-release.yml](.github/workflows/android-release.ym
 
 3. Trigger a build: open **Actions → Android Release Build → Run workflow**, pick `both` / `aab` / `apk` / `debug_apk`, and download the artifact from the completed run.
    - `debug_apk` only needs the first **3 secrets** (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `GOOGLE_SERVICES_JSON`) and builds a sideloadable v29 `app-debug.apk` for fast 2-phone QA (no upload keystore needed).
+   - Set `play_track` (`internal` / `alpha` / `beta` / `production`, default `none`) and `play_release_status` (`completed` / `draft`) to upload signed `.aab` builds straight to Google Play Console (requires `artifact_type=aab` or `both`).
 
 > **Lost upload key?** Because Play App Signing is enabled, generate a new `my-upload-key.jks` (alias `upload`) and export `upload_certificate.pem`, then submit **Play Console → Setup → App integrity → App signing → Request upload key reset**.
 
