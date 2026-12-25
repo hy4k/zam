@@ -73,11 +73,13 @@ import com.example.ui.components.OfflineAndQuietStatusBanners
 import com.example.ui.screens.ActiveVideoCallScreen
 import com.example.ui.screens.AvatarLoginScreen
 import com.example.ui.screens.FamilyMemoryJarScreen
+import com.example.ui.screens.FamilyPlayHubScreen
 import com.example.ui.screens.HolyMolyBuddyScreen
 import com.example.ui.screens.HomeTreehouseScreen
 import com.example.ui.screens.IncomingCallOverlayScreen
 import com.example.ui.screens.ParentalSettingsScreen
 import com.example.ui.screens.PlayChestScreen
+import com.example.ui.screens.TreasureTrailScreen
 import com.example.ui.screens.VideoArSoloArenaScreen
 import com.example.ui.theme.KinNestAccessibilityConfig
 import com.example.ui.theme.KinNestTheme
@@ -167,6 +169,7 @@ private fun KinNestAppRoot(
     val skyCatchState by viewModel.skyCatchState.collectAsStateWithLifecycle()
     val skyCatchRemoteRockets by viewModel.skyCatchRemoteRockets.collectAsStateWithLifecycle()
     val islandState by viewModel.islandState.collectAsStateWithLifecycle()
+    val treasureTrailState by viewModel.treasureTrailState.collectAsStateWithLifecycle()
     val holyMolyMemory by viewModel.holyMolyMemory.collectAsStateWithLifecycle()
     val holyMolyLiveUiState by viewModel.holyMolyLiveUiState.collectAsStateWithLifecycle()
     val adamEnglishState by viewModel.adamEnglishState.collectAsStateWithLifecycle()
@@ -373,15 +376,18 @@ private fun KinNestAppRoot(
                         }
                         var userExitedImmersivePlay by rememberSaveable { mutableStateOf(false) }
                         var showSnapRopeRulebook by rememberSaveable { mutableStateOf(false) }
+                        // 0 = 3-card Family Play Hub, 1 = Treasure Trail Board, 2 = Legacy Duels / Word Match Arena
+                        var playSubView by rememberSaveable { mutableStateOf(0) }
 
                         LaunchedEffect(selectedTab) {
                             if (selectedTab != WorkspaceTab.PLAY) {
                                 userExitedImmersivePlay = false
                                 showSnapRopeRulebook = false
+                                playSubView = 0
                             }
                         }
 
-                        val isActivePlayMatch = when (playHubState.activeGame) {
+                        val isActivePlayMatch = playSubView == 2 && when (playHubState.activeGame) {
                             PlayTabGame.SNAP_ROPE -> snapRopeState.phase != SnapRopeTurnPhase.GAME_OVER && !showSnapRopeRulebook
                             PlayTabGame.SKY_CATCH -> skyCatchState.phase == SkyCatchLivePhase.PLAYING
                             PlayTabGame.XOXO -> !xoxoState.isGameOver && xoxoState.board.any { it.isNotEmpty() }
@@ -396,6 +402,9 @@ private fun KinNestAppRoot(
                         }
                         BackHandler(enabled = isImmersiveGameActive) {
                             userExitedImmersivePlay = true
+                        }
+                        BackHandler(enabled = selectedTab == WorkspaceTab.PLAY && playSubView != 0 && !isImmersiveGameActive && !showSnapRopeRulebook) {
+                            playSubView = 0
                         }
 
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -450,8 +459,12 @@ private fun KinNestAppRoot(
                                             onRetrySync = { viewModel.triggerSyncNow(expedited = true) }
                                         )
 
+                                        val showCompanionRibbon = !isImmersiveGameActive && (
+                                            selectedTab == WorkspaceTab.JAR ||
+                                                (selectedTab == WorkspaceTab.PLAY && playSubView == 2)
+                                            )
                                         AnimatedVisibility(
-                                            visible = !isImmersiveGameActive && selectedTab != WorkspaceTab.HOME,
+                                            visible = showCompanionRibbon,
                                             enter = fadeIn(tween(180)),
                                             exit = fadeOut(tween(140))
                                         ) {
@@ -592,94 +605,153 @@ private fun KinNestAppRoot(
                                                     }
 
                                                     WorkspaceTab.PLAY -> {
-                                                        PlayChestScreen(
-                                                            playHubState = playHubState,
-                                                            xoxoState = xoxoState,
-                                                            snapRopeState = snapRopeState,
-                                                            remoteSnapRopeAim = remoteSnapRopeAim,
-                                                            skyCatchState = skyCatchState,
-                                                            skyCatchRemoteRockets = skyCatchRemoteRockets,
-                                                            holyMolyLiveUiState = holyMolyLiveUiState,
-                                                            isHolyMolyInPlayGames = isHolyMolyInPlayGames,
-                                                            selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN,
-                                                            profiles = profiles,
-                                                            memberPresence = memberPresence,
-                                                            isImmersiveMode = isImmersiveGameActive,
-                                                            showSnapRopeRulebook = showSnapRopeRulebook,
-                                                            onExitImmersiveMode = { userExitedImmersivePlay = true },
-                                                            onToggleSnapRopeRulebook = { showSnapRopeRulebook = !showSnapRopeRulebook },
-                                                            onSelectPlayGame = { game ->
-                                                                showSnapRopeRulebook = false
-                                                                userExitedImmersivePlay = false
-                                                                viewModel.selectActivePlayGame(game)
-                                                            },
-                                                            onRequestLiveSync = viewModel::requestLiveGamesSync,
-                                                            onToggleHolyMolyInPlayGames = viewModel::setHolyMolyInPlayGames,
-                                                            onStartHolyMolyPlayVoice = viewModel::startHolyMolyPlayAreaVoice,
-                                                            onStopHolyMolyPlayVoice = viewModel::stopHolyMolyVoiceSession,
-                                                            onToggleHolyMolyMicMute = viewModel::toggleHolyMolyMicMute,
-                                                            onToggleSnapRopeAllFamilyWithHolyMoly = viewModel::setSnapRopeIncludeAllFamilyWithHolyMoly,
-                                                            onSelectPlayers = viewModel::selectXoxoPlayers,
-                                                            onToggleXoxoVsHolyMoly = viewModel::setXoxoHolyMolyEnabled,
-                                                            onSwapSides = viewModel::swapXoxoSides,
-                                                            onChangePlayMode = viewModel::setXoxoPlayMode,
-                                                            onMakeMove = { idx ->
-                                                                userExitedImmersivePlay = false
-                                                                viewModel.makeXoxoMove(idx)
-                                                            },
-                                                            onNextRound = {
-                                                                userExitedImmersivePlay = false
-                                                                viewModel.startNextXoxoRound()
-                                                            },
-                                                            onResetScores = viewModel::resetXoxoMatchScores,
-                                                            onSelectSnapRopeStone = { stone ->
-                                                                userExitedImmersivePlay = false
-                                                                viewModel.selectSnapRopeStone(stone)
-                                                            },
-                                                            onSnapRopeAimChange = viewModel::broadcastSnapRopeAimPoint,
-                                                            onDropSnapRopeStone = { x, y, rm ->
-                                                                userExitedImmersivePlay = false
-                                                                viewModel.dropSnapRopeStone(x, y, rm)
-                                                            },
-                                                            onTriggerSnapRopeMagneticPulse = { rm ->
-                                                                userExitedImmersivePlay = false
-                                                                viewModel.triggerSnapRopeMagneticPulse(rm)
-                                                            },
-                                                            onRestartSnapRope = {
-                                                                userExitedImmersivePlay = false
-                                                                viewModel.restartSnapRopeGame()
-                                                            },
-                                                            onStartSkyCatchMatch = {
-                                                                userExitedImmersivePlay = false
-                                                                viewModel.startSkyCatchMatch()
-                                                            },
-                                                            onSetSkyCatchPaused = viewModel::setSkyCatchPaused,
-                                                            onReportSkyCatchCatch = viewModel::reportSkyCatchCatch,
-                                                            onReportSkyCatchHolyMolyCatch = viewModel::reportSkyCatchHolyMolyCatch,
-                                                            onReportSkyCatchHeartPickup = viewModel::reportSkyCatchHeartPickup,
-                                                            onReportSkyCatchHazardHit = viewModel::reportSkyCatchHazardHit,
-                                                            onBroadcastSkyCatchRocket = viewModel::broadcastSkyCatchRocketPosition,
-                                                            wordMatchState = adamEnglishState,
-                                                            onSelectVocabLevel = viewModel::selectVocabLevel,
-                                                            onGenerateBonusVocabLevel = viewModel::generateBonusVocabLevel,
-                                                            onTapVocabClue = viewModel::tapVocabClueTile,
-                                                            onTapVocabWord = viewModel::tapVocabWordTile,
-                                                            onSpeakVocabWord = viewModel::speakVocabWord,
-                                                            onUseVocabHint = viewModel::useVocabHintWand,
-                                                            onReplayVocabLevel = viewModel::replayVocabLevel,
-                                                            onUnwrapMagicGift = viewModel::unwrapPendingMagicGift,
-                                                            onDismissMagicGiftAndAdvance = viewModel::dismissGiftAndAdvanceLevel,
-                                                            onTapUnlockedGift = viewModel::celebrateUnlockedGift,
-                                                            onToggleVocabSound = viewModel::toggleMagicSound,
-                                                            onClearVocabError = viewModel::clearMagicError,
-                                                            onStartFamilyVideoCall = {
-                                                                viewModel.startFamilyCall(
-                                                                    targets = familyUnit.activeSlots,
-                                                                    videoEnabled = true
+                                                        when (playSubView) {
+                                                            0 -> {
+                                                                FamilyPlayHubScreen(
+                                                                    treasureTrailState = treasureTrailState,
+                                                                    familyUnit = familyUnit,
+                                                                    xoxoRoundNumber = xoxoState.roundNumber,
+                                                                    onRequestLiveSync = viewModel::requestLiveGamesSync,
+                                                                    onOpenTreasureTrail = {
+                                                                        viewModel.recordUserInteraction()
+                                                                        playSubView = 1
+                                                                    },
+                                                                    onOpenShowAndDiscover = {
+                                                                        viewModel.recordUserInteraction()
+                                                                        navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = true)) {
+                                                                            launchSingleTop = true
+                                                                        }
+                                                                    },
+                                                                    onOpenWordMatch = {
+                                                                        viewModel.recordUserInteraction()
+                                                                        viewModel.selectActivePlayGame(PlayTabGame.WORD_MATCH)
+                                                                        playSubView = 2
+                                                                    },
+                                                                    onOpenSmartDuel = { game ->
+                                                                        viewModel.recordUserInteraction()
+                                                                        viewModel.selectActivePlayGame(game)
+                                                                        playSubView = 2
+                                                                    },
+                                                                    onOpenHolyMoly = {
+                                                                        viewModel.recordUserInteraction()
+                                                                        navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = false)) {
+                                                                            launchSingleTop = true
+                                                                        }
+                                                                    }
                                                                 )
-                                                            },
-                                                            familyUnit = familyUnit
-                                                        )
+                                                            }
+
+                                                            1 -> {
+                                                                TreasureTrailScreen(
+                                                                    state = treasureTrailState,
+                                                                    familyUnit = familyUnit,
+                                                                    selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN,
+                                                                    onRollForSelf = { viewModel.rollTreasureTrailDice(forHolyMoly = false) },
+                                                                    onRollForHolyMoly = { viewModel.rollTreasureTrailDice(forHolyMoly = true) },
+                                                                    onAnswerChallenge = viewModel::answerTreasureTrailChallenge,
+                                                                    onToggleHolyMolyPlayer = viewModel::toggleTreasureTrailHolyMolyPlayer,
+                                                                    onStartNextChapter = viewModel::startNextTreasureTrailChapter,
+                                                                    onBack = { playSubView = 0 }
+                                                                )
+                                                            }
+
+                                                            else -> {
+                                                                PlayChestScreen(
+                                                                    playHubState = playHubState,
+                                                                    xoxoState = xoxoState,
+                                                                    snapRopeState = snapRopeState,
+                                                                    remoteSnapRopeAim = remoteSnapRopeAim,
+                                                                    skyCatchState = skyCatchState,
+                                                                    skyCatchRemoteRockets = skyCatchRemoteRockets,
+                                                                    holyMolyLiveUiState = holyMolyLiveUiState,
+                                                                    isHolyMolyInPlayGames = isHolyMolyInPlayGames,
+                                                                    selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN,
+                                                                    profiles = profiles,
+                                                                    memberPresence = memberPresence,
+                                                                    isImmersiveMode = isImmersiveGameActive,
+                                                                    showSnapRopeRulebook = showSnapRopeRulebook,
+                                                                    onExitImmersiveMode = {
+                                                                        if (isImmersiveGameActive) {
+                                                                            userExitedImmersivePlay = true
+                                                                        } else {
+                                                                            playSubView = 0
+                                                                        }
+                                                                    },
+                                                                    onToggleSnapRopeRulebook = { showSnapRopeRulebook = !showSnapRopeRulebook },
+                                                                    onSelectPlayGame = { game ->
+                                                                        showSnapRopeRulebook = false
+                                                                        userExitedImmersivePlay = false
+                                                                        viewModel.selectActivePlayGame(game)
+                                                                    },
+                                                                    onRequestLiveSync = viewModel::requestLiveGamesSync,
+                                                                    onToggleHolyMolyInPlayGames = viewModel::setHolyMolyInPlayGames,
+                                                                    onStartHolyMolyPlayVoice = viewModel::startHolyMolyPlayAreaVoice,
+                                                                    onStopHolyMolyPlayVoice = viewModel::stopHolyMolyVoiceSession,
+                                                                    onToggleHolyMolyMicMute = viewModel::toggleHolyMolyMicMute,
+                                                                    onToggleSnapRopeAllFamilyWithHolyMoly = viewModel::setSnapRopeIncludeAllFamilyWithHolyMoly,
+                                                                    onSelectPlayers = viewModel::selectXoxoPlayers,
+                                                                    onToggleXoxoVsHolyMoly = viewModel::setXoxoHolyMolyEnabled,
+                                                                    onSwapSides = viewModel::swapXoxoSides,
+                                                                    onChangePlayMode = viewModel::setXoxoPlayMode,
+                                                                    onMakeMove = { idx ->
+                                                                        userExitedImmersivePlay = false
+                                                                        viewModel.makeXoxoMove(idx)
+                                                                    },
+                                                                    onNextRound = {
+                                                                        userExitedImmersivePlay = false
+                                                                        viewModel.startNextXoxoRound()
+                                                                    },
+                                                                    onResetScores = viewModel::resetXoxoMatchScores,
+                                                                    onSelectSnapRopeStone = { stone ->
+                                                                        userExitedImmersivePlay = false
+                                                                        viewModel.selectSnapRopeStone(stone)
+                                                                    },
+                                                                    onSnapRopeAimChange = viewModel::broadcastSnapRopeAimPoint,
+                                                                    onDropSnapRopeStone = { x, y, rm ->
+                                                                        userExitedImmersivePlay = false
+                                                                        viewModel.dropSnapRopeStone(x, y, rm)
+                                                                    },
+                                                                    onTriggerSnapRopeMagneticPulse = { rm ->
+                                                                        userExitedImmersivePlay = false
+                                                                        viewModel.triggerSnapRopeMagneticPulse(rm)
+                                                                    },
+                                                                    onRestartSnapRope = {
+                                                                        userExitedImmersivePlay = false
+                                                                        viewModel.restartSnapRopeGame()
+                                                                    },
+                                                                    onStartSkyCatchMatch = {
+                                                                        userExitedImmersivePlay = false
+                                                                        viewModel.startSkyCatchMatch()
+                                                                    },
+                                                                    onSetSkyCatchPaused = viewModel::setSkyCatchPaused,
+                                                                    onReportSkyCatchCatch = viewModel::reportSkyCatchCatch,
+                                                                    onReportSkyCatchHolyMolyCatch = viewModel::reportSkyCatchHolyMolyCatch,
+                                                                    onReportSkyCatchHeartPickup = viewModel::reportSkyCatchHeartPickup,
+                                                                    onReportSkyCatchHazardHit = viewModel::reportSkyCatchHazardHit,
+                                                                    onBroadcastSkyCatchRocket = viewModel::broadcastSkyCatchRocketPosition,
+                                                                    wordMatchState = adamEnglishState,
+                                                                    onSelectVocabLevel = viewModel::selectVocabLevel,
+                                                                    onGenerateBonusVocabLevel = viewModel::generateBonusVocabLevel,
+                                                                    onTapVocabClue = viewModel::tapVocabClueTile,
+                                                                    onTapVocabWord = viewModel::tapVocabWordTile,
+                                                                    onSpeakVocabWord = viewModel::speakVocabWord,
+                                                                    onUseVocabHint = viewModel::useVocabHintWand,
+                                                                    onReplayVocabLevel = viewModel::replayVocabLevel,
+                                                                    onUnwrapMagicGift = viewModel::unwrapPendingMagicGift,
+                                                                    onDismissMagicGiftAndAdvance = viewModel::dismissGiftAndAdvanceLevel,
+                                                                    onTapUnlockedGift = viewModel::celebrateUnlockedGift,
+                                                                    onToggleVocabSound = viewModel::toggleMagicSound,
+                                                                    onClearVocabError = viewModel::clearMagicError,
+                                                                    onStartFamilyVideoCall = {
+                                                                        viewModel.startFamilyCall(
+                                                                            targets = familyUnit.activeSlots,
+                                                                            videoEnabled = true
+                                                                        )
+                                                                    },
+                                                                    familyUnit = familyUnit
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

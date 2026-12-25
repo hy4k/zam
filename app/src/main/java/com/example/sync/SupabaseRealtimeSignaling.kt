@@ -867,6 +867,19 @@ class SupabaseRealtimeSignaling {
         sendSignal(payload)
     }
 
+    fun broadcastTreasureTrailState(
+        sender: FamilyMemberId,
+        stateJson: String
+    ) {
+        val payload = FamilyRealtimeSignal(
+            kind = KIND_TREASURE_TRAIL,
+            senderId = sender.name,
+            text = stateJson,
+            timestampMs = System.currentTimeMillis()
+        )
+        sendSignal(payload)
+    }
+
     fun broadcastIslandFirework(
         sender: FamilyMemberId,
         fireworkJson: String
@@ -1070,5 +1083,6 @@ class SupabaseRealtimeSignaling {
         const val KIND_ISLAND_STATE = "ISLAND_STATE"
         const val KIND_ISLAND_FIREWORK = "ISLAND_FIREWORK"
         const val KIND_HOLY_MOLY_MEMORY = "HOLY_MOLY_MEMORY"
+        const val KIND_TREASURE_TRAIL = "TREASURE_TRAIL"
     }
 }

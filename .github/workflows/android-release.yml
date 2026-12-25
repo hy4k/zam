@@ -213,6 +213,7 @@ jobs:
         if: ${{ inputs.run_tests }}
         run: |
           ./gradlew :app:testDebugUnitTest \
+            --tests "com.example.TreasureTrailEngineTest" \
             --tests "com.example.FamilyUnitPublicAccountTest" \
             --tests "com.example.HolyMolyContinuityTest" \
             --tests "com.example.ExampleUnitTest" \

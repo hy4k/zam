@@ -263,7 +263,7 @@ fun PlayChestScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (isImmersiveMode && !showSnapRopeRulebook) {
+            if (!showSnapRopeRulebook) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -283,7 +283,7 @@ fun PlayChestScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Show navigation bar",
+                        contentDescription = "Back to Family Play",
                         tint = ClayDeepTealInk,
                         modifier = Modifier.size(20.dp)
                     )

@@ -61,6 +61,8 @@ import com.example.data.model.SkyCatchLiveState
 import com.example.data.model.SkyCatchRocketUpdate
 import com.example.data.model.SnapRopeAimUpdate
 import com.example.data.model.FACE_MIMIC_CHALLENGES
+import com.example.data.model.TreasureTrailEngine
+import com.example.data.model.TreasureTrailState
 import com.example.data.model.UserSessionState
 import com.example.data.model.VideoArGameMode
 import com.example.data.model.VideoArGameSyncState
@@ -290,6 +292,11 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private val _islandState = MutableStateFlow(HolyMolyIslandState())
     val islandState: StateFlow<HolyMolyIslandState> = _islandState.asStateFlow()
 
+    private val _treasureTrailState = MutableStateFlow(
+        TreasureTrailEngine.createInitialState(_familyUnit.value)
+    )
+    val treasureTrailState: StateFlow<TreasureTrailState> = _treasureTrailState.asStateFlow()
+
     private val _holyMolyMemory = MutableStateFlow(
         HolyMolyMemoryState(facts = HolyMolyMemoryState.seedFactsForFamily(initialFamilyUnit))
     )
@@ -369,6 +376,10 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                     cachedMemory.recentTurns.isNotEmpty()
                 ) {
                     _holyMolyMemory.value = mergeHolyMolyMemory(_holyMolyMemory.value, cachedMemory)
+                }
+                val cachedTrail = loadCachedTreasureTrailState()
+                if (cachedTrail.lastUpdatedMs > _treasureTrailState.value.lastUpdatedMs) {
+                    _treasureTrailState.value = TreasureTrailEngine.ensurePlayersSynced(cachedTrail, _familyUnit.value)
                 }
             }
             runCatching { registerConnectivityMonitor() }
@@ -507,6 +518,14 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 val merged = mergeHolyMolyMemory(_holyMolyMemory.value, decoded)
                 _holyMolyMemory.value = merged
                 cacheHolyMolyMemory(merged)
+            }
+        }
+        liveSnapshots[KinNestSyncRepository.LIVE_KEY_TREASURE_TRAIL]?.let { (payload, _) ->
+            val decoded = runCatching { json.decodeFromString<TreasureTrailState>(payload) }.getOrNull()
+            if (decoded != null && decoded.lastUpdatedMs > _treasureTrailState.value.lastUpdatedMs) {
+                val synced = TreasureTrailEngine.ensurePlayersSynced(decoded, _familyUnit.value)
+                _treasureTrailState.value = synced
+                cacheTreasureTrailState(synced)
             }
         }
 
@@ -1266,6 +1285,17 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                         _holyMolyMemory.value = merged
                         cacheHolyMolyMemory(merged)
                     }
+                    SupabaseRealtimeSignaling.KIND_TREASURE_TRAIL -> {
+                        if (signal.text.isBlank()) return@collect
+                        val incoming = runCatching {
+                            json.decodeFromString<TreasureTrailState>(signal.text)
+                        }.getOrNull() ?: return@collect
+                        if (incoming.lastUpdatedMs >= _treasureTrailState.value.lastUpdatedMs) {
+                            val synced = TreasureTrailEngine.ensurePlayersSynced(incoming, _familyUnit.value)
+                            _treasureTrailState.value = synced
+                            cacheTreasureTrailState(synced)
+                        }
+                    }
                 }
             }
         }
@@ -1540,6 +1570,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     private fun holyMolyMemoryCacheKey(familyId: String = _familyUnit.value.familyId): String =
         if (familyId == FamilyUnit.LEGACY_FAMILY_ID) KEY_HOLY_MOLY_MEMORY_CACHE else "${familyId}_$KEY_HOLY_MOLY_MEMORY_CACHE"
 
+    private fun treasureTrailCacheKey(familyId: String = _familyUnit.value.familyId): String =
+        if (familyId == FamilyUnit.LEGACY_FAMILY_ID) KEY_TREASURE_TRAIL_CACHE else "${familyId}_$KEY_TREASURE_TRAIL_CACHE"
+
     private fun loadCachedFamilyUnit(): FamilyUnit {
         val raw = devicePrefs.getString(KEY_FAMILY_UNIT_JSON, null) ?: return FamilyUnit.legacyDefault()
         return runCatching { json.decodeFromString<FamilyUnit>(raw) }
@@ -1615,6 +1648,9 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
             _islandState.value = freshIsland
             val freshMemory = loadCachedHolyMolyMemory(unit.familyId, unit)
             _holyMolyMemory.value = freshMemory
+            _treasureTrailState.value = loadCachedTreasureTrailState(unit.familyId, unit)
+        } else {
+            _treasureTrailState.value = TreasureTrailEngine.ensurePlayersSynced(_treasureTrailState.value, unit)
         }
     }
 
@@ -3666,6 +3702,14 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                         cacheHolyMolyMemory(merged)
                     }
                 }
+                liveSnapshots[KinNestSyncRepository.LIVE_KEY_TREASURE_TRAIL]?.let { (payload, _) ->
+                    val decoded = runCatching { json.decodeFromString<TreasureTrailState>(payload) }.getOrNull()
+                    if (decoded != null && decoded.lastUpdatedMs > _treasureTrailState.value.lastUpdatedMs) {
+                        val synced = TreasureTrailEngine.ensurePlayersSynced(decoded, _familyUnit.value)
+                        _treasureTrailState.value = synced
+                        cacheTreasureTrailState(synced)
+                    }
+                }
             }
         }
     }
@@ -3699,6 +3743,12 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         if (island.lastUpdatedMs > 0L) {
             runCatching { json.encodeToString(island) }.getOrNull()?.let {
                 realtimeSignaling.broadcastIslandState(self, it)
+            }
+        }
+        val trail = _treasureTrailState.value
+        if (trail.lastUpdatedMs > 0L) {
+            runCatching { json.encodeToString(trail) }.getOrNull()?.let {
+                realtimeSignaling.broadcastTreasureTrailState(self, it)
             }
         }
         val holyMolyMem = _holyMolyMemory.value
@@ -5058,6 +5108,139 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // =========================================================================
+    // TREASURE TRAIL — MULTI-DAY FAMILY BOARD GAME (LIVE OR DROP-IN + JUDGE MOLY)
+    // =========================================================================
+
+    fun rollTreasureTrailDice(forHolyMoly: Boolean = false) {
+        recordUserInteraction()
+        val unit = _familyUnit.value
+        val self = currentSelfMember()
+        val rollerKey = if (forHolyMoly) TreasureTrailState.HOLY_MOLY_TOKEN_KEY else self.name
+        val roll = (1..6).random()
+        val outcome = TreasureTrailEngine.applyRoll(
+            current = _treasureTrailState.value,
+            familyUnit = unit,
+            rollerKey = rollerKey,
+            diceRoll = roll
+        )
+        _treasureTrailState.value = outcome.state
+        broadcastTreasureTrailState(outcome.state, persist = true)
+        if (outcome.bonusFamilyStars > 0) {
+            awardIslandBonusStars(outcome.bonusFamilyStars, outcome.state.judgeBanner)
+        }
+        outcome.activitySummary?.let { summary ->
+            recordFamilyActivityEvent(
+                actor = self,
+                area = "PLAY",
+                summary = summary,
+                targetTabIndex = WorkspaceTab.PLAY.index
+            )
+        }
+    }
+
+    fun answerTreasureTrailChallenge(optionIndex: Int) {
+        recordUserInteraction()
+        val unit = _familyUnit.value
+        val self = currentSelfMember()
+        val outcome = TreasureTrailEngine.resolveChallenge(
+            current = _treasureTrailState.value,
+            familyUnit = unit,
+            selectedOptionIndex = optionIndex
+        )
+        _treasureTrailState.value = outcome.state
+        broadcastTreasureTrailState(outcome.state, persist = true)
+        if (outcome.bonusFamilyStars > 0) {
+            awardIslandBonusStars(outcome.bonusFamilyStars, outcome.state.judgeBanner)
+        }
+        outcome.activitySummary?.let { summary ->
+            recordFamilyActivityEvent(
+                actor = self,
+                area = "PLAY",
+                summary = summary,
+                targetTabIndex = WorkspaceTab.PLAY.index
+            )
+        }
+    }
+
+    fun toggleTreasureTrailHolyMolyPlayer() {
+        recordUserInteraction()
+        val unit = _familyUnit.value
+        val now = System.currentTimeMillis()
+        val prev = TreasureTrailEngine.ensurePlayersSynced(_treasureTrailState.value, unit, now)
+        val nextInclude = !prev.includeHolyMolyPlayer
+        val nextKeys = unit.activeSlots.map { it.name } +
+            if (nextInclude) listOf(TreasureTrailState.HOLY_MOLY_TOKEN_KEY) else emptyList()
+        val updated = TreasureTrailEngine.ensurePlayersSynced(
+            prev.copy(
+                includeHolyMolyPlayer = nextInclude,
+                suggestedTurnKey = if (prev.suggestedTurnKey in nextKeys) prev.suggestedTurnKey else nextKeys.first(),
+                judgeBanner = if (nextInclude) {
+                    "Holy Moly joined as Player & Judge!"
+                } else {
+                    "Holy Moly is judging from the sidelines!"
+                },
+                lastUpdatedMs = now
+            ),
+            unit,
+            now
+        )
+        _treasureTrailState.value = updated
+        broadcastTreasureTrailState(updated, persist = true)
+    }
+
+    fun startNextTreasureTrailChapter() {
+        recordUserInteraction()
+        val unit = _familyUnit.value
+        val prev = _treasureTrailState.value
+        val nextChapter = TreasureTrailEngine.createInitialState(
+            familyUnit = unit,
+            chapterNumber = prev.chapterNumber + 1,
+            existingCrowns = prev.seasonCrowns,
+            includeHolyMoly = prev.includeHolyMolyPlayer
+        )
+        _treasureTrailState.value = nextChapter
+        broadcastTreasureTrailState(nextChapter, persist = true)
+        recordFamilyActivityEvent(
+            actor = currentSelfMember(),
+            area = "PLAY",
+            summary = "Started Treasure Trail Chapter ${nextChapter.chapterNumber}!",
+            targetTabIndex = WorkspaceTab.PLAY.index
+        )
+    }
+
+    private fun loadCachedTreasureTrailState(
+        familyId: String = _familyUnit.value.familyId,
+        unit: FamilyUnit = _familyUnit.value
+    ): TreasureTrailState {
+        val raw = devicePrefs.getString(treasureTrailCacheKey(familyId), null)
+            ?: return TreasureTrailEngine.createInitialState(unit)
+        val decoded = runCatching { json.decodeFromString<TreasureTrailState>(raw) }.getOrNull()
+            ?: return TreasureTrailEngine.createInitialState(unit)
+        return TreasureTrailEngine.ensurePlayersSynced(decoded, unit)
+    }
+
+    private fun cacheTreasureTrailState(state: TreasureTrailState) {
+        runCatching { json.encodeToString(state) }.getOrNull()?.let { encoded ->
+            devicePrefs.edit().putString(treasureTrailCacheKey(), encoded).apply()
+        }
+    }
+
+    private fun broadcastTreasureTrailState(state: TreasureTrailState, persist: Boolean) {
+        cacheTreasureTrailState(state)
+        val sender = currentSelfMember()
+        val encoded = runCatching { json.encodeToString(state) }.getOrNull() ?: return
+        publishLiveGameSnapshot(
+            key = KinNestSyncRepository.LIVE_KEY_TREASURE_TRAIL,
+            sender = sender,
+            encoded = encoded,
+            updatedAtMs = state.lastUpdatedMs,
+            persistToCloud = persist
+        ) { payload ->
+            realtimeSignaling.broadcastTreasureTrailState(sender = sender, stateJson = payload)
+        }
+    }
+
+    // =========================================================================
     // HOLY MOLY — 4TH FAMILY MEMBER (GEMINI LIVE VOICE + SHARED FAMILY MEMORY)
     // =========================================================================
 
@@ -5708,6 +5891,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_FAMILY_SESSION_TOKEN = "active_family_session_token_v1"
         private const val KEY_ISLAND_STATE_CACHE = "holy_moly_island_state_v1"
         private const val KEY_HOLY_MOLY_MEMORY_CACHE = "holy_moly_memory_state_v1"
+        private const val KEY_TREASURE_TRAIL_CACHE = "holy_moly_treasure_trail_v1"
         private const val PRESENCE_TIMEOUT_MS = 35_000L
         private const val IDLE_AWAY_TIMEOUT_MS = 180_000L
     }
