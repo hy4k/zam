@@ -47,23 +47,24 @@ import com.example.data.model.HolyMolyLiveUiState
 import com.example.data.model.HolyMolyMemoryState
 import com.example.data.model.HolyMolyVoiceStatus
 import com.example.ui.WorkspaceTab
-import com.example.ui.theme.ClayAqua
-import com.example.ui.theme.ClayAquaDeep
-import com.example.ui.theme.ClayDeepTealInk
-import com.example.ui.theme.ClayHoney
-import com.example.ui.theme.ClayHoneyDeep
-import com.example.ui.theme.ClayTextCream
-import com.example.ui.theme.ClayVanillaLight
-import com.example.ui.theme.EmeraldAccept
-import com.example.ui.theme.XmasGlassMidnight
-import com.example.ui.theme.XmasGoldGlow
-import com.example.ui.theme.XmasGoldWarm
-import com.example.ui.theme.XmasSnowWhite
-import com.example.ui.theme.claymorphic
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import com.example.ui.theme.ButtercupGold
+import com.example.ui.theme.ButtercupGoldDeep
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.LagoonGlassRim
+import com.example.ui.theme.LagoonTeal
+import com.example.ui.theme.LagoonTealDeep
+import com.example.ui.theme.LagoonTealInk
+import com.example.ui.theme.MintGlowCta
+import com.example.ui.theme.MintGlowInk
+import com.example.ui.theme.PearlClayLight
+import com.example.ui.theme.PearlClaySurface
+import com.example.ui.theme.pearlClay3D
 
 /**
- * Persistent 1-line Holy Moly companion strip displayed across World, Video, and Play.
- * Connects every tab via the shared Family Activity Log and unified Family Stars wallet.
+ * Calm, single-line Holy Moly companion strip shown on Play and Jar tabs
+ * (hidden on Home where Holy Moly is the full-screen centerpiece).
  */
 @Composable
 fun HolyMolyCompanionRibbon(
@@ -77,7 +78,7 @@ fun HolyMolyCompanionRibbon(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    val isDarkWorld = selectedTab == WorkspaceTab.HOME
+    val isDark = MaterialTheme.colorScheme.background.red < 0.25f || isSystemInDarkTheme()
     val isVoiceLive = liveUiState.status == HolyMolyVoiceStatus.CONNECTING ||
         liveUiState.status == HolyMolyVoiceStatus.LISTENING ||
         liveUiState.status == HolyMolyVoiceStatus.SPEAKING ||
@@ -93,13 +94,13 @@ fun HolyMolyCompanionRibbon(
             liveUiState.liveModelTranscript
         isVoiceLive -> "Holy Moly live…"
         latestEvent != null -> latestEvent.summary
-        else -> "Ask Holy Moly ✨"
+        else -> "Holy Moly • Player & Judge"
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "hm_ribbon_pulse")
     val avatarScale by pulseTransition.animateFloat(
         initialValue = 1f,
-        targetValue = if (isVoiceLive && !reducedMotion) 1.09f else 1f,
+        targetValue = if (isVoiceLive && !reducedMotion) 1.08f else 1f,
         animationSpec = infiniteRepeatable(tween(480, easing = LinearEasing), RepeatMode.Reverse),
         label = "hm_ribbon_avatar_scale"
     )
@@ -107,7 +108,7 @@ fun HolyMolyCompanionRibbon(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -117,30 +118,17 @@ fun HolyMolyCompanionRibbon(
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .height(48.dp)
-                .then(
-                    if (isDarkWorld) {
-                        Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(XmasGlassMidnight.copy(alpha = 0.86f))
-                            .border(
-                                width = 1.2.dp,
-                                color = if (isVoiceLive) EmeraldAccept else XmasGoldGlow.copy(alpha = 0.48f),
-                                shape = RoundedCornerShape(24.dp)
-                            )
-                    } else {
-                        Modifier
-                            .claymorphic(
-                                cornerRadius = 24.dp,
-                                surfaceColor = ClayVanillaLight,
-                                elevation = 8.dp,
-                                ledgeDepth = 3.dp
-                            )
-                            .border(
-                                width = if (isVoiceLive) 1.6.dp else 0.dp,
-                                color = if (isVoiceLive) EmeraldAccept else Color.Transparent,
-                                shape = RoundedCornerShape(24.dp)
-                            )
-                    }
+                .pearlClay3D(
+                    cornerRadius = 24.dp,
+                    darkMode = isDark,
+                    surfaceColor = if (isDark) MaterialTheme.colorScheme.surface else PearlClayLight,
+                    elevation = 8.dp,
+                    ledgeDepth = 3.dp
+                )
+                .border(
+                    width = if (isVoiceLive) 1.6.dp else 0.dp,
+                    color = if (isVoiceLive) MintGlowCta else Color.Transparent,
+                    shape = RoundedCornerShape(24.dp)
                 )
                 .clickable {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -159,11 +147,7 @@ fun HolyMolyCompanionRibbon(
                     .clip(CircleShape)
                     .border(
                         width = 1.8.dp,
-                        color = when {
-                            isVoiceLive -> EmeraldAccept
-                            isDarkWorld -> XmasGoldGlow
-                            else -> ClayHoney
-                        },
+                        color = if (isVoiceLive) MintGlowCta else LagoonTeal,
                         shape = CircleShape
                     )
             ) {
@@ -183,12 +167,12 @@ fun HolyMolyCompanionRibbon(
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = if (isDarkWorld) XmasGoldGlow else ClayHoneyDeep,
+                    tint = if (isDark) LagoonGlassRim else LagoonTeal,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = ribbonText,
-                    color = if (isDarkWorld) XmasSnowWhite else ClayDeepTealInk,
+                    color = if (isDark) DarkOnSurface else LagoonTealInk,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -200,10 +184,10 @@ fun HolyMolyCompanionRibbon(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (isDarkWorld) XmasGoldWarm.copy(alpha = 0.28f) else ClayAqua.copy(alpha = 0.16f))
+                        .background(if (isDark) MintGlowCta.copy(alpha = 0.22f) else LagoonTeal.copy(alpha = 0.14f))
                         .border(
                             width = 1.dp,
-                            color = if (isDarkWorld) XmasGoldGlow.copy(alpha = 0.55f) else ClayAqua.copy(alpha = 0.45f),
+                            color = if (isDark) LagoonGlassRim.copy(alpha = 0.50f) else LagoonTeal.copy(alpha = 0.40f),
                             shape = RoundedCornerShape(12.dp)
                         )
                         .clickable {
@@ -215,7 +199,7 @@ fun HolyMolyCompanionRibbon(
                 ) {
                     Text(
                         text = "${jumpTab.label} →",
-                        color = if (isDarkWorld) XmasGoldGlow else ClayAquaDeep,
+                        color = if (isDark) LagoonGlassRim else LagoonTealDeep,
                         fontWeight = FontWeight.Black,
                         fontSize = 10.5.sp,
                         maxLines = 1
@@ -228,10 +212,10 @@ fun HolyMolyCompanionRibbon(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (isDarkWorld) XmasGoldWarm else ClayHoney)
+                    .background(if (isDark) MintGlowCta else ButtercupGold)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (selectedTab != WorkspaceTab.HOME) onJumpToTab(WorkspaceTab.HOME) else onOpenHolyMoly()
+                        if (selectedTab != WorkspaceTab.JAR) onJumpToTab(WorkspaceTab.JAR) else onOpenHolyMoly()
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("ribbon_stars_pill")
@@ -239,12 +223,12 @@ fun HolyMolyCompanionRibbon(
                 Icon(
                     imageVector = Icons.Rounded.Star,
                     contentDescription = "Shared family stars",
-                    tint = ClayTextCream,
+                    tint = if (isDark) MintGlowInk else LagoonTealInk,
                     modifier = Modifier.size(13.dp)
                 )
                 Text(
                     text = "$familyStars",
-                    color = ClayTextCream,
+                    color = if (isDark) MintGlowInk else LagoonTealInk,
                     fontWeight = FontWeight.Black,
                     fontSize = 11.5.sp,
                     maxLines = 1

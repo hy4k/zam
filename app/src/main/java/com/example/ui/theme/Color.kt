@@ -3,151 +3,184 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // =============================================================================
-// Holy Moly ! — Vibrant 3D Clay Studio Palette (iOS-Smooth Edition)
-// Directly sampled from the 3 attached vibrant 3D clay reference images:
-//   - Juicy Tangerine Orange (#FF881B) & Sunny Mango (#FFB854)
-//   - Electric Sky Cyan (#18C1EE) & Bright Ice Highlight (#6CE4FF)
-//   - Playful Periwinkle Lavender (#9675FF) & Soft Lilac (#C4B0FF)
-//   - Joyful Coral Pink (#FF5E6B) & Warm Peach Clay (#FFE0C8)
-//   - Fresh Mint Teal (#22C9A6) on an airy pastel aqua-to-lavender canvas
+// Holy Moly ! — Magical Realism 3D Seafoam, Pearl Clay & Lagoon Glass Palette
+// Directly crafted from the 3 reference aesthetics:
+//   1. Sculpted Seafoam & Warm Pearl-Ivory 3D Clay (#B8DFE2, #FAF6EC, #2C97A4)
+//   2. Miniature 3D Botanical Diorama Depth (#6CB848, #448E34, #A9E472)
+//   3. Cosmic Lagoon Twilight Frosted Glass & Glowing Mint-Aqua (#052227, #1FE3C4)
 // =============================================================================
 
+// Signature Reference Palette Tokens
+val SeafoamBackdropTop = Color(0xFFCEE9EC)       // Sunlit coastal seafoam mist
+val SeafoamBackdropMid = Color(0xFFB4DCE0)       // Serene aqua-seafoam studio backdrop
+val SeafoamBackdropBottom = Color(0xFFD7EFEF)    // Soft pearl-seafoam horizon
+val SeafoamShadowTint = Color(0xFF1B5763)        // Cool coastal ambient shadow
+
+val PearlClayLight = Color(0xFFFFFDF8)           // Luminous sunlit pearl top face
+val PearlClaySurface = Color(0xFFF8F3E8)         // Sculpted warm pearl-ivory ceramic tile
+val PearlClayBevel = Color(0xFFDDD4C2)           // Tactile 3D pearl clay bottom lip
+val PearlGroove = Color(0xFFE5EFEF)              // Soft recessed seafoam-pearl groove
+
+val LagoonTealLight = Color(0xFF6BCAD3)          // Glossy seafoam-teal specular edge
+val LagoonTeal = Color(0xFF2E9AA6)               // Signature coastal lagoon teal
+val LagoonTealDeep = Color(0xFF155C69)           // Sculpted deep lagoon 3D bevel
+val LagoonTealInk = Color(0xFF103F4A)            // Crisp high-contrast primary ink
+val LagoonMutedInk = Color(0xFF497580)           // Refined calm caption ink
+
+val ButtercupGoldLight = Color(0xFFFFDF85)       // Sunlit buttercup star highlight
+val ButtercupGold = Color(0xFFF4C450)            // Warm starfish honey-gold
+val ButtercupGoldDeep = Color(0xFFC99220)        // Sculpted golden bevel
+
+val MeadowBokehTop = Color(0xFF6BB547)           // Botanical miniature diorama sunlight
+val MeadowLeafBright = Color(0xFF83D450)         // Fresh sunlit grass leaf highlight
+val MeadowMossMid = Color(0xFF468E35)            // Rich velvety moss ground
+val MeadowMossDeep = Color(0xFF235624)           // Deep miniature bokeh foliage
+
+val LagoonNightTop = Color(0xFF041D22)           // Deep cosmic emerald-teal sky
+val LagoonNightMid = Color(0xFF0A333B)           // Luminous lagoon twilight mid
+val LagoonNightBottom = Color(0xFF0F4A54)        // Glowing turquoise lagoon horizon
+val LagoonGlassSurface = Color(0xFF123B43)       // Translucent frosted glass panel base
+val LagoonGlassRim = Color(0xFF9AF5E8)           // Specular luminous glass edge rim
+val MintGlowCta = Color(0xFF1FE3C4)              // Vibrant glowing mint-aqua CTA
+val MintGlowCtaDeep = Color(0xFF0EB39A)          // Rich mint-teal 3D bevel
+val MintGlowInk = Color(0xFF042B30)              // Crisp dark-lagoon ink on mint CTA
+
 // Warm Studio Backdrop Accents (for doorway/call overlays)
-val AtelierDeskDarkTop = Color(0xFF162438)
-val AtelierDeskDarkMid = Color(0xFF101B2B)
-val AtelierDeskDarkBottom = Color(0xFF0B1320)
-val AtelierLampGlow = Color(0xFFFFD88A)
-val AtelierWoodFrameLight = Color(0xFF7ADCF5)
-val AtelierWoodFrameMid = Color(0xFF3DA7C7)
-val AtelierWoodFrameDeep = Color(0xFF1A5E7A)
-val AtelierDoorInterior = Color(0xFF0E1B2B)
-val AtelierBrassHandle = Color(0xFFFFC15E)
-val AtelierRedPresenceDot = Color(0xFFFF5263)
+val AtelierDeskDarkTop = LagoonNightTop
+val AtelierDeskDarkMid = LagoonNightMid
+val AtelierDeskDarkBottom = Color(0xFF031519)
+val AtelierLampGlow = ButtercupGoldLight
+val AtelierWoodFrameLight = LagoonTealLight
+val AtelierWoodFrameMid = LagoonTeal
+val AtelierWoodFrameDeep = LagoonTealDeep
+val AtelierDoorInterior = LagoonNightTop
+val AtelierBrassHandle = ButtercupGold
+val AtelierRedPresenceDot = Color(0xFFF26B6B)
 
-// Luminous Pastel Aqua-to-Lavender 3D Clay Studio Canvas
-val ClayTealWallTop = Color(0xFFEBFBF9)         // Airy sunlit mint-aqua mist
-val ClayTealWallMid = Color(0xFFE4F5FA)         // Crisp sky-aqua studio canvas
-val ClayTealWallBottom = Color(0xFFEDE9FF)      // Soft pastel lavender-cloud base
-val ClayTealShadow = Color(0xFF23476B)          // Clean cool studio ambient shadow
+// Unified Daylight Seafoam Canvas
+val ClayTealWallTop = SeafoamBackdropTop
+val ClayTealWallMid = SeafoamBackdropMid
+val ClayTealWallBottom = SeafoamBackdropBottom
+val ClayTealShadow = SeafoamShadowTint
 
-// Warm Peach / Apricot 3D Clay Cards & Circular Badges (from Reference Image 2)
-val ClayPeachLight = Color(0xFFFFF3E8)          // Bright creamy apricot highlight
-val ClayPeach = Color(0xFFFFE1C9)               // Signature soft peach clay disc/card
-val ClayPeachDeep = Color(0xFFF2B68B)           // Sculpted warm peach bevel
+// Warm Sculpted Pearl-Sand 3D Clay Cards & Circular Badges
+val ClayPeachLight = PearlClayLight
+val ClayPeach = PearlClaySurface
+val ClayPeachDeep = PearlClayBevel
 
-// Crisp Porcelain White Elevated 3D Surfaces (from Reference Images 1 & 3)
-val ClayVanillaLight = Color(0xFFFFFFFF)        // Pure sunlit iOS porcelain white
-val ClayVanilla = Color(0xFFF4FAFF)             // Soft airy ice-white card
-val ClayVanillaDeep = Color(0xFFD2E5F6)         // Delicate sky-frost bevel rim
+// Crisp Pearl-Ivory Elevated 3D Surfaces
+val ClayVanillaLight = PearlClayLight
+val ClayVanilla = PearlClaySurface
+val ClayVanillaDeep = PearlClayBevel
 
-// Electric Sky Cyan 3D Block (from Reference Images 1 & 3 middle tile)
-val ClayAquaLight = Color(0xFF6CE4FF)           // Bright glossy cyan rim
-val ClayAqua = Color(0xFF18C1EE)                // Vibrant electric sky cyan
-val ClayAquaDeep = Color(0xFF0985B2)            // Rich ocean-cyan 3D bevel
+// Coastal Lagoon Teal 3D Block
+val ClayAquaLight = LagoonTealLight
+val ClayAqua = LagoonTeal
+val ClayAquaDeep = LagoonTealDeep
 
-// Joyful Coral Pink / Strawberry 3D Block (from Reference Image 2)
-val ClayCoralLight = Color(0xFFFF989E)          // Bright rosy coral highlight
-val ClayCoral = Color(0xFFFF5E6B)               // Vibrant playful coral pink
-val ClayCoralDeep = Color(0xFFD6364A)           // Deep berry-coral 3D bevel
+// Warm Storybook Coral Accent (used sparingly for active call / alerts)
+val ClayCoralLight = Color(0xFFFF9B9B)
+val ClayCoral = Color(0xFFF06A6A)
+val ClayCoralDeep = Color(0xFFC6454B)
 
-// Juicy Tangerine Orange / Mango 3D Block (from Reference Images 1 & 3 top tile)
-val ClayHoneyLight = Color(0xFFFFBD59)          // Sunny mango highlight
-val ClayHoney = Color(0xFFFF881B)               // Vibrant tangerine orange
-val ClayHoneyDeep = Color(0xFFD15700)           // Deep marmalade 3D bevel
+// Sunny Buttercup Starfish Gold 3D Block
+val ClayHoneyLight = ButtercupGoldLight
+val ClayHoney = ButtercupGold
+val ClayHoneyDeep = ButtercupGoldDeep
 
-// Fresh Mint Aqua / Emerald 3D Block (from Reference Image 2 backdrop & live green)
-val ClaySageLight = Color(0xFF6CEAD0)           // Bright seafoam mint highlight
-val ClaySage = Color(0xFF1FC7A4)                // Vibrant fresh mint teal
-val ClaySageDeep = Color(0xFF0C8F74)            // Deep emerald-teal 3D bevel
+// Glowing Mint-Aqua / Seafoam 3D Block
+val ClaySageLight = Color(0xFF7BF2DC)
+val ClaySage = MintGlowCta
+val ClaySageDeep = MintGlowCtaDeep
 
-// Playful Periwinkle Lavender 3D Block (from Reference Images 1 & 3 bottom tile)
-val VibrantVioletTop = Color(0xFFC5B2FF)
-val VibrantViolet = Color(0xFF9675FF)
-val VibrantVioletDeep = Color(0xFF6745D6)
+// Soft Coastal Mist-Periwinkle Accent (harmonized with Seafoam)
+val VibrantVioletTop = Color(0xFF9ADBD6)
+val VibrantViolet = Color(0xFF4F9BA8)
+val VibrantVioletDeep = Color(0xFF286975)
 
-// Crisp iPhone-Grade High-Contrast Ink Tokens
-val ClayTextCream = Color(0xFFFFFFFF)           // Crisp white text on vibrant 3D tiles
-val ClayTextPeachExtrude = Color(0xFF1C3A5E)    // Clean depth shadow behind white display text
-val ClayTextTealCast = Color(0xFF102840)        // Soft cast shadow for 3D headlines
-val ClayDeepTealInk = Color(0xFF13263C)         // Deep midnight-teal primary ink (high contrast!)
-val ClayCocoaInk = Color(0xFF284360)            // Secondary crisp slate-navy ink
-val ClayMutedInk = Color(0xFF5D7792)            // Refined cool muted caption ink
+// High-Contrast Coastal Lagoon Ink Tokens
+val ClayTextCream = Color(0xFFFFFDF8)
+val ClayTextPeachExtrude = Color(0xFF134854)
+val ClayTextTealCast = Color(0xFF0C3039)
+val ClayDeepTealInk = LagoonTealInk
+val ClayCocoaInk = Color(0xFF225864)
+val ClayMutedInk = LagoonMutedInk
 
-// Sleek Vibrant iOS Dark Theme
-val DarkBackgroundTop = Color(0xFF11192A)
-val DarkBackgroundBottom = Color(0xFF19243B)
-val DarkSurfaceClay = Color(0xFF22304C)
-val DarkOnSurface = Color(0xFFF4F8FF)
-val DarkOnSurfaceMuted = Color(0xFFAEBEDA)
+// Magical Lagoon Twilight Dark Theme (Reference Image 3)
+val DarkBackgroundTop = LagoonNightTop
+val DarkBackgroundBottom = LagoonNightBottom
+val DarkSurfaceClay = LagoonGlassSurface
+val DarkOnSurface = Color(0xFFF3FBF9)
+val DarkOnSurfaceMuted = Color(0xFFA6D2D6)
 
 // =============================================================================
 // Semantic & Compatibility Token Mapping (100% cohesive across all screens)
 // =============================================================================
-val VibrantOrangeTop = ClayHoneyLight
-val VibrantOrange = ClayHoney
-val VibrantOrangeDeep = ClayHoneyDeep
+val VibrantOrangeTop = ButtercupGoldLight
+val VibrantOrange = ButtercupGold
+val VibrantOrangeDeep = ButtercupGoldDeep
 
-val VibrantCyanTop = ClayAquaLight
-val VibrantCyan = ClayAqua
-val VibrantCyanDeep = ClayAquaDeep
+val VibrantCyanTop = LagoonTealLight
+val VibrantCyan = LagoonTeal
+val VibrantCyanDeep = LagoonTealDeep
 
 val VibrantMagentaTop = ClayCoralLight
 val VibrantMagenta = ClayCoral
 val VibrantMagentaDeep = ClayCoralDeep
 
 val VibrantMintTop = ClaySageLight
-val VibrantMint = ClaySage
-val VibrantMintDeep = ClaySageDeep
+val VibrantMint = MintGlowCta
+val VibrantMintDeep = MintGlowCtaDeep
 
-val VibrantYellowTop = Color(0xFFFFDF73)
-val VibrantYellow = Color(0xFFFFB82E)
-val VibrantYellowDeep = Color(0xFFD68600)
+val VibrantYellowTop = ButtercupGoldLight
+val VibrantYellow = ButtercupGold
+val VibrantYellowDeep = ButtercupGoldDeep
 
-val PlushCobaltLight = ClayAquaLight
-val PlushCobalt = ClayAqua
-val PlushCobaltDeep = ClayAquaDeep
+val PlushCobaltLight = LagoonTealLight
+val PlushCobalt = LagoonTeal
+val PlushCobaltDeep = LagoonTealDeep
 
 val PlushCrimsonLight = ClayCoralLight
 val PlushCrimson = ClayCoral
 val PlushCrimsonDeep = ClayCoralDeep
 
 val PlushEmeraldLight = ClaySageLight
-val PlushEmerald = ClaySage
-val PlushEmeraldDeep = ClaySageDeep
+val PlushEmerald = MintGlowCta
+val PlushEmeraldDeep = MintGlowCtaDeep
 
-val PlushMarigoldLight = ClayHoneyLight
-val PlushMarigold = ClayHoney
-val PlushMarigoldDeep = ClayHoneyDeep
+val PlushMarigoldLight = ButtercupGoldLight
+val PlushMarigold = ButtercupGold
+val PlushMarigoldDeep = ButtercupGoldDeep
 
-val PlushCreamLight = ClayVanillaLight
-val PlushCreamFleece = ClayVanilla
-val PlushCreamDeep = ClayVanillaDeep
+val PlushCreamLight = PearlClayLight
+val PlushCreamFleece = PearlClaySurface
+val PlushCreamDeep = PearlClayBevel
 
-val PlushPeachLight = ClayPeachLight
-val PlushPeachFleece = ClayPeach
-val PlushPeachDeep = ClayPeachDeep
+val PlushPeachLight = PearlClayLight
+val PlushPeachFleece = PearlClaySurface
+val PlushPeachDeep = PearlClayBevel
 
-val PlushInkDark = ClayDeepTealInk
+val PlushInkDark = LagoonTealInk
 
-val VibrantBackdropTop = ClayTealWallTop
-val VibrantBackdropMid = ClayTealWallMid
-val VibrantBackdropLow = ClayTealWallBottom
-val VibrantBackdropWarm = ClayVanilla
+val VibrantBackdropTop = SeafoamBackdropTop
+val VibrantBackdropMid = SeafoamBackdropMid
+val VibrantBackdropLow = SeafoamBackdropBottom
+val VibrantBackdropWarm = PearlClaySurface
 
-val Text3DShadowDark = Color(0x3D102840)
+val Text3DShadowDark = Color(0x380B323B)
 val Text3DExtrudeTint = ClayTextPeachExtrude
 
-val PastelSkyPink = Color(0xFFFFE4EC)
-val PastelSkyLavender = Color(0xFFECE6FF)
-val PastelSkyPeach = ClayPeach
-val PastelSkyCream = ClayVanillaLight
+val PastelSkyPink = Color(0xFFFBECEB)
+val PastelSkyLavender = Color(0xFFE3F2F3)
+val PastelSkyPeach = PearlClaySurface
+val PastelSkyCream = PearlClayLight
 
-val ClayBlushCard = ClayPeach
-val ClayButterCard = ClayVanilla
-val ClayButterSoft = ClayVanillaLight
-val ClayLavenderCard = Color(0xFFECE6FF)
-val ClayPinkMistCard = Color(0xFFFFE5EC)
-val ClaySeafoamCard = ClayAqua
+val ClayBlushCard = PearlClaySurface
+val ClayButterCard = PearlClaySurface
+val ClayButterSoft = PearlClayLight
+val ClayLavenderCard = Color(0xFFE4F3F4)
+val ClayPinkMistCard = Color(0xFFFBF0EE)
+val ClaySeafoamCard = LagoonTeal
 
 val AmalfiBerry = ClayCoral
 val AmalfiBerryDeep = ClayCoralDeep
@@ -156,25 +189,25 @@ val CoralRose = ClayCoral
 val WisteriaLight = VibrantVioletTop
 val WisteriaCore = VibrantViolet
 val WisteriaDeep = VibrantVioletDeep
-val ApricotLight = ClayHoneyLight
-val ApricotCore = ClayHoney
-val ApricotDeep = ClayHoneyDeep
+val ApricotLight = ButtercupGoldLight
+val ApricotCore = ButtercupGold
+val ApricotDeep = ButtercupGoldDeep
 val SeafoamLight = ClaySageLight
-val SeafoamCore = ClaySage
-val SeafoamDeep = ClaySageDeep
+val SeafoamCore = LagoonTeal
+val SeafoamDeep = LagoonTealDeep
 
-val CoastalInk = ClayDeepTealInk
+val CoastalInk = LagoonTealInk
 val PlumInk = ClayCocoaInk
-val SoftPlumMuted = ClayMutedInk
+val SoftPlumMuted = LagoonMutedInk
 
-// Bottom Dock 4 Vibrant 3D Candy Medallions
-val TabLightHome = ClayAqua             // Radio — Electric Sky Cyan
-val TabLightCall = ClayCoral            // Calls — Joyful Coral Pink
-val TabLightChat = ClayHoney            // Chat — Juicy Tangerine Orange
-val TabLightPlay = VibrantViolet        // Play — Playful Periwinkle Lavender
-val TabLightUs = ClaySage
+// Bottom Dock 3 Sculpted Coastal 3D Medallions
+val TabLightHome = LagoonTeal
+val TabLightCall = ClayCoral
+val TabLightChat = ButtercupGold
+val TabLightPlay = MintGlowCtaDeep
+val TabLightUs = ButtercupGoldDeep
 
-val StudioTeal = ClayAqua
+val StudioTeal = LagoonTeal
 val StudioTealDeep = ClayAquaDeep
 val StudioTealSoft = ClayAquaLight
 

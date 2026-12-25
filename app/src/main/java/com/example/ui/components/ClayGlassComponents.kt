@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Videocam
@@ -84,6 +85,8 @@ import com.example.data.model.defaultAvatarRes
 import com.example.data.model.haloColor
 import com.example.data.model.statusColor
 import com.example.ui.WorkspaceTab
+import com.example.ui.theme.ButtercupGold
+import com.example.ui.theme.ButtercupGoldDeep
 import com.example.ui.theme.ClayAqua
 import com.example.ui.theme.ClayAquaDeep
 import com.example.ui.theme.ClayAquaLight
@@ -109,8 +112,27 @@ import com.example.ui.theme.ClayTextTealCast
 import com.example.ui.theme.ClayVanillaLight
 import com.example.ui.theme.DarkBackgroundBottom
 import com.example.ui.theme.DarkBackgroundTop
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceMuted
 import com.example.ui.theme.EmeraldAccept
+import com.example.ui.theme.LagoonGlassRim
+import com.example.ui.theme.LagoonGlassSurface
+import com.example.ui.theme.LagoonNightBottom
+import com.example.ui.theme.LagoonNightMid
+import com.example.ui.theme.LagoonNightTop
+import com.example.ui.theme.LagoonTeal
+import com.example.ui.theme.LagoonTealDeep
+import com.example.ui.theme.LagoonTealInk
+import com.example.ui.theme.LagoonTealLight
 import com.example.ui.theme.LocalKinNestAccessibility
+import com.example.ui.theme.MintGlowCta
+import com.example.ui.theme.MintGlowCtaDeep
+import com.example.ui.theme.MintGlowInk
+import com.example.ui.theme.PearlClayLight
+import com.example.ui.theme.PearlClaySurface
+import com.example.ui.theme.SeafoamBackdropBottom
+import com.example.ui.theme.SeafoamBackdropMid
+import com.example.ui.theme.SeafoamBackdropTop
 import com.example.ui.theme.VibrantViolet
 import com.example.ui.theme.VibrantVioletDeep
 import com.example.ui.theme.VibrantYellow
@@ -118,6 +140,7 @@ import com.example.ui.theme.clayDisc3D
 import com.example.ui.theme.clayPressScale
 import com.example.ui.theme.claymorphic
 import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.magicalGlass
 
 /**
  * Refined Sculpted Light-on-Dark Typography for Carved Walnut, Terracotta, Honey Oak, and Sage surfaces.
@@ -203,10 +226,10 @@ fun ClayTextOnLight(
 }
 
 /**
- * VIBRANT 3D CLAY STUDIO CANVAS:
- * Bright pastel aqua-to-lavender sunlit studio backdrop with soft luminous pastel bokeh orbs
- * and tiny joyful floating clay confetti dots along the outer margins (matching the 3D reference style
- * while keeping the center ultra-clean and crisp for iPhone-grade legibility).
+ * MAGICAL-REALISM COASTAL SEAFOAM & LAGOON TWILIGHT CANVAS:
+ * - Light mode: Sunlit Seafoam-Mist backdrop with warm pearl glow & soft bokeh (Reference Image 1)
+ * - Dark mode: Cosmic Emerald-Lagoon Twilight with luminous turquoise horizon glow (Reference Image 3)
+ * Keeps the center ultra-clean and peaceful for every screen across Home, Play, and Jar.
  */
 @Composable
 fun KinNestAmbientCanvas(
@@ -216,17 +239,17 @@ fun KinNestAmbientCanvas(
     val wallBrush = if (darkTheme) {
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to DarkBackgroundTop,
-                0.55f to DarkBackgroundBottom,
-                1.0f to Color(0xFF1A1E36)
+                0.0f to LagoonNightTop,
+                0.52f to LagoonNightMid,
+                1.0f to LagoonNightBottom
             )
         )
     } else {
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to ClayTealWallTop,
-                0.48f to ClayTealWallMid,
-                1.0f to ClayTealWallBottom
+                0.0f to SeafoamBackdropTop,
+                0.50f to SeafoamBackdropMid,
+                1.0f to SeafoamBackdropBottom
             )
         )
     }
@@ -239,83 +262,62 @@ fun KinNestAmbientCanvas(
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (size.width <= 0f || size.height <= 0f) return@Canvas
 
-            // Upper-left bright sky-cyan sunlit glow
+            // Upper-left luminous atmospheric glow (celestial emerald planet aura in dark, pearl-sun in light)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        if (darkTheme) ClayAqua.copy(alpha = 0.14f) else ClayAquaLight.copy(alpha = 0.24f),
+                        if (darkTheme) MintGlowCta.copy(alpha = 0.16f) else PearlClayLight.copy(alpha = 0.42f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.12f, size.height * 0.08f),
-                    radius = size.width * 0.72f
-                ),
-                center = Offset(size.width * 0.12f, size.height * 0.08f),
-                radius = size.width * 0.72f
-            )
-
-            // Upper-right warm peach-mango studio glow
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        if (darkTheme) ClayHoney.copy(alpha = 0.12f) else ClayHoneyLight.copy(alpha = 0.22f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.90f, size.height * 0.16f),
-                    radius = size.width * 0.66f
-                ),
-                center = Offset(size.width * 0.90f, size.height * 0.16f),
-                radius = size.width * 0.66f
-            )
-
-            // Lower-right playful periwinkle lavender ambient aura
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        if (darkTheme) VibrantViolet.copy(alpha = 0.16f) else VibrantViolet.copy(alpha = 0.18f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.86f, size.height * 0.88f),
+                    center = Offset(size.width * 0.16f, size.height * 0.10f),
                     radius = size.width * 0.78f
                 ),
-                center = Offset(size.width * 0.86f, size.height * 0.88f),
+                center = Offset(size.width * 0.16f, size.height * 0.10f),
                 radius = size.width * 0.78f
             )
 
-            // Lower-left soft mint seafoam bokeh glow
+            // Upper-right subtle warm sunlit / lagoon-rim glow
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        if (darkTheme) ClaySage.copy(alpha = 0.12f) else ClaySageLight.copy(alpha = 0.20f),
+                        if (darkTheme) LagoonTealLight.copy(alpha = 0.14f) else ButtercupGold.copy(alpha = 0.14f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.10f, size.height * 0.78f),
-                    radius = size.width * 0.60f
+                    center = Offset(size.width * 0.88f, size.height * 0.18f),
+                    radius = size.width * 0.62f
                 ),
-                center = Offset(size.width * 0.10f, size.height * 0.78f),
-                radius = size.width * 0.60f
+                center = Offset(size.width * 0.88f, size.height * 0.18f),
+                radius = size.width * 0.62f
             )
 
-            // Cheerful subtle 3D clay confetti dots in the outer margins (inspired by Reference Image 2)
-            val dotAlpha = if (darkTheme) 0.24f else 0.36f
-            val confetti = listOf(
-                Triple(Offset(size.width * 0.07f, size.height * 0.14f), 4.5.dp.toPx(), VibrantYellow),
-                Triple(Offset(size.width * 0.93f, size.height * 0.11f), 5.dp.toPx(), ClayCoralLight),
-                Triple(Offset(size.width * 0.95f, size.height * 0.34f), 4.dp.toPx(), ClayAqua),
-                Triple(Offset(size.width * 0.05f, size.height * 0.44f), 4.5.dp.toPx(), ClayCoralLight),
-                Triple(Offset(size.width * 0.94f, size.height * 0.64f), 5.dp.toPx(), VibrantViolet),
-                Triple(Offset(size.width * 0.06f, size.height * 0.74f), 4.dp.toPx(), ClayHoneyLight),
-                Triple(Offset(size.width * 0.91f, size.height * 0.84f), 4.5.dp.toPx(), ClaySage)
+            // Lower horizon lagoon reflection glow
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        if (darkTheme) MintGlowCta.copy(alpha = 0.15f) else LagoonTealLight.copy(alpha = 0.22f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.50f, size.height * 0.92f),
+                    radius = size.width * 0.85f
+                ),
+                center = Offset(size.width * 0.50f, size.height * 0.92f),
+                radius = size.width * 0.85f
             )
-            confetti.forEach { (pos, radius, tint) ->
+
+            // Delicate floating pearl dew / starlight motes along outer edges (serene, never noisy)
+            val moteAlpha = if (darkTheme) 0.24f else 0.42f
+            val motes = listOf(
+                Triple(Offset(size.width * 0.09f, size.height * 0.18f), 3.2.dp.toPx(), PearlClayLight),
+                Triple(Offset(size.width * 0.91f, size.height * 0.15f), 2.8.dp.toPx(), LagoonGlassRim),
+                Triple(Offset(size.width * 0.93f, size.height * 0.46f), 2.6.dp.toPx(), PearlClayLight),
+                Triple(Offset(size.width * 0.07f, size.height * 0.62f), 3.0.dp.toPx(), LagoonGlassRim),
+                Triple(Offset(size.width * 0.89f, size.height * 0.79f), 2.8.dp.toPx(), ButtercupGold)
+            )
+            motes.forEach { (pos, radius, tint) ->
                 drawCircle(
-                    color = tint.copy(alpha = dotAlpha),
+                    color = tint.copy(alpha = moteAlpha),
                     radius = radius,
                     center = pos
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = dotAlpha * 0.85f),
-                    radius = radius * 0.36f,
-                    center = Offset(pos.x - radius * 0.26f, pos.y - radius * 0.26f)
                 )
             }
         }
@@ -631,10 +633,10 @@ fun FamilyMemberAvatar(
 }
 
 /**
- * VIBRANT iOS-SMOOTH FLOATING FROSTED GLASS BOTTOM DOCK:
- * Crisp porcelain frosted glass pill with 4 juicy 3D clay medallions
- * (Sky Cyan, Joyful Coral, Tangerine Orange, Periwinkle Lavender),
- * spring lift physics, animated color transitions, active capsule indicator, and tactile haptics.
+ * SCULPTED 3D SEAFOAM-PEARL & LAGOON-GLASS FLOATING BOTTOM DOCK:
+ * Inspired directly by Reference Image 1 (pillowy 3D ceramic icons on a floating dock)
+ * and Reference Image 3 (frosted lagoon glass in dark mode) with 3 serene tabs:
+ * Home, Play, and Jar.
  */
 @Composable
 fun KinNestToyBottomDock(
@@ -645,21 +647,24 @@ fun KinNestToyBottomDock(
 ) {
     val a11y = LocalKinNestAccessibility.current
     val haptic = LocalHapticFeedback.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlass(
-                    shape = RoundedCornerShape(30.dp),
-                    surfaceAlpha = 0.94f,
-                    tintColor = ClayVanillaLight,
-                    cornerRadius = 30.dp
+                .magicalGlass(
+                    cornerRadius = 32.dp,
+                    darkMode = isDark,
+                    tintColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                    surfaceAlpha = if (isDark) 0.78f else 0.90f,
+                    elevation = 14.dp
                 )
                 .padding(horizontal = 10.dp, vertical = 7.dp)
         ) {
@@ -672,22 +677,32 @@ fun KinNestToyBottomDock(
                     val isSelected = tab == selectedTab
                     val style = tabClayStyle(tab)
                     val orbScale by animateFloatAsState(
-                        targetValue = if (isSelected && !a11y.reducedMotion) 1.09f else 0.95f,
-                        animationSpec = spring(dampingRatio = 0.58f, stiffness = 460f),
+                        targetValue = if (isSelected && !a11y.reducedMotion) 1.07f else 0.96f,
+                        animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
                         label = "clay_orb_scale_${tab.name}"
                     )
                     val orbLift by animateFloatAsState(
-                        targetValue = if (isSelected && !a11y.reducedMotion) -3.0f else 0f,
+                        targetValue = if (isSelected && !a11y.reducedMotion) -2.5f else 0f,
                         animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
                         label = "clay_orb_lift_${tab.name}"
                     )
-                    val discColor by animateColorAsState(
-                        targetValue = if (isSelected) style.activeClay else ClayPeach,
+                    val tileColor by animateColorAsState(
+                        targetValue = when {
+                            isSelected && isDark -> MintGlowCta
+                            isSelected -> style.activeClay
+                            isDark -> Color(0xFF1A4B55)
+                            else -> PearlClaySurface
+                        },
                         animationSpec = tween(durationMillis = if (a11y.reducedMotion) 0 else 220),
                         label = "clay_orb_color_${tab.name}"
                     )
                     val iconColor by animateColorAsState(
-                        targetValue = if (isSelected) ClayTextCream else style.activeLabelInk.copy(alpha = 0.85f),
+                        targetValue = when {
+                            isSelected && isDark -> MintGlowInk
+                            isSelected -> PearlClayLight
+                            isDark -> DarkOnSurfaceMuted
+                            else -> LagoonTealDeep.copy(alpha = 0.78f)
+                        },
                         animationSpec = tween(durationMillis = if (a11y.reducedMotion) 0 else 220),
                         label = "clay_orb_icon_${tab.name}"
                     )
@@ -695,7 +710,7 @@ fun KinNestToyBottomDock(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -720,13 +735,15 @@ fun KinNestToyBottomDock(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
+                            // Sculpted 3D ceramic squircle icon tile (inspired by Reference Image 1)
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clayDisc3D(
-                                        surfaceColor = discColor,
-                                        elevation = if (isSelected) 10.dp else 4.dp,
-                                        shadowTint = if (isSelected) style.activeClay else ClayTealShadow,
+                                    .size(42.dp)
+                                    .claymorphic(
+                                        cornerRadius = 15.dp,
+                                        surfaceColor = tileColor,
+                                        elevation = if (isSelected) 9.dp else 3.dp,
+                                        shadowTint = if (isSelected) tileColor else ClayTealShadow,
                                         ledgeDepth = if (isSelected) 3.2.dp else 2.dp
                                     ),
                                 contentAlignment = Alignment.Center
@@ -740,14 +757,18 @@ fun KinNestToyBottomDock(
                             }
                         }
 
-                        ClayTextOnLight(
+                        Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
                             ),
-                            textColor = if (isSelected) style.activeLabelInk else ClayMutedInk,
-                            depthDp = 0.dp,
+                            color = when {
+                                isSelected && isDark -> MintGlowCta
+                                isSelected -> style.activeLabelInk
+                                isDark -> DarkOnSurfaceMuted
+                                else -> ClayMutedInk
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Clip
                         )
@@ -756,7 +777,7 @@ fun KinNestToyBottomDock(
                             modifier = Modifier
                                 .size(width = if (isSelected) 16.dp else 0.dp, height = 3.dp)
                                 .clip(CircleShape)
-                                .background(style.activeClay)
+                                .background(if (isDark) MintGlowCta else style.activeClay)
                         )
                     }
                 }
@@ -770,8 +791,9 @@ fun KinNestNavigationRail(
     selectedTab: WorkspaceTab,
     onSelectTab: (WorkspaceTab) -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     NavigationRail(
-        containerColor = ClayVanillaLight.copy(alpha = 0.96f)
+        containerColor = if (isDark) LagoonGlassSurface.copy(alpha = 0.92f) else PearlClayLight.copy(alpha = 0.95f)
     ) {
         Spacer(modifier = Modifier.height(16.dp))
         WorkspaceTab.entries.forEach { tab ->
@@ -783,13 +805,13 @@ fun KinNestNavigationRail(
                     Icon(
                         imageVector = style.icon,
                         contentDescription = tab.accessibleTitle,
-                        tint = style.activeClay
+                        tint = if (isDark) MintGlowCta else style.activeClay
                     )
                 },
                 label = {
                     Text(
                         text = tab.label,
-                        color = ClayDeepTealInk,
+                        color = if (isDark) DarkOnSurface else LagoonTealInk,
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -807,19 +829,19 @@ private data class TabClayStyle(
 
 private fun tabClayStyle(tab: WorkspaceTab): TabClayStyle = when (tab) {
     WorkspaceTab.HOME -> TabClayStyle(
-        icon = Icons.Rounded.Explore,
-        activeClay = ClayAqua,
-        activeLabelInk = ClayAquaDeep
-    )
-    WorkspaceTab.CALL -> TabClayStyle(
-        icon = Icons.Rounded.Videocam,
-        activeClay = ClayCoral,
-        activeLabelInk = ClayCoralDeep
+        icon = Icons.Rounded.Home,
+        activeClay = LagoonTeal,
+        activeLabelInk = LagoonTealDeep
     )
     WorkspaceTab.PLAY -> TabClayStyle(
         icon = Icons.Rounded.SportsEsports,
-        activeClay = VibrantViolet,
-        activeLabelInk = VibrantVioletDeep
+        activeClay = MintGlowCtaDeep,
+        activeLabelInk = LagoonTealDeep
+    )
+    WorkspaceTab.JAR -> TabClayStyle(
+        icon = Icons.Rounded.AutoAwesome,
+        activeClay = ButtercupGold,
+        activeLabelInk = ButtercupGoldDeep
     )
 }
 

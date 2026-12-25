@@ -2963,7 +2963,7 @@ class KinNestViewModel(application: Application) : AndroidViewModel(application)
                 actor = self,
                 area = "VIDEO",
                 summary = "${_familyUnit.value.shortNameFor(self)} finished a $callLabel call (${mins}m ${secs}s)",
-                targetTabIndex = WorkspaceTab.CALL.index
+                targetTabIndex = WorkspaceTab.HOME.index
             )
         }
         if (snapshot.durationSeconds > 0L) {

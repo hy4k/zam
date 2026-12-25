@@ -27,7 +27,10 @@ sealed interface KinNestRoute {
 }
 
 /**
- * 3 clean, game-focused workspace tabs connected by Holy Moly everywhere!
+ * 3 serene, magical-realism workspace spaces connected by Holy Moly everywhere:
+ * 1. Home — Living Holy Moly 3D diorama, 1-tap family video bubbles, and Today's Family Spark
+ * 2. Play — Real multi-day family games & productive discovery quests with Holy Moly
+ * 3. Jar  — Shared Family Memory Jar & gentle healthy play rhythm
  */
 enum class WorkspaceTab(
     val index: Int,
@@ -36,7 +39,7 @@ enum class WorkspaceTab(
     val accessibleTitle: String,
     val malayalamLabel: String
 ) {
-    HOME(0, "World", "Holy Moly World", "Holy Moly Family World", "ലോകം"),
-    CALL(1, "Video", "Magic Video", "Magic Video & AR Studio", "വീഡിയോ"),
-    PLAY(2, "Play", "Play Arena", "Family Play Arena", "കളി")
+    HOME(0, "Home", "Holy Moly", "Holy Moly Home", "ഹോം"),
+    PLAY(1, "Play", "Family Play", "Family Play", "കളി"),
+    JAR(2, "Jar", "Memory Jar", "Family Memory Jar", "ഓർമ്മകൾ")
 }

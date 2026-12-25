@@ -1,13 +1,16 @@
 package com.example
 
+import com.example.data.model.DailySparkCatalog
 import com.example.data.model.FamilyActivityEvent
 import com.example.data.model.FamilyMemberId
 import com.example.data.model.HolyMolyMemoryState
 import com.example.data.model.PlayTabGame
+import com.example.data.model.SparkLaunchAction
 import com.example.ui.WorkspaceTab
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,15 +19,29 @@ class HolyMolyContinuityTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
-    fun `workspace has exactly three game-focused tabs`() {
+    fun `workspace has exactly three serene tabs Home Play Jar`() {
         val tabs = WorkspaceTab.entries
         assertEquals(3, tabs.size)
         assertEquals(WorkspaceTab.HOME, tabs[0])
-        assertEquals("World", tabs[0].label)
-        assertEquals(WorkspaceTab.CALL, tabs[1])
-        assertEquals("Video", tabs[1].label)
-        assertEquals(WorkspaceTab.PLAY, tabs[2])
-        assertEquals("Play", tabs[2].label)
+        assertEquals("Home", tabs[0].label)
+        assertEquals(WorkspaceTab.PLAY, tabs[1])
+        assertEquals("Play", tabs[1].label)
+        assertEquals(WorkspaceTab.JAR, tabs[2])
+        assertEquals("Jar", tabs[2].label)
+    }
+
+    @Test
+    fun `daily family spark catalog rotates cleanly with single-line prompts`() {
+        val day0 = DailySparkCatalog.sparkForEpochDay(0L)
+        val day1 = DailySparkCatalog.sparkForEpochDay(1L)
+        val wrapped = DailySparkCatalog.sparkForEpochDay(DailySparkCatalog.sparks.size.toLong())
+
+        assertNotEquals(day0, day1)
+        assertEquals(day0, wrapped)
+        assertTrue(DailySparkCatalog.sparks.all { it.title.isNotBlank() && it.prompt.isNotBlank() && !it.prompt.contains("\n") })
+        assertTrue(DailySparkCatalog.sparks.map { it.action }.toSet().containsAll(
+            setOf(SparkLaunchAction.HOLY_MOLY_VIDEO, SparkLaunchAction.FAMILY_PLAY, SparkLaunchAction.FAMILY_VIDEO_CALL)
+        ))
     }
 
     @Test

@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,76 +25,97 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.DailySparkCatalog
 import com.example.data.model.FamilyMemberId
 import com.example.data.model.FamilyUnit
 import com.example.data.model.HolyMolyIslandState
+import com.example.data.model.HolyMolyLiveUiState
+import com.example.data.model.HolyMolyMemoryState
+import com.example.data.model.HolyMolyVoiceStatus
 import com.example.data.model.IslandFireworkEvent
 import com.example.data.model.IslandToyType
 import com.example.data.model.MemberPresenceStatus
 import com.example.data.model.PresenceAvailability
+import com.example.data.model.SparkLaunchAction
 import com.example.data.model.UserSessionState
 import com.example.data.model.statusColor
-import com.example.ui.components.ClayCircleButton
-import com.example.ui.components.ClayTextOnLight
-import com.example.ui.components.HolyMolyIslandCanvas
-import com.example.ui.components.IslandToyChestDialog
-import com.example.ui.components.Text3D
-import com.example.ui.game.ArcadeAudioEngine
-import com.example.ui.theme.ClayCocoaInk
-import com.example.ui.theme.ClayDeepTealInk
-import com.example.ui.theme.ClayMutedInk
-import com.example.ui.theme.ClayTextCream
+import com.example.ui.components.FamilyMemberAvatar
+import com.example.ui.theme.ButtercupGold
+import com.example.ui.theme.ButtercupGoldDeep
+import com.example.ui.theme.ButtercupGoldLight
+import com.example.ui.theme.ClayCoral
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceMuted
+import com.example.ui.theme.LagoonGlassRim
+import com.example.ui.theme.LagoonGlassSurface
+import com.example.ui.theme.LagoonMutedInk
+import com.example.ui.theme.LagoonNightBottom
+import com.example.ui.theme.LagoonNightMid
+import com.example.ui.theme.LagoonNightTop
+import com.example.ui.theme.LagoonTeal
+import com.example.ui.theme.LagoonTealDeep
+import com.example.ui.theme.LagoonTealInk
+import com.example.ui.theme.LagoonTealLight
 import com.example.ui.theme.LocalKinNestAccessibility
-import com.example.ui.theme.XmasCranberry
-import com.example.ui.theme.XmasCranberryDeep
-import com.example.ui.theme.XmasGoldGlow
-import com.example.ui.theme.XmasGoldWarm
-import com.example.ui.theme.XmasNightHorizon
-import com.example.ui.theme.XmasNightMid
-import com.example.ui.theme.XmasNightTop
-import com.example.ui.theme.XmasPineBright
-import com.example.ui.theme.XmasPineDeep
-import com.example.ui.theme.XmasPineMid
-import com.example.ui.theme.XmasSnowMid
-import com.example.ui.theme.XmasSnowWhite
+import com.example.ui.theme.MeadowBokehTop
+import com.example.ui.theme.MeadowLeafBright
+import com.example.ui.theme.MeadowMossDeep
+import com.example.ui.theme.MeadowMossMid
+import com.example.ui.theme.MintGlowCta
+import com.example.ui.theme.MintGlowCtaDeep
+import com.example.ui.theme.MintGlowInk
+import com.example.ui.theme.PearlClayLight
+import com.example.ui.theme.PearlClaySurface
+import com.example.ui.theme.SeafoamShadowTint
+import com.example.ui.theme.clayDisc3D
+import com.example.ui.theme.clayPressScale
 import com.example.ui.theme.claymorphic
+import com.example.ui.theme.magicalGlass
+import com.example.ui.theme.pearlClay3D
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
- * Page 1 — Holy Moly Winter Wonderland!
- * Animated Christmas landing world synced across Mithun, Mafitha, and Zayn Adam:
- * - Live presence cards + 1-tap self status switcher + golden Settings button
- * - Full-screen animated Christmas Winter Wonderland (snowfall, aurora, cabin, glowing tree, Santa sleigh)
- * - Tap-anywhere synchronized holiday starburst fireworks
- * - 1-tap family voice calling & Holy Moly live buddy chat
- * - Shared Family Stars & unlockable interactive Winter Toys!
+ * Tab 1 — Holy Moly Home (Serene 3D Magical-Realism Hub):
+ * - Top: 1-tap Family Video Call face bubbles + sculpted 3D Settings squircle
+ * - Center (Hero): Living Holy Moly in a miniature 3D botanical/lagoon diorama + frosted "Tap to Talk"
+ * - Bottom: ONE single sculpted Pearl-Clay card for Today's Family Spark
  */
 @Composable
 fun HomeTreehouseScreen(
@@ -109,501 +134,698 @@ fun HomeTreehouseScreen(
     onOpenHolyMolyBuddy: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPlay: () -> Unit = {},
-    familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
+    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
+    memoryState: HolyMolyMemoryState = HolyMolyMemoryState(),
+    liveUiState: HolyMolyLiveUiState = HolyMolyLiveUiState(),
+    onStartIndividualVideoCall: (FamilyMemberId) -> Unit = onStartIndividualVoiceCall,
+    onStartGroupVideoCall: () -> Unit = onStartGroupVoiceCall,
+    onOpenHolyMolyVideo: () -> Unit = onOpenHolyMolyBuddy,
+    onOpenJar: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     val a11y = LocalKinNestAccessibility.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     val selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN
-    val selfPresence = memberPresence[selfMember]
-    val selfAvailability = selfPresence?.availability ?: PresenceAvailability.OFFLINE
+    val otherMembers = remember(familyUnit.activeSlots, selfMember) {
+        familyUnit.activeSlots.filter { it != selfMember }
+    }
+    val profileBySlot = remember(profiles) {
+        profiles.associateBy { it.memberId }
+    }
+    val todaySpark = remember { DailySparkCatalog.todaySpark() }
 
-    var showStatusPicker by remember { mutableStateOf(false) }
-    var showToyChestDialog by remember { mutableStateOf(false) }
-    var fireworkStep by remember { mutableIntStateOf(0) }
+    val isVoiceLive = liveUiState.status == HolyMolyVoiceStatus.CONNECTING ||
+        liveUiState.status == HolyMolyVoiceStatus.LISTENING ||
+        liveUiState.status == HolyMolyVoiceStatus.SPEAKING ||
+        liveUiState.status == HolyMolyVoiceStatus.THINKING
+
+    val whisperLine = remember(memoryState.activityLog, liveUiState, selfMember, familyUnit) {
+        when {
+            liveUiState.status == HolyMolyVoiceStatus.SPEAKING && liveUiState.liveModelTranscript.isNotBlank() ->
+                liveUiState.liveModelTranscript
+            isVoiceLive -> "Holy Moly is listening…"
+            memoryState.activityLog.isNotEmpty() -> memoryState.activityLog.last().summary
+            else -> "Hi ${familyUnit.shortNameFor(selfMember)}! Ready to play?"
+        }
+    }
 
     LaunchedEffect(Unit) {
         onRequestIslandSync()
     }
 
-    // Play a festive chime when a live toy is triggered on ANY family phone
-    LaunchedEffect(islandState.lastToyTriggerId) {
-        if (islandState.lastToyTriggerId > 0L) {
-            when (islandState.lastToyTriggered) {
-                IslandToyType.CONFETTI_VOLCANO -> ArcadeAudioEngine.playVictoryFanfare()
-                IslandToyType.SPACE_ROCKET -> ArcadeAudioEngine.playSuperGem()
-                IslandToyType.LAGOON_SUBMARINE -> ArcadeAudioEngine.playHeartPickup()
-                IslandToyType.LIGHTHOUSE_BEAM -> ArcadeAudioEngine.playStarCatch(3)
-                IslandToyType.RAINBOW_BRIDGE -> ArcadeAudioEngine.playStarCatch(6)
-                null -> Unit
-            }
-        }
-    }
-
-    // Play a soft sparkle pop when a synchronized sky firework arrives
-    LaunchedEffect(latestIslandFirework?.eventId) {
-        if (latestIslandFirework != null) {
-            ArcadeAudioEngine.playStarCatch(combo = (latestIslandFirework.colorSeed % 5) + 1)
-        }
-    }
-
-    val canUnlockAnyToy = IslandToyType.entries.any { toy ->
-        toy !in islandState.unlockedToys && islandState.familyStars >= toy.starCost
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        XmasNightTop.copy(alpha = 0.94f),
-                        XmasNightMid.copy(alpha = 0.92f),
-                        XmasNightHorizon.copy(alpha = 0.88f)
-                    )
-                )
-            )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Top Bar: Live Family Presence Cards (Mithun, Mafitha, Zayn, Moly) + Festive Gold Settings Gear
+        // 1. TOP BAR: 1-Tap Family Video Call Bubbles + Sculpted 3D Settings Squircle
         Row(
             modifier = Modifier
                 .widthIn(max = 560.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp),
+                .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                familyUnit.activeSlots.forEach { member ->
+                otherMembers.take(4).forEach { member ->
                     val status = memberPresence[member] ?: MemberPresenceStatus(member)
-                    val availability = status.availability
-                    val dotColor = availability.statusColor()
-                    val isSelf = member == selfMember
-                    val shortName = familyUnit.shortNameFor(member)
-                    val statusText = status.shortBadgeLabel()
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1f)
-                            .claymorphic(
-                                cornerRadius = 18.dp,
-                                surfaceColor = if (isSelf) XmasSnowWhite else XmasSnowMid,
-                                elevation = 7.dp,
-                                ledgeDepth = 3.dp
-                            )
-                            .then(
-                                if (isSelf) {
-                                    Modifier.clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showStatusPicker = !showStatusPicker
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(horizontal = 4.dp, vertical = 5.dp)
-                            .testTag("presence_card_${member.name.lowercase()}")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.5.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor)
-                                    .border(1.dp, XmasSnowWhite, CircleShape)
-                            )
-                            ClayTextOnLight(
-                                text = shortName,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.5.sp
-                                ),
-                                textColor = if (isSelf) ClayDeepTealInk else ClayCocoaInk,
-                                depthDp = 0.6.dp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    val profile = profileBySlot[member.name]
+                    FamilyCallBubble(
+                        member = member,
+                        shortName = familyUnit.shortNameFor(member),
+                        avatarUrl = profile?.customPhotoUri,
+                        dotColor = status.availability.statusColor(),
+                        isDark = isDark,
+                        reducedMotion = a11y.reducedMotion,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onStartIndividualVideoCall(member)
                         }
-                        ClayTextOnLight(
-                            text = if (isSelf) "$statusText ▾" else statusText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 9.sp
-                            ),
-                            textColor = when (availability) {
-                                PresenceAvailability.ONLINE -> XmasPineMid
-                                PresenceAvailability.AWAY -> XmasGoldWarm
-                                PresenceAvailability.BUSY -> XmasCranberryDeep
-                                PresenceAvailability.OFFLINE -> ClayMutedInk
-                            },
-                            depthDp = 0.4.dp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    )
                 }
 
-                // 4th Family Member Card: Holy Moly (Festive Cranberry Red — tap to talk live!)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .claymorphic(
-                            cornerRadius = 18.dp,
-                            surfaceColor = XmasCranberry,
-                            elevation = 8.dp,
-                            ledgeDepth = 3.dp
-                        )
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onOpenHolyMolyBuddy()
+                if (otherMembers.size >= 2) {
+                    FamilyGroupCallBubble(
+                        isDark = isDark,
+                        reducedMotion = a11y.reducedMotion,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onStartGroupVideoCall()
                         }
-                        .padding(horizontal = 4.dp, vertical = 5.dp)
-                        .testTag("presence_card_holy_moly")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.5.dp)
-                                .clip(CircleShape)
-                                .background(XmasGoldGlow)
-                                .border(1.dp, XmasSnowWhite, CircleShape)
-                        )
-                        Text(
-                            text = "Moly",
-                            color = ClayTextCream,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = "Talk ✨",
-                        color = XmasGoldGlow,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 9.sp,
-                        maxLines = 1
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
-            ClayCircleButton(
-                icon = Icons.Rounded.Settings,
-                contentDescription = "Open settings and profile editor",
-                clayColor = XmasGoldWarm,
-                iconTint = ClayTextCream,
-                size = 48.dp,
-                testTag = "home_settings_button",
-                onClick = onOpenSettings
-            )
-        }
-
-        // Expandable 1-Tap Self Status Switcher (Online / Away / Busy)
-        AnimatedVisibility(
-            visible = showStatusPicker,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            Row(
+            // Sculpted 3D Pearl-Clay Settings Squircle
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 2.dp, start = 2.dp, end = 2.dp)
-                    .claymorphic(
-                        cornerRadius = 20.dp,
-                        surfaceColor = XmasSnowWhite,
+                    .size(46.dp)
+                    .clayPressScale(reducedMotion = a11y.reducedMotion)
+                    .pearlClay3D(
+                        cornerRadius = 16.dp,
+                        darkMode = isDark,
+                        surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
                         elevation = 8.dp,
-                        ledgeDepth = 3.5.dp
+                        ledgeDepth = 3.dp
                     )
-                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                    .testTag("presence_status_picker_bar"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenSettings()
+                    }
+                    .testTag("home_settings_button"),
+                contentAlignment = Alignment.Center
             ) {
-                listOf(
-                    PresenceAvailability.ONLINE,
-                    PresenceAvailability.AWAY,
-                    PresenceAvailability.BUSY
-                ).forEach { option ->
-                    val selected = selfAvailability == option
-                    val pillColor = when {
-                        selected && option == PresenceAvailability.ONLINE -> XmasPineBright
-                        selected && option == PresenceAvailability.AWAY -> XmasGoldWarm
-                        selected && option == PresenceAvailability.BUSY -> XmasCranberry
-                        else -> XmasSnowMid
-                    }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .claymorphic(
-                                cornerRadius = 15.dp,
-                                surfaceColor = pillColor,
-                                elevation = if (selected) 7.dp else 4.dp,
-                                ledgeDepth = if (selected) 3.dp else 2.dp
-                            )
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectPresenceStatus(option)
-                                showStatusPicker = false
-                            }
-                            .padding(horizontal = 8.dp, vertical = 7.dp)
-                            .testTag("set_status_${option.name.lowercase()}"),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) ClayTextCream else option.statusColor())
-                                .border(1.dp, XmasSnowWhite, CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        if (selected) {
-                            Text3D(
-                                text = option.label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 11.5.sp
-                                ),
-                                depthDp = 1.dp
-                            )
-                        } else {
-                            ClayTextOnLight(
-                                text = option.label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 11.5.sp
-                                ),
-                                textColor = ClayDeepTealInk,
-                                depthDp = 0.6.dp
-                            )
-                        }
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Family settings",
+                    tint = if (isDark) LagoonGlassRim else LagoonTealDeep,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 2. Centerpiece Living Animated Christmas Winter Wonderland!
-        HolyMolyIslandCanvas(
-            selfMember = selfMember,
-            islandState = islandState,
-            latestFirework = latestIslandFirework,
-            profiles = profiles,
-            memberPresence = memberPresence,
+        // 2. CENTER HERO (~62% of screen): Living 3D Magical-Realism Holy Moly Diorama
+        HolyMolyDioramaHero(
+            whisperLine = whisperLine,
+            isVoiceLive = isVoiceLive,
+            isDark = isDark,
             reducedMotion = a11y.reducedMotion,
-            onTapSkyFirework = onLaunchIslandFirework,
-            onTapIslandToy = { toy ->
-                onTriggerIslandToy(toy)
+            onTapHolyMoly = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenHolyMolyBuddy()
             },
-            onStartIndividualVoiceCall = onStartIndividualVoiceCall,
-            onStartGroupVoiceCall = onStartGroupVoiceCall,
-            onTapHolyMolyBuddy = onOpenHolyMolyBuddy,
-            familyUnit = familyUnit,
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .weight(1f)
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 3. Festive Christmas Action Dock: Shared Stars + Holiday Sparkle Sky + Winter Toy Chest
-        Row(
+        // 3. BOTTOM CARD: ONE Single Sculpted Pearl-Clay Card — Today's Family Spark
+        TodayFamilySparkCard(
+            dayNumber = todaySpark.dayNumber,
+            title = todaySpark.title,
+            prompt = todaySpark.prompt,
+            badgeEmoji = todaySpark.badgeEmoji,
+            isDark = isDark,
+            reducedMotion = a11y.reducedMotion,
+            onStartSpark = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                when (todaySpark.action) {
+                    SparkLaunchAction.HOLY_MOLY_VIDEO -> onOpenHolyMolyVideo()
+                    SparkLaunchAction.HOLY_MOLY_VOICE -> onOpenHolyMolyBuddy()
+                    SparkLaunchAction.FAMILY_PLAY -> onOpenPlay()
+                    SparkLaunchAction.FAMILY_VIDEO_CALL -> onStartGroupVideoCall()
+                }
+            },
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Shared Family Stars Pill (tapping opens Winter Toy Chest)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+        )
+    }
+}
+
+@Composable
+private fun FamilyCallBubble(
+    member: FamilyMemberId,
+    shortName: String,
+    avatarUrl: String?,
+    dotColor: Color,
+    isDark: Boolean,
+    reducedMotion: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier
+            .clayPressScale(reducedMotion = reducedMotion)
+            .clickable(onClick = onClick)
+            .testTag("home_call_bubble_${member.name.lowercase()}")
+    ) {
+        Box(modifier = Modifier.size(52.dp)) {
+            Box(
                 modifier = Modifier
-                    .height(52.dp)
-                    .claymorphic(
-                        cornerRadius = 18.dp,
-                        surfaceColor = XmasSnowWhite,
-                        elevation = 7.dp,
-                        ledgeDepth = 3.dp
+                    .size(48.dp)
+                    .align(Alignment.Center)
+                    .clayDisc3D(
+                        surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                        elevation = 6.dp,
+                        shadowTint = SeafoamShadowTint,
+                        ledgeDepth = 2.5.dp
                     )
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        showToyChestDialog = true
-                    }
-                    .padding(horizontal = 12.dp)
-                    .testTag("island_star_counter")
+                    .padding(3.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = "Shared family stars",
-                    tint = XmasGoldWarm,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "${islandState.familyStars}",
-                    color = XmasPineDeep,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 15.sp
+                FamilyMemberAvatar(
+                    member = member,
+                    customPhotoUri = avatarUrl,
+                    size = 42.dp,
+                    showBadge = false
                 )
             }
 
-            // Primary Festive Action: Launch Synchronized Holiday Starburst in the Night Sky!
+            // Online dot (top-right)
+            Box(
+                modifier = Modifier
+                    .size(11.dp)
+                    .align(Alignment.TopEnd)
+                    .clip(CircleShape)
+                    .background(dotColor)
+                    .border(1.8.dp, if (isDark) LagoonNightTop else PearlClayLight, CircleShape)
+            )
+
+            // Subtle 1-tap video call badge (bottom-right)
+            Box(
+                modifier = Modifier
+                    .size(19.dp)
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(if (isDark) MintGlowCta else ClayCoral)
+                    .border(1.6.dp, if (isDark) LagoonNightTop else PearlClayLight, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = "Video call $shortName",
+                    tint = if (isDark) MintGlowInk else PearlClayLight,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        }
+
+        Text(
+            text = shortName,
+            color = if (isDark) DarkOnSurface else LagoonTealInk,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun FamilyGroupCallBubble(
+    isDark: Boolean,
+    reducedMotion: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier
+            .clayPressScale(reducedMotion = reducedMotion)
+            .clickable(onClick = onClick)
+            .testTag("home_call_bubble_all")
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .padding(2.dp)
+                .clayDisc3D(
+                    surfaceColor = if (isDark) MintGlowCta else LagoonTeal,
+                    elevation = 7.dp,
+                    shadowTint = SeafoamShadowTint,
+                    ledgeDepth = 2.8.dp
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Groups,
+                contentDescription = "Call whole family",
+                tint = if (isDark) MintGlowInk else PearlClayLight,
+                modifier = Modifier.size(23.dp)
+            )
+        }
+        Text(
+            text = "All",
+            color = if (isDark) DarkOnSurface else LagoonTealInk,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * 3D Magical-Realism Diorama Stage for Holy Moly:
+ * Blends Ref 1's coastal serenity, Ref 2's lush miniature sunlit botanical depth-of-field,
+ * and Ref 3's twilight lagoon luminescence & frosted glass "Tap to Talk" pill.
+ */
+@Composable
+private fun HolyMolyDioramaHero(
+    whisperLine: String,
+    isVoiceLive: Boolean,
+    isDark: Boolean,
+    reducedMotion: Boolean,
+    onTapHolyMoly: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "holy_moly_diorama")
+    val floatPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = if (reducedMotion) 0f else (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "diorama_float"
+    )
+    val auraPulse by infinite.animateFloat(
+        initialValue = 0.96f,
+        targetValue = if (reducedMotion) 1f else 1.05f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "diorama_aura"
+    )
+
+    val bobOffsetDp = if (reducedMotion) 0f else sin(floatPhase) * 6f
+
+    Box(
+        modifier = modifier
+            .magicalGlass(
+                cornerRadius = 34.dp,
+                darkMode = isDark,
+                tintColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                surfaceAlpha = if (isDark) 0.56f else 0.72f,
+                elevation = 16.dp
+            )
+            .clickable(onClick = onTapHolyMoly)
+            .testTag("home_holy_moly_hero"),
+        contentAlignment = Alignment.Center
+    ) {
+        // Living Miniature 3D Botanical / Lagoon Diorama Canvas (Ref 2 + Ref 3)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+
+            // Sky / Twilight Atmospheric Gradient
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = if (isDark) {
+                        listOf(
+                            LagoonNightTop,
+                            LagoonNightMid,
+                            Color(0xFF0E4952),
+                            Color(0xFF145C56)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFFE7F6F7),
+                            Color(0xFFCDE9E8),
+                            Color(0xFFBCE3C6),
+                            Color(0xFF9AD48E)
+                        )
+                    }
+                )
+            )
+
+            // Celestial Sun / Luminous Emerald Moon Halo (Ref 3)
+            val orbCenter = Offset(w * 0.50f, h * 0.36f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        if (isDark) MintGlowCta.copy(alpha = 0.30f) else ButtercupGoldLight.copy(alpha = 0.55f),
+                        if (isDark) LagoonTeal.copy(alpha = 0.14f) else PearlClayLight.copy(alpha = 0.25f),
+                        Color.Transparent
+                    ),
+                    center = orbCenter,
+                    radius = w * 0.54f * auraPulse
+                ),
+                center = orbCenter,
+                radius = w * 0.54f * auraPulse
+            )
+
+            // Soft Shallow-Depth-of-Field Bokeh Foliage Behind Holy Moly (Ref 2)
+            val bokehSpots = listOf(
+                Triple(Offset(w * 0.18f, h * 0.62f), w * 0.26f, if (isDark) LagoonTeal.copy(alpha = 0.22f) else MeadowLeafBright.copy(alpha = 0.26f)),
+                Triple(Offset(w * 0.84f, h * 0.60f), w * 0.28f, if (isDark) MintGlowCta.copy(alpha = 0.18f) else MeadowBokehTop.copy(alpha = 0.24f)),
+                Triple(Offset(w * 0.50f, h * 0.72f), w * 0.44f, if (isDark) Color(0xFF1A6B62).copy(alpha = 0.26f) else MeadowLeafBright.copy(alpha = 0.32f))
+            )
+            bokehSpots.forEach { (center, radius, color) ->
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(color, Color.Transparent),
+                        center = center,
+                        radius = radius
+                    ),
+                    center = center,
+                    radius = radius
+                )
+            }
+
+            // Back Miniature Botanical Hill
+            val backHill = Path().apply {
+                moveTo(0f, h * 0.76f)
+                quadraticTo(w * 0.28f, h * 0.63f, w * 0.56f, h * 0.72f)
+                quadraticTo(w * 0.80f, h * 0.79f, w, h * 0.68f)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            drawPath(
+                path = backHill,
+                brush = Brush.verticalGradient(
+                    colors = if (isDark) {
+                        listOf(Color(0xFF155B57), Color(0xFF0A343A))
+                    } else {
+                        listOf(MeadowBokehTop.copy(alpha = 0.82f), MeadowMossMid)
+                    },
+                    startY = h * 0.62f,
+                    endY = h
+                )
+            )
+
+            // Front Miniature Lush Moss Meadow (Ref 2)
+            val frontHill = Path().apply {
+                moveTo(0f, h * 0.82f)
+                quadraticTo(w * 0.50f, h * 0.72f, w, h * 0.83f)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            drawPath(
+                path = frontHill,
+                brush = Brush.verticalGradient(
+                    colors = if (isDark) {
+                        listOf(Color(0xFF1E7068), Color(0xFF092A30))
+                    } else {
+                        listOf(MeadowLeafBright, MeadowMossMid, MeadowMossDeep)
+                    },
+                    startY = h * 0.72f,
+                    endY = h
+                )
+            )
+
+            // Subtle Floating Firefly / Sunlight Motes
+            val moteCoords = listOf(
+                Triple(0.18f, 0.22f, 0f),
+                Triple(0.82f, 0.20f, 1.4f),
+                Triple(0.24f, 0.48f, 2.6f),
+                Triple(0.78f, 0.44f, 3.8f),
+                Triple(0.36f, 0.16f, 4.9f),
+                Triple(0.66f, 0.18f, 5.5f)
+            )
+            moteCoords.forEach { (fx, fy, phaseShift) ->
+                val driftY = if (reducedMotion) 0f else sin(floatPhase + phaseShift) * 7.dp.toPx()
+                val glowAlpha = if (reducedMotion) 0.55f else 0.40f + 0.35f * ((sin(floatPhase + phaseShift) + 1f) * 0.5f)
+                val center = Offset(w * fx, h * fy + driftY)
+                drawCircle(
+                    color = (if (isDark) MintGlowCta else ButtercupGoldLight).copy(alpha = glowAlpha * 0.45f),
+                    radius = 7.dp.toPx(),
+                    center = center
+                )
+                drawCircle(
+                    color = PearlClayLight.copy(alpha = glowAlpha),
+                    radius = 2.6.dp.toPx(),
+                    center = center
+                )
+            }
+        }
+
+        // Foreground Content: Title + Floating 3D Holy Moly + Luminous "Tap to Talk" Pill
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Subtle Brand Title Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(52.dp)
-                    .claymorphic(
-                        cornerRadius = 18.dp,
-                        surfaceColor = XmasCranberry,
-                        elevation = 9.dp,
-                        ledgeDepth = 3.5.dp
+                    .magicalGlass(
+                        cornerRadius = 20.dp,
+                        darkMode = isDark,
+                        surfaceAlpha = if (isDark) 0.62f else 0.76f,
+                        elevation = 4.dp
                     )
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val skySpots = listOf(
-                            0.28f to 0.24f,
-                            0.52f to 0.20f,
-                            0.72f to 0.26f,
-                            0.40f to 0.30f,
-                            0.64f to 0.18f
-                        )
-                        val (fx, fy) = skySpots[fireworkStep % skySpots.size]
-                        fireworkStep++
-                        onLaunchIslandFirework(fx, fy)
-                    }
-                    .padding(horizontal = 12.dp)
-                    .testTag("island_holiday_firework_button")
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = "Launch holiday sparkle fireworks in the starry sky",
-                    tint = XmasGoldGlow,
-                    modifier = Modifier.size(21.dp)
+                    contentDescription = null,
+                    tint = if (isDark) MintGlowCta else ButtercupGoldDeep,
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text3D(
-                    text = "Sparkle Sky",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Black,
-                        fontSize = 14.sp
-                    ),
-                    depthDp = 1.dp
+                Text(
+                    text = "Holy Moly",
+                    color = if (isDark) DarkOnSurface else LagoonTealInk,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp,
+                    maxLines = 1
                 )
             }
 
-            // Winter Toy Chest Button (Evergreen Pine — lights up when a toy is affordable!)
+            // Floating 3D Sculpted Holy Moly Portrait Medallion
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .height(52.dp)
-                    .claymorphic(
-                        cornerRadius = 18.dp,
-                        surfaceColor = if (canUnlockAnyToy) XmasPineBright else XmasPineMid,
-                        elevation = 8.dp,
-                        ledgeDepth = 3.dp
-                    )
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        showToyChestDialog = true
+                    .graphicsLayer {
+                        translationY = bobOffsetDp
+                        scaleX = if (isVoiceLive) auraPulse else 1f
+                        scaleY = if (isVoiceLive) auraPulse else 1f
                     }
-                    .padding(horizontal = 10.dp)
-                    .testTag("island_toy_chest_button")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                // Soft Ground Shadow Ellipse
+                Box(
+                    modifier = Modifier
+                        .size(width = 128.dp, height = 22.dp)
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer { translationY = 18f }
+                        .clip(CircleShape)
+                        .background(Color(0x330A3038))
+                )
+
+                // Luminous Pearl-Rim Medallion around Holy Moly
+                Box(
+                    modifier = Modifier
+                        .size(182.dp)
+                        .clayDisc3D(
+                            surfaceColor = if (isVoiceLive) MintGlowCta else if (isDark) LagoonGlassSurface else PearlClayLight,
+                            elevation = 16.dp,
+                            shadowTint = if (isDark) MintGlowCta else SeafoamShadowTint,
+                            ledgeDepth = 4.5.dp
+                        )
+                        .padding(7.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CardGiftcard,
-                        contentDescription = "Open winter toy chest",
-                        tint = XmasGoldGlow,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (canUnlockAnyToy) "Gifts!" else "${islandState.unlockedToys.size}/${IslandToyType.entries.size}",
-                        color = ClayTextCream,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 12.sp,
-                        maxLines = 1
+                    Image(
+                        painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                        contentDescription = "Talk to Holy Moly",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .border(
+                                width = 2.dp,
+                                color = if (isDark) LagoonGlassRim.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.92f),
+                                shape = CircleShape
+                            )
                     )
                 }
             }
 
-            // 1-tap Bridge to Play Arena
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .height(52.dp)
-                    .claymorphic(
-                        cornerRadius = 18.dp,
-                        surfaceColor = XmasGoldWarm,
-                        elevation = 8.dp,
-                        ledgeDepth = 3.dp
-                    )
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenPlay()
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("island_open_play_button")
+            // Frosted Glass "Tap to Talk" Pill + 1-Line Continuity Whisper
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .clayPressScale(reducedMotion = reducedMotion)
+                        .claymorphic(
+                            cornerRadius = 26.dp,
+                            surfaceColor = if (isVoiceLive) MintGlowCta else if (isDark) MintGlowCta else PearlClayLight,
+                            elevation = 10.dp,
+                            shadowTint = if (isDark) MintGlowCta else SeafoamShadowTint,
+                            ledgeDepth = 3.5.dp
+                        )
+                        .clickable(onClick = onTapHolyMoly)
+                        .padding(horizontal = 22.dp, vertical = 11.dp)
+                        .testTag("home_tap_to_talk_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SportsEsports,
-                        contentDescription = "Open Play Arena",
-                        tint = ClayTextCream,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = if (isDark || isVoiceLive) MintGlowInk else LagoonTealDeep,
+                        modifier = Modifier.size(19.dp)
                     )
                     Text(
-                        text = "Play",
-                        color = ClayTextCream,
+                        text = if (isVoiceLive) "Listening…" else "Tap to Talk",
+                        color = if (isDark || isVoiceLive) MintGlowInk else LagoonTealInk,
                         fontWeight = FontWeight.Black,
-                        fontSize = 12.sp,
+                        fontSize = 15.sp,
                         maxLines = 1
                     )
                 }
+
+                Text(
+                    text = whisperLine,
+                    color = PearlClayLight.copy(alpha = 0.94f),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x45042429))
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                )
             }
         }
     }
+}
 
-    // Shared Winter Toy Chest Dialog
-    if (showToyChestDialog) {
-        IslandToyChestDialog(
-            islandState = islandState,
-            onDismiss = { showToyChestDialog = false },
-            onUnlockToy = { toy ->
-                ArcadeAudioEngine.playVictoryFanfare()
-                onUnlockIslandToy(toy)
-            },
-            onTriggerToy = { toy ->
-                onTriggerIslandToy(toy)
-            }
-        )
+/**
+ * Single Calm Pearl-Clay Card at Bottom of Home: Today's Family Spark.
+ */
+@Composable
+private fun TodayFamilySparkCard(
+    dayNumber: Int,
+    title: String,
+    prompt: String,
+    badgeEmoji: String,
+    isDark: Boolean,
+    reducedMotion: Boolean,
+    onStartSpark: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .pearlClay3D(
+                cornerRadius = 26.dp,
+                darkMode = isDark,
+                surfaceColor = if (isDark) LagoonGlassSurface else PearlClaySurface,
+                elevation = 10.dp,
+                ledgeDepth = 3.8.dp
+            )
+            .clickable(onClick = onStartSpark)
+            .padding(horizontal = 14.dp, vertical = 13.dp)
+            .testTag("home_today_spark_card"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Sculpted 3D Golden Spark Tile
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .claymorphic(
+                    cornerRadius = 16.dp,
+                    surfaceColor = ButtercupGold,
+                    elevation = 6.dp,
+                    shadowTint = ButtercupGoldDeep,
+                    ledgeDepth = 3.dp
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Star,
+                contentDescription = badgeEmoji,
+                tint = PearlClayLight,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "Today's Spark • $title",
+                color = if (isDark) DarkOnSurface else LagoonTealInk,
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Day $dayNumber • $prompt",
+                color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Glowing Mint-Aqua "Start" CTA Pill (Reference Image 3)
+        Box(
+            modifier = Modifier
+                .clayPressScale(reducedMotion = reducedMotion)
+                .claymorphic(
+                    cornerRadius = 20.dp,
+                    surfaceColor = MintGlowCta,
+                    elevation = 8.dp,
+                    shadowTint = MintGlowCtaDeep,
+                    ledgeDepth = 3.dp
+                )
+                .clickable(onClick = onStartSpark)
+                .padding(horizontal = 16.dp, vertical = 9.dp)
+                .testTag("home_today_spark_start"),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Start",
+                color = MintGlowInk,
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp,
+                maxLines = 1
+            )
+        }
     }
 }

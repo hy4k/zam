@@ -88,6 +88,85 @@ fun Modifier.liquidGlass(
 }
 
 /**
+ * Magical-Realism Luminous Frosted Glass Surface (inspired by Reference Image 3):
+ * Translucent coastal/twilight glass with a soft glowing aqua-white specular rim border
+ * and serene atmospheric elevation.
+ */
+fun Modifier.magicalGlass(
+    cornerRadius: Dp = 28.dp,
+    darkMode: Boolean = false,
+    tintColor: Color = if (darkMode) LagoonGlassSurface else PearlClayLight,
+    surfaceAlpha: Float = if (darkMode) 0.72f else 0.84f,
+    elevation: Dp = 14.dp
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius)
+    val rimTop = if (darkMode) LagoonGlassRim.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.96f)
+    val rimMid = if (darkMode) LagoonTealLight.copy(alpha = 0.28f) else LagoonTealLight.copy(alpha = 0.36f)
+    val rimBottom = if (darkMode) LagoonTeal.copy(alpha = 0.40f) else PearlClayBevel.copy(alpha = 0.55f)
+    val shadowCol = if (darkMode) Color(0xFF021216) else SeafoamShadowTint
+    val topGlaze = lerp(tintColor, if (darkMode) LagoonGlassRim else Color.White, if (darkMode) 0.16f else 0.42f)
+        .copy(alpha = (surfaceAlpha + 0.08f).coerceAtMost(0.95f))
+    val bottomGlaze = lerp(tintColor, shadowCol, if (darkMode) 0.18f else 0.05f)
+        .copy(alpha = (surfaceAlpha - 0.06f).coerceAtLeast(0.45f))
+
+    return this
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            clip = false,
+            ambientColor = shadowCol.copy(alpha = if (darkMode) 0.36f else 0.18f),
+            spotColor = shadowCol.copy(alpha = if (darkMode) 0.44f else 0.24f)
+        )
+        .clip(shape)
+        .background(
+            brush = Brush.verticalGradient(listOf(topGlaze, bottomGlaze))
+        )
+        .drawWithContent {
+            drawContent()
+            if (size.width <= 2f || size.height <= 2f) return@drawWithContent
+            val cr = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(rimTop, rimMid, rimBottom),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
+                ),
+                cornerRadius = CornerRadius(cr, cr),
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+        }
+}
+
+/**
+ * Sculpted 3D Pearl-Ivory Ceramic Clay Tile (inspired by Reference Image 1):
+ * Creamy matte-gloss pearl surface with soft upper-left specular catchlight and
+ * tactile rounded clay thickness lip. Automatically adapts to translucent lagoon glass in dark mode.
+ */
+fun Modifier.pearlClay3D(
+    cornerRadius: Dp = 28.dp,
+    darkMode: Boolean = false,
+    surfaceColor: Color = if (darkMode) LagoonGlassSurface else PearlClaySurface,
+    elevation: Dp = 12.dp,
+    ledgeDepth: Dp = 4.dp
+): Modifier = if (darkMode) {
+    magicalGlass(
+        cornerRadius = cornerRadius,
+        darkMode = true,
+        tintColor = surfaceColor,
+        surfaceAlpha = 0.76f,
+        elevation = elevation
+    )
+} else {
+    claymorphic(
+        cornerRadius = cornerRadius,
+        surfaceColor = surfaceColor,
+        elevation = elevation,
+        shadowTint = SeafoamShadowTint,
+        ledgeDepth = ledgeDepth
+    )
+}
+
+/**
  * VIBRANT 3D CLAY TOY-BLOCK MORPHISM (100% Pure Compose GPU brushes):
  * Matches the plush, saturated 3D rounded tiles in the attached reference images:
  *  - Colored ambient glow shadow tinted naturally by `surfaceColor`

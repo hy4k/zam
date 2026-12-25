@@ -72,7 +72,7 @@ import com.example.ui.components.KinNestToyBottomDock
 import com.example.ui.components.OfflineAndQuietStatusBanners
 import com.example.ui.screens.ActiveVideoCallScreen
 import com.example.ui.screens.AvatarLoginScreen
-import com.example.ui.screens.CallLauncherScreen
+import com.example.ui.screens.FamilyMemoryJarScreen
 import com.example.ui.screens.HolyMolyBuddyScreen
 import com.example.ui.screens.HomeTreehouseScreen
 import com.example.ui.screens.IncomingCallOverlayScreen
@@ -81,7 +81,6 @@ import com.example.ui.screens.PlayChestScreen
 import com.example.ui.screens.VideoArSoloArenaScreen
 import com.example.ui.theme.KinNestAccessibilityConfig
 import com.example.ui.theme.KinNestTheme
-import com.example.ui.theme.XmasNightTop
 
 class MainActivity : FragmentActivity() {
 
@@ -439,15 +438,9 @@ private fun KinNestAppRoot(
                                         }
                                     }
                                 ) { workspacePadding ->
-                                    val workspaceTopBg = if (selectedTab == WorkspaceTab.HOME) {
-                                        XmasNightTop.copy(alpha = 0.94f)
-                                    } else {
-                                        Color.Transparent
-                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(workspaceTopBg)
                                             .statusBarsPadding()
                                             .padding(bottom = workspacePadding.calculateBottomPadding())
                                     ) {
@@ -458,7 +451,7 @@ private fun KinNestAppRoot(
                                         )
 
                                         AnimatedVisibility(
-                                            visible = !isImmersiveGameActive,
+                                            visible = !isImmersiveGameActive && selectedTab != WorkspaceTab.HOME,
                                             enter = fadeIn(tween(180)),
                                             exit = fadeOut(tween(140))
                                         ) {
@@ -533,9 +526,27 @@ private fun KinNestAppRoot(
                                                                     videoEnabled = false
                                                                 )
                                                             },
+                                                            onStartIndividualVideoCall = { target ->
+                                                                viewModel.startFamilyCall(
+                                                                    targets = listOf(target),
+                                                                    videoEnabled = true
+                                                                )
+                                                            },
+                                                            onStartGroupVideoCall = {
+                                                                viewModel.startFamilyCall(
+                                                                    targets = familyUnit.activeSlots,
+                                                                    videoEnabled = true
+                                                                )
+                                                            },
                                                             onOpenHolyMolyBuddy = {
                                                                 viewModel.recordUserInteraction()
                                                                 navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = false)) {
+                                                                    launchSingleTop = true
+                                                                }
+                                                            },
+                                                            onOpenHolyMolyVideo = {
+                                                                viewModel.recordUserInteraction()
+                                                                navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = true)) {
                                                                     launchSingleTop = true
                                                                 }
                                                             },
@@ -547,55 +558,36 @@ private fun KinNestAppRoot(
                                                                 viewModel.recordUserInteraction()
                                                                 selectedTabOrdinal = WorkspaceTab.PLAY.index
                                                             },
-                                                            familyUnit = familyUnit
+                                                            onOpenJar = {
+                                                                viewModel.recordUserInteraction()
+                                                                selectedTabOrdinal = WorkspaceTab.JAR.index
+                                                            },
+                                                            familyUnit = familyUnit,
+                                                            memoryState = holyMolyMemory,
+                                                            liveUiState = holyMolyLiveUiState
                                                         )
                                                     }
 
-                                                    WorkspaceTab.CALL -> {
-                                                        CallLauncherScreen(
-                                                            session = session,
-                                                            callState = callState,
-                                                            profiles = profiles,
-                                                            memberPresence = memberPresence,
-                                                            onCycleMyPresenceStatus = viewModel::cycleMyPresenceAvailability,
-                                                            onStartGroupVideoCall = {
-                                                                viewModel.startFamilyCall(
-                                                                    targets = familyUnit.activeSlots,
-                                                                    videoEnabled = true
-                                                                )
+                                                    WorkspaceTab.JAR -> {
+                                                        FamilyMemoryJarScreen(
+                                                            familyUnit = familyUnit,
+                                                            selfMember = session.deviceOwner ?: session.activeMember ?: FamilyMemberId.MITHUN,
+                                                            familyStars = islandState.familyStars,
+                                                            memoryState = holyMolyMemory,
+                                                            quietHoursEnabled = session.quietHoursEnabled,
+                                                            onAddManualMemory = { about, fact ->
+                                                                viewModel.addManualHolyMolyMemory(about, fact)
                                                             },
-                                                            onStartIndividualVideoCall = { target ->
-                                                                viewModel.startFamilyCall(
-                                                                    targets = listOf(target),
-                                                                    videoEnabled = true
-                                                                )
-                                                            },
-                                                            onStartHolyMolyVideoCall = {
+                                                            onOpenHolyMoly = {
                                                                 viewModel.recordUserInteraction()
-                                                                navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = true)) {
+                                                                navController.navigate(KinNestRoute.HolyMolyBuddy(startWithVideo = false)) {
                                                                     launchSingleTop = true
                                                                 }
                                                             },
-                                                            onStartGroupVideoCallWithArGame = { mode ->
-                                                                viewModel.startFamilyVideoCallWithArGame(
-                                                                    targets = familyUnit.activeSlots,
-                                                                    mode = mode
-                                                                )
-                                                            },
-                                                            onLaunchSoloVideoArGame = { mode ->
-                                                                viewModel.recordUserInteraction()
-                                                                navController.navigate(
-                                                                    KinNestRoute.VideoArSoloArena(initialModeName = mode.name)
-                                                                ) {
-                                                                    launchSingleTop = true
-                                                                }
-                                                            },
-                                                            onCycleAudioRoute = viewModel::cycleAudioRoute,
                                                             onOpenPlay = {
                                                                 viewModel.recordUserInteraction()
                                                                 selectedTabOrdinal = WorkspaceTab.PLAY.index
-                                                            },
-                                                            familyUnit = familyUnit
+                                                            }
                                                         )
                                                     }
 
