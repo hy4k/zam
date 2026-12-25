@@ -847,6 +847,7 @@ private fun KinNestAppRoot(
                                 isThreeWay = ringing.isThreeWay,
                                 videoEnabled = ringing.videoEnabled,
                                 profiles = profiles,
+                                familyUnit = familyUnit,
                                 onAccept = { viewModel.acceptIncomingCall() },
                                 onAcceptVoiceOnly = { viewModel.acceptIncomingCall(joinWithVideo = false) },
                                 onDecline = {

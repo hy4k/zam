@@ -17,6 +17,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +50,7 @@ import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
@@ -83,12 +89,16 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -118,20 +128,45 @@ import com.example.ui.components.CallArFilterOverlay
 import com.example.ui.components.CallArVideoGameOverlay
 import com.example.ui.components.EmojiPhysicsBurstOverlay
 import com.example.ui.components.FamilyMemberAvatar
-import com.example.ui.theme.CrimsonDecline
-import com.example.ui.theme.ElectricRocket
-import com.example.ui.theme.EmeraldAccept
+import com.example.ui.theme.ButtercupGold
+import com.example.ui.theme.ButtercupGoldDeep
+import com.example.ui.theme.ClayCoral
+import com.example.ui.theme.ClayCoralDeep
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceMuted
+import com.example.ui.theme.LagoonGlassRim
+import com.example.ui.theme.LagoonGlassSurface
+import com.example.ui.theme.LagoonMutedInk
+import com.example.ui.theme.LagoonNightBottom
+import com.example.ui.theme.LagoonNightMid
+import com.example.ui.theme.LagoonNightTop
+import com.example.ui.theme.LagoonTeal
+import com.example.ui.theme.LagoonTealDeep
+import com.example.ui.theme.LagoonTealInk
 import com.example.ui.theme.LocalKinNestAccessibility
-import com.example.ui.theme.MintTreehouse
-import com.example.ui.theme.PurpleChest
+import com.example.ui.theme.MintGlowCta
+import com.example.ui.theme.MintGlowCtaDeep
+import com.example.ui.theme.MintGlowInk
+import com.example.ui.theme.PearlClayLight
+import com.example.ui.theme.SeafoamShadowTint
 import com.example.ui.theme.WalkieAmber
-import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.clayPressScale
+import com.example.ui.theme.claymorphic
+import com.example.ui.theme.magicalGlass
+import com.example.ui.theme.pearlClay3D
 import org.webrtc.EglBase
 import org.webrtc.VideoTrack
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+/**
+ * Step 4 Decluttered Live Video Call with Judge Moly:
+ * - Full-bleed main video stream + crisp floating top-right self/family PiP card(s)
+ * - Single clean top-left Lagoon-Glass Live Pill + compact audio/flip/invite icons
+ * - Floating warm Pearl-Clay "Judge Moly" Companion Card (1-tap exclusive AI camera vision & cheers)
+ * - Clean frosted 4-button dock: Mic, Cam, Buttercup Gold Magic Play (opens sheet for AR Games/Filters/Doodles/Reactions), End Call
+ */
 @Composable
 fun ActiveVideoCallScreen(
     selfMember: FamilyMemberId,
@@ -170,10 +205,20 @@ fun ActiveVideoCallScreen(
     onEndCall: () -> Unit,
     familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
 ) {
-    BackHandler { onEndCall() }
-
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val a11y = LocalKinNestAccessibility.current
+
+    var showMagicPlaySheet by remember { mutableStateOf(false) }
+
+    BackHandler {
+        when {
+            showMagicPlaySheet -> showMagicPlaySheet = false
+            callState.showLiveDrawingOverlay -> onToggleDrawingOverlay()
+            callState.showVideoArGameOverlay -> onCloseVideoArGame()
+            else -> onEndCall()
+        }
+    }
 
     var hasCameraPerm by remember {
         mutableStateOf(
@@ -238,6 +283,13 @@ fun ActiveVideoCallScreen(
         }
     }
 
+    // Auto-close sheet when doodle mode or AR game launches
+    LaunchedEffect(callState.showLiveDrawingOverlay, callState.showVideoArGameOverlay) {
+        if (callState.showLiveDrawingOverlay || callState.showVideoArGameOverlay) {
+            showMagicPlaySheet = false
+        }
+    }
+
     val participants = callState.participants.ifEmpty {
         listOf(
             CallParticipantState(
@@ -256,7 +308,7 @@ fun ActiveVideoCallScreen(
         if (spotlight != null) {
             listOf(spotlight) + participants.filterNot { it.memberId == spotlight.memberId }
         } else {
-            // Default: put remote family member on top so you see them largest first!
+            // Put remote family member full-bleed first so you see them largest!
             val remoteFirst = participants.firstOrNull { it.memberId != selfMember }
             if (remoteFirst != null) {
                 listOf(remoteFirst) + participants.filterNot { it.memberId == remoteFirst.memberId }
@@ -266,7 +318,7 @@ fun ActiveVideoCallScreen(
         }
     }
 
-    val missingThirdMember = familyUnit.activeSlots.firstOrNull { m ->
+    val missingFamilyMember = familyUnit.activeSlots.firstOrNull { m ->
         participants.none { it.memberId == m }
     }
 
@@ -277,6 +329,9 @@ fun ActiveVideoCallScreen(
     val anyVideoActive = callState.isLocalCameraOn || videoTracksByMember.isNotEmpty()
     val isVoiceStage = !anyVideoActive
     val hasAnyDoodles = liveStrokes.isNotEmpty() || doodleStamps.isNotEmpty()
+    val hasMagicPlayActive = callState.showVideoArGameOverlay ||
+        callState.showLiveDrawingOverlay ||
+        callState.activeFilter != ArFilterType.NONE
 
     val (audioRouteIcon, audioRouteDesc) = when (callState.audioRoute) {
         AudioRoute.SPEAKER -> Icons.Rounded.SpeakerPhone to "Speaker"
@@ -284,283 +339,438 @@ fun ActiveVideoCallScreen(
         AudioRoute.EARPIECE -> Icons.Rounded.Hearing to "Earpiece"
     }
 
-    val stageBgBrush = if (isVoiceStage) {
-        Brush.verticalGradient(
-            listOf(Color(0xFF0E172A), Color(0xFF1E1B3A), Color(0xFF121826))
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(Color(0xFF0B1120), Color(0xFF111827), Color(0xFF090D16))
-        )
+    val stageBgBrush = Brush.verticalGradient(
+        listOf(LagoonNightTop, LagoonNightMid, LagoonNightBottom)
+    )
+
+    val triggerJudgeMolyToggle: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val isLockedByOther = holyMolyVisionState.ownerMember != null &&
+            holyMolyVisionState.ownerMember != selfMember
+        if (isLockedByOther || holyMolyVisionState.ownerMember == selfMember) {
+            onToggleHolyMolyCamera()
+        } else if (!hasCameraPerm || !hasAudioPerm) {
+            pendingHolyMolyCamAfterPerm = true
+            val needed = buildList {
+                if (!hasCameraPerm) add(Manifest.permission.CAMERA)
+                if (!hasAudioPerm) add(Manifest.permission.RECORD_AUDIO)
+            }
+            permLauncher.launch(needed.toTypedArray())
+        } else {
+            onToggleHolyMolyCamera()
+        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(stageBgBrush)
-            .safeDrawingPadding()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // 1. Sleek Top Studio HUD Pill
-            StudioCallTopHud(
-                isVoiceStage = isVoiceStage,
-                formattedDuration = formattedDuration,
-                phase = callState.phase,
-                isLiveStreamActive = isLiveStreamActive,
-                networkQualityLabel = callState.networkQualityLabel,
-                audioRouteDesc = audioRouteDesc,
-                activeFilter = callState.activeFilter,
-                missingThirdMember = missingThirdMember,
+        // =========================================================================
+        // 1. FULL-BLEED VIDEO STAGE (OR COSMIC LAGOON VOICE CAMPFIRE)
+        // =========================================================================
+        if (isVoiceStage) {
+            OrbitalLagoonVoiceStage(
+                selfMember = selfMember,
+                participants = participants,
+                profiles = profiles,
                 familyUnit = familyUnit,
+                isLiveStreamActive = isLiveStreamActive,
+                connectedLiveMembers = connectedLiveMembers,
+                tapPulseMember = callState.screenTapPulseMember,
                 reducedMotion = a11y.reducedMotion,
-                onInviteMember = onInviteMember
-            )
-
-            // 2. Main Stage: Orbital Starlight Voice Campfire OR Magic Cinema Video + AR Doodle Studio
-            if (isVoiceStage) {
-                OrbitalStarlightVoiceStage(
-                    selfMember = selfMember,
-                    participants = participants,
-                    profiles = profiles,
-                    isLiveStreamActive = isLiveStreamActive,
-                    connectedLiveMembers = connectedLiveMembers,
-                    tapPulseMember = callState.screenTapPulseMember,
-                    reducedMotion = a11y.reducedMotion,
-                    onUpgradeToVideo = {
-                        if (!hasCameraPerm) {
-                            pendingEnableCameraAfterPerm = true
-                            permLauncher.launch(arrayOf(Manifest.permission.CAMERA))
-                        } else {
-                            onToggleCamera()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .then(
-                            if (callState.showLiveDrawingOverlay) {
-                                Modifier.border(
-                                    width = 2.5.dp,
-                                    brush = Brush.linearGradient(
-                                        listOf(Color(0xFFFF3B8D), Color(0xFF00E5FF), Color(0xFFFFD60A))
-                                    ),
-                                    shape = RoundedCornerShape(28.dp)
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val primary = orderedParticipants.first()
-                        val primaryProfile = profiles.firstOrNull { it.memberId == primary.memberId.name }
-                        key(primary.memberId) {
-                            CinemaVideoParticipantTile(
-                                participant = primary,
-                                profile = primaryProfile,
-                                isLocalSelf = primary.memberId == selfMember,
-                                isSpotlight = orderedParticipants.size > 1,
-                                isSharingToHolyMoly = holyMolyVisionState.ownerMember == primary.memberId,
-                                eglBaseContext = eglBaseContext,
-                                liveVideoTrack = videoTracksByMember[primary.memberId],
-                                isLiveStreamActive = isLiveStreamActive,
-                                isMemberJoinedLive = primary.memberId in connectedLiveMembers,
-                                isCameraOn = if (primary.memberId == selfMember) callState.isLocalCameraOn else primary.isCameraEnabled,
-                                isFrontCamera = callState.isFrontCamera,
-                                tapPulseActive = callState.screenTapPulseMember == primary.memberId,
-                                reducedMotion = a11y.reducedMotion,
-                                onTapTile = {
-                                    if (!callState.showLiveDrawingOverlay && orderedParticipants.size > 1) {
-                                        spotlightMember = if (spotlightMember == primary.memberId) null else primary.memberId
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1.35f)
-                                    .fillMaxWidth()
-                            )
-                        }
-
-                        if (orderedParticipants.size > 1) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                orderedParticipants.drop(1).forEach { p ->
-                                    val prof = profiles.firstOrNull { it.memberId == p.memberId.name }
-                                    key(p.memberId) {
-                                        CinemaVideoParticipantTile(
-                                            participant = p,
-                                            profile = prof,
-                                            isLocalSelf = p.memberId == selfMember,
-                                            isSpotlight = false,
-                                            isSharingToHolyMoly = holyMolyVisionState.ownerMember == p.memberId,
-                                            eglBaseContext = eglBaseContext,
-                                            liveVideoTrack = videoTracksByMember[p.memberId],
-                                            isLiveStreamActive = isLiveStreamActive,
-                                            isMemberJoinedLive = p.memberId in connectedLiveMembers,
-                                            isCameraOn = if (p.memberId == selfMember) callState.isLocalCameraOn else p.isCameraEnabled,
-                                            isFrontCamera = callState.isFrontCamera,
-                                            tapPulseActive = callState.screenTapPulseMember == p.memberId,
-                                            reducedMotion = a11y.reducedMotion,
-                                            onTapTile = {
-                                                if (!callState.showLiveDrawingOverlay) {
-                                                    spotlightMember = p.memberId
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxSize()
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                onUpgradeToVideo = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (!hasCameraPerm) {
+                        pendingEnableCameraAfterPerm = true
+                        permLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                    } else {
+                        onToggleCamera()
                     }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(top = 64.dp, bottom = 108.dp, start = 14.dp, end = 14.dp)
+            )
+        } else {
+            val primary = orderedParticipants.first()
+            val secondaryList = orderedParticipants.drop(1)
+            val primaryProfile = profiles.firstOrNull { it.memberId == primary.memberId.name }
 
-                    // Always-visible AR Doodle & Sticker Stamp Layer directly over the video stage!
-                    CallArDoodleCanvasLayer(
-                        liveStrokes = liveStrokes,
-                        doodleStamps = doodleStamps,
-                        isEditMode = callState.showLiveDrawingOverlay && !callState.showVideoArGameOverlay,
-                        selectedBrush = selectedBrush,
-                        selectedColor = selectedDoodleColor,
-                        strokeWidthDp = selectedStrokeWidthDp,
-                        selectedStampEmoji = selectedStampEmoji,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (callState.showLiveDrawingOverlay) {
+                            Modifier.border(
+                                width = 3.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(MintGlowCta, ButtercupGold, ClayCoral)
+                                ),
+                                shape = RoundedCornerShape(0.dp)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                // Full-bleed Primary Video Feed
+                key(primary.memberId) {
+                    CinemaVideoParticipantTile(
+                        participant = primary,
+                        profile = primaryProfile,
+                        familyUnit = familyUnit,
+                        isLocalSelf = primary.memberId == selfMember,
+                        isSpotlight = true,
+                        isCompactPip = false,
+                        isSharingToHolyMoly = holyMolyVisionState.ownerMember == primary.memberId,
+                        eglBaseContext = eglBaseContext,
+                        liveVideoTrack = videoTracksByMember[primary.memberId],
+                        isLiveStreamActive = isLiveStreamActive,
+                        isMemberJoinedLive = primary.memberId in connectedLiveMembers,
+                        isCameraOn = if (primary.memberId == selfMember) callState.isLocalCameraOn else primary.isCameraEnabled,
+                        isFrontCamera = callState.isFrontCamera,
+                        tapPulseActive = callState.screenTapPulseMember == primary.memberId,
                         reducedMotion = a11y.reducedMotion,
-                        onCommitStroke = onCommitDrawingStroke,
-                        onPlaceStamp = onPlaceDoodleStamp,
+                        cornerRadius = 0.dp,
+                        onTapTile = {
+                            if (showMagicPlaySheet) {
+                                showMagicPlaySheet = false
+                            } else if (!callState.showLiveDrawingOverlay && secondaryList.isNotEmpty()) {
+                                spotlightMember = if (spotlightMember == primary.memberId) null else primary.memberId
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
+                }
 
-                    // Super-Advanced 60fps Synchronized AR Video Arcade Layer right over the live video!
-                    if (callState.showVideoArGameOverlay) {
-                        CallArVideoGameOverlay(
-                            selfMember = selfMember,
-                            participants = participants.map { it.memberId },
-                            gameState = videoArGameState,
-                            reducedMotion = a11y.reducedMotion,
-                            isSoloPreview = false,
-                            onSelectMode = onSelectVideoArGameMode,
-                            onRestartRound = onRestartVideoArGame,
-                            onReportTargetHit = onReportVideoArGameHit,
-                            onApplySuggestedFilter = onSelectArFilter,
-                            onNextFaceMimicRound = onNextFaceMimicRound,
-                            onVoteFaceMimicWinner = onVoteFaceMimicWinner,
-                            onCloseGame = onCloseVideoArGame,
-                            modifier = Modifier.fillMaxSize()
+                // Subtle top & bottom gradient scrims so floating controls stay crystal clear
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0x8803161B), Color.Transparent)
+                            )
                         )
-                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color(0xAA03161B))
+                            )
+                        )
+                )
 
-                    // Subtle live-mode chip when drawing OR quick clear pill when doodles persist
-                    if (callState.showLiveDrawingOverlay) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color(0xCC1E1035),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 10.dp)
-                                .border(1.dp, Color(0xFFFFD60A).copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFFD60A),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (selectedStampEmoji != null) {
-                                        "Tap anywhere to stick $selectedStampEmoji"
-                                    } else {
-                                        "AR Doodle Live • Draw right on video!"
+                // Always-visible AR Doodle & Sticker Stamp Layer directly over the video stage!
+                CallArDoodleCanvasLayer(
+                    liveStrokes = liveStrokes,
+                    doodleStamps = doodleStamps,
+                    isEditMode = callState.showLiveDrawingOverlay && !callState.showVideoArGameOverlay,
+                    selectedBrush = selectedBrush,
+                    selectedColor = selectedDoodleColor,
+                    strokeWidthDp = selectedStrokeWidthDp,
+                    selectedStampEmoji = selectedStampEmoji,
+                    reducedMotion = a11y.reducedMotion,
+                    onCommitStroke = onCommitDrawingStroke,
+                    onPlaceStamp = onPlaceDoodleStamp,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // Floating Top-Right PiP Card(s) for Self / Other Family Callers
+                if (secondaryList.isNotEmpty() && !callState.showVideoArGameOverlay) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .safeDrawingPadding()
+                            .padding(top = 12.dp, end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        secondaryList.forEach { p ->
+                            val prof = profiles.firstOrNull { it.memberId == p.memberId.name }
+                            val pipWidth = if (secondaryList.size > 1) 92.dp else 110.dp
+                            val pipHeight = if (secondaryList.size > 1) 124.dp else 150.dp
+                            key(p.memberId) {
+                                CinemaVideoParticipantTile(
+                                    participant = p,
+                                    profile = prof,
+                                    familyUnit = familyUnit,
+                                    isLocalSelf = p.memberId == selfMember,
+                                    isSpotlight = false,
+                                    isCompactPip = true,
+                                    isSharingToHolyMoly = holyMolyVisionState.ownerMember == p.memberId,
+                                    eglBaseContext = eglBaseContext,
+                                    liveVideoTrack = videoTracksByMember[p.memberId],
+                                    isLiveStreamActive = isLiveStreamActive,
+                                    isMemberJoinedLive = p.memberId in connectedLiveMembers,
+                                    isCameraOn = if (p.memberId == selfMember) callState.isLocalCameraOn else p.isCameraEnabled,
+                                    isFrontCamera = callState.isFrontCamera,
+                                    tapPulseActive = callState.screenTapPulseMember == p.memberId,
+                                    reducedMotion = a11y.reducedMotion,
+                                    cornerRadius = 22.dp,
+                                    onTapTile = {
+                                        if (!callState.showLiveDrawingOverlay) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            spotlightMember = p.memberId
+                                        }
                                     },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    } else if (hasAnyDoodles) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color.Black.copy(alpha = 0.62f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(10.dp)
-                                .clickable(onClick = onClearDoodles)
-                                .testTag("quick_clear_doodles_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteSweep,
-                                    contentDescription = "Clear AR doodles",
-                                    tint = Color(0xFFFCA5A5),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "Clear AR",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
+                                    modifier = Modifier.size(width = pipWidth, height = pipHeight)
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            // 2.5. Exclusive 1-Camera Holy Moly Live Video Vision Dock (all callers see status; ONLY 1 caller can switch ON at a time!)
-            if (!isVoiceStage && !callState.showLiveDrawingOverlay && !callState.showVideoArGameOverlay) {
-                HolyMolyExclusiveCamBar(
-                    selfMember = selfMember,
-                    visionState = holyMolyVisionState,
-                    reducedMotion = a11y.reducedMotion,
-                    onToggleHolyMolyCam = {
-                        val isLockedByOther = holyMolyVisionState.ownerMember != null &&
-                            holyMolyVisionState.ownerMember != selfMember
-                        if (isLockedByOther) {
-                            // Still invoke so ViewModel emits the friendly lock notice snackbar
-                            onToggleHolyMolyCamera()
-                        } else if (holyMolyVisionState.ownerMember == selfMember) {
-                            onToggleHolyMolyCamera()
-                        } else if (!hasCameraPerm || !hasAudioPerm) {
-                            pendingHolyMolyCamAfterPerm = true
-                            val needed = buildList {
-                                if (!hasCameraPerm) add(Manifest.permission.CAMERA)
-                                if (!hasAudioPerm) add(Manifest.permission.RECORD_AUDIO)
-                            }
-                            permLauncher.launch(needed.toTypedArray())
-                        } else {
-                            onToggleHolyMolyCamera()
-                        }
+                // Synchronized AR Video Arcade Layer when launched from Magic Play
+                if (callState.showVideoArGameOverlay) {
+                    CallArVideoGameOverlay(
+                        selfMember = selfMember,
+                        participants = participants.map { it.memberId },
+                        gameState = videoArGameState,
+                        reducedMotion = a11y.reducedMotion,
+                        isSoloPreview = false,
+                        onSelectMode = onSelectVideoArGameMode,
+                        onRestartRound = onRestartVideoArGame,
+                        onReportTargetHit = onReportVideoArGameHit,
+                        onApplySuggestedFilter = onSelectArFilter,
+                        onNextFaceMimicRound = onNextFaceMimicRound,
+                        onVoteFaceMimicWinner = onVoteFaceMimicWinner,
+                        onCloseGame = onCloseVideoArGame,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .safeDrawingPadding()
+                            .padding(top = 58.dp, bottom = 94.dp)
+                    )
+                }
+
+                // Live Doodle Indicator / Quick Clear AR Pill
+                if (callState.showLiveDrawingOverlay) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .safeDrawingPadding()
+                            .padding(top = 60.dp)
+                            .magicalGlass(cornerRadius = 18.dp, darkMode = true, surfaceAlpha = 0.78f)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = ButtercupGold,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (selectedStampEmoji != null) {
+                                "Tap to stick $selectedStampEmoji"
+                            } else {
+                                "AR Doodle Live"
+                            },
+                            color = DarkOnSurface,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                    }
+                } else if (hasAnyDoodles) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .safeDrawingPadding()
+                            .padding(top = 60.dp, start = 14.dp)
+                            .magicalGlass(cornerRadius = 16.dp, darkMode = true, surfaceAlpha = 0.72f)
+                            .clickable(onClick = onClearDoodles)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("quick_clear_doodles_pill"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = "Clear AR doodles",
+                            tint = ClayCoral,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Clear AR",
+                            color = DarkOnSurface,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // =========================================================================
+        // 2. MINIMAL FLOATING TOP-LEFT PILL + COMPACT UTILITY ICONS
+        // =========================================================================
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .safeDrawingPadding()
+                .padding(top = 12.dp, start = 14.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LagoonLiveStatusPill(
+                isVoiceStage = isVoiceStage,
+                isArGameActive = callState.showVideoArGameOverlay,
+                formattedDuration = formattedDuration,
+                phase = callState.phase,
+                isLiveStreamActive = isLiveStreamActive,
+                reducedMotion = a11y.reducedMotion
+            )
+
+            // Compact Audio Route Glass Button
+            FrostedTopIconButton(
+                icon = audioRouteIcon,
+                contentDescription = "Switch audio route ($audioRouteDesc)",
+                testTag = "call_audio_route_button",
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCycleAudioRoute()
+                }
+            )
+
+            // Compact Flip Camera Glass Button (only when local camera is on)
+            if (callState.isLocalCameraOn) {
+                FrostedTopIconButton(
+                    icon = Icons.Rounded.Cameraswitch,
+                    contentDescription = "Flip camera",
+                    testTag = "call_flip_camera_button",
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onFlipCamera()
                     }
                 )
             }
 
-            // 3. Floating AR Doodle Studio Dock (when drawing) OR Funny AR Filter + Reaction Carousel
+            // Compact 1-tap "+ Invite" pill if another family member isn't in the call yet
+            if (missingFamilyMember != null && (isVoiceStage || orderedParticipants.size < 2)) {
+                Row(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clayPressScale(reducedMotion = a11y.reducedMotion)
+                        .claymorphic(
+                            cornerRadius = 19.dp,
+                            surfaceColor = MintGlowCta,
+                            elevation = 6.dp,
+                            shadowTint = MintGlowCtaDeep,
+                            ledgeDepth = 2.dp
+                        )
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onInviteMember(missingFamilyMember)
+                        }
+                        .padding(horizontal = 11.dp)
+                        .testTag("invite_third_member_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = "Invite ${familyUnit.displayNameFor(missingFamilyMember)}",
+                        tint = MintGlowInk,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = familyUnit.shortNameFor(missingFamilyMember),
+                        color = MintGlowInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // =========================================================================
+        // 3. BOTTOM OVERLAY STACK: JUDGE MOLY CARD + MAGIC PLAY SHEET + 4-BUTTON DOCK
+        // =========================================================================
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Floating Pearl-Clay Judge Moly Companion Card (matches mockup bottom-left!)
+            AnimatedVisibility(
+                visible = !isVoiceStage &&
+                    !callState.showLiveDrawingOverlay &&
+                    !callState.showVideoArGameOverlay &&
+                    !showMagicPlaySheet,
+                enter = fadeIn() + slideInVertically { it / 3 },
+                exit = fadeOut() + slideOutVertically { it / 3 },
+                modifier = Modifier.align(Alignment.Start)
+            ) {
+                JudgeMolyFloatingCard(
+                    selfMember = selfMember,
+                    visionState = holyMolyVisionState,
+                    familyUnit = familyUnit,
+                    reducedMotion = a11y.reducedMotion,
+                    onToggleJudgeMoly = triggerJudgeMolyToggle
+                )
+            }
+
+            // Sleek Frosted Magic Play Sheet (AR Games, Doodles, Filters, Tap Pulse, Emoji Reactions)
+            AnimatedVisibility(
+                visible = showMagicPlaySheet && !callState.showLiveDrawingOverlay,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 }
+            ) {
+                MagicPlayFrostedSheet(
+                    isVoiceStage = isVoiceStage,
+                    activeFilter = callState.activeFilter,
+                    isArGameActive = callState.showVideoArGameOverlay,
+                    missingFamilyMember = missingFamilyMember,
+                    familyUnit = familyUnit,
+                    reducedMotion = a11y.reducedMotion,
+                    onToggleArGame = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showMagicPlaySheet = false
+                        onToggleVideoArGame()
+                    },
+                    onToggleDoodle = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showMagicPlaySheet = false
+                        onToggleDrawingOverlay()
+                    },
+                    onTriggerScreenTap = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTriggerScreenTap()
+                    },
+                    onSelectFilter = { filter ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectArFilter(filter)
+                    },
+                    onTriggerEmoji = { emoji ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTriggerEmojiBurst(emoji)
+                    },
+                    onInviteMember = { member ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onInviteMember(member)
+                        showMagicPlaySheet = false
+                    },
+                    onDismiss = { showMagicPlaySheet = false }
+                )
+            }
+
+            // Bottom Control Dock: AR Doodle Studio when drawing, otherwise our clean 4-Button Lagoon-Glass Dock!
             if (!isVoiceStage && callState.showLiveDrawingOverlay) {
                 ArDoodleStudioDock(
                     visible = true,
@@ -587,185 +797,90 @@ fun ActiveVideoCallScreen(
             } else {
                 Row(
                     modifier = Modifier
+                        .widthIn(max = 360.dp)
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .magicalGlass(
+                            cornerRadius = 36.dp,
+                            darkMode = true,
+                            tintColor = LagoonGlassSurface,
+                            surfaceAlpha = 0.72f,
+                            elevation = 16.dp
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!isVoiceStage) {
-                        ArFilterType.entries.forEach { filter ->
-                            val selected = callState.activeFilter == filter
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (selected) PurpleChest else Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier
-                                    .height(44.dp)
-                                    .border(
-                                        width = if (selected) 1.8.dp else 1.dp,
-                                        color = if (selected) Color(0xFFFFD60A) else Color.White.copy(alpha = 0.16f),
-                                        shape = RoundedCornerShape(20.dp)
-                                    )
-                                    .clickable { onSelectArFilter(filter) }
-                                    .testTag("ar_filter_${filter.name.lowercase()}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(text = filter.emoji, fontSize = 18.sp)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = filter.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White
-                                    )
-                                }
+                    // 1. Mic
+                    LagoonCallDockButton(
+                        icon = if (callState.isLocalMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                        contentDescription = if (callState.isLocalMicMuted) "Unmute microphone" else "Mute microphone",
+                        surfaceColor = if (callState.isLocalMicMuted) WalkieAmber else Color.White.copy(alpha = 0.20f),
+                        iconTint = Color.White,
+                        shadowTint = if (callState.isLocalMicMuted) Color(0xFF92400E) else LagoonNightTop,
+                        reducedMotion = a11y.reducedMotion,
+                        testTag = "call_mute_button",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (callState.isLocalMicMuted && !hasAudioPerm) {
+                                pendingUnmuteAfterPerm = true
+                                permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                            } else {
+                                onToggleMic()
                             }
                         }
-                    } else {
-                        // Voice Call Vibe Reactions
-                        listOf(
-                            "😂" to "Haha!",
-                            "💖" to "Hug",
-                            "🚀" to "Zoom!",
-                            "🎉" to "Yay!",
-                            "🦕" to "Roar!",
-                            "👏" to "Bravo!"
-                        ).forEach { (emoji, label) ->
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier
-                                    .height(44.dp)
-                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
-                                    .clickable { onTriggerEmojiBurst(emoji) }
-                                    .testTag("emoji_burst_$emoji")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Text(text = emoji, fontSize = 18.sp)
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    )
 
-                    if (!isVoiceStage) {
-                        listOf("🚀", "💖", "😂", "🦕", "👋", "🎉").forEach { emoji ->
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.16f),
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clickable { onTriggerEmojiBurst(emoji) }
-                                    .testTag("emoji_burst_$emoji")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(text = emoji, fontSize = 20.sp)
-                                }
+                    // 2. Camera
+                    LagoonCallDockButton(
+                        icon = if (callState.isLocalCameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                        contentDescription = if (callState.isLocalCameraOn) "Turn camera off" else "Turn camera on",
+                        surfaceColor = if (!callState.isLocalCameraOn) WalkieAmber else Color.White.copy(alpha = 0.20f),
+                        iconTint = Color.White,
+                        shadowTint = if (!callState.isLocalCameraOn) Color(0xFF92400E) else LagoonNightTop,
+                        reducedMotion = a11y.reducedMotion,
+                        testTag = "call_camera_button",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (!callState.isLocalCameraOn && !hasCameraPerm) {
+                                pendingEnableCameraAfterPerm = true
+                                permLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                            } else {
+                                onToggleCamera()
                             }
                         }
-                    }
-                }
-            }
+                    )
 
-            // 4. Lower-Third Tactile Control Deck (48dp+ accessible targets)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .liquidGlass(
-                        shape = RoundedCornerShape(30.dp),
-                        surfaceAlpha = 0.24f,
-                        tintColor = Color.White,
-                        reducedMotion = a11y.reducedMotion
+                    // 3. Buttercup Gold Magic Play / Games Button (opens Magic Play Sheet)
+                    LagoonCallDockButton(
+                        icon = if (showMagicPlaySheet) Icons.Rounded.Close else Icons.Rounded.SportsEsports,
+                        contentDescription = "Magic Play, AR Games & Filters",
+                        surfaceColor = ButtercupGold,
+                        iconTint = LagoonTealInk,
+                        shadowTint = ButtercupGoldDeep,
+                        showActiveDot = hasMagicPlayActive && !showMagicPlaySheet,
+                        reducedMotion = a11y.reducedMotion,
+                        testTag = "call_magic_play_button",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showMagicPlaySheet = !showMagicPlaySheet
+                        }
                     )
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(30.dp))
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CallClayControlButton(
-                    icon = if (callState.isLocalMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                    contentDescription = if (callState.isLocalMicMuted) "Unmute microphone" else "Mute microphone",
-                    color = if (callState.isLocalMicMuted) WalkieAmber else Color.White.copy(alpha = 0.22f),
-                    testTag = "call_mute_button",
-                    onClick = {
-                        if (callState.isLocalMicMuted && !hasAudioPerm) {
-                            pendingUnmuteAfterPerm = true
-                            permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
-                        } else {
-                            onToggleMic()
+
+                    // 4. Coral Red End Call Button
+                    LagoonCallDockButton(
+                        icon = Icons.Rounded.CallEnd,
+                        contentDescription = "End family call",
+                        surfaceColor = ClayCoral,
+                        iconTint = Color.White,
+                        shadowTint = ClayCoralDeep,
+                        reducedMotion = a11y.reducedMotion,
+                        testTag = "call_end_button",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onEndCall()
                         }
-                    }
-                )
-                CallClayControlButton(
-                    icon = if (callState.isLocalCameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
-                    contentDescription = if (callState.isLocalCameraOn) "Turn camera off" else "Turn camera on",
-                    color = if (!callState.isLocalCameraOn) WalkieAmber else Color.White.copy(alpha = 0.22f),
-                    testTag = "call_camera_button",
-                    onClick = {
-                        if (!callState.isLocalCameraOn && !hasCameraPerm) {
-                            pendingEnableCameraAfterPerm = true
-                            permLauncher.launch(arrayOf(Manifest.permission.CAMERA))
-                        } else {
-                            onToggleCamera()
-                        }
-                    }
-                )
-                if (callState.isLocalCameraOn) {
-                    CallClayControlButton(
-                        icon = Icons.Rounded.Cameraswitch,
-                        contentDescription = "Flip camera",
-                        color = Color.White.copy(alpha = 0.22f),
-                        testTag = "call_flip_camera_button",
-                        onClick = onFlipCamera
                     )
                 }
-                CallClayControlButton(
-                    icon = audioRouteIcon,
-                    contentDescription = "Switch audio route ($audioRouteDesc)",
-                    color = MintTreehouse.copy(alpha = 0.82f),
-                    testTag = "call_audio_route_button",
-                    onClick = onCycleAudioRoute
-                )
-                CallClayControlButton(
-                    icon = Icons.Rounded.TouchApp,
-                    contentDescription = "Tap pulse all screens",
-                    color = ElectricRocket,
-                    testTag = "call_tap_pulse_button",
-                    onClick = onTriggerScreenTap
-                )
-                if (!isVoiceStage) {
-                    CallClayControlButton(
-                        icon = Icons.Rounded.SportsEsports,
-                        contentDescription = "AR Video Arcade Games",
-                        color = if (callState.showVideoArGameOverlay) Color(0xFF06B6D4) else Color(0xFF0EA5E9).copy(alpha = 0.72f),
-                        testTag = "call_ar_video_game_button",
-                        onClick = onToggleVideoArGame
-                    )
-                    CallClayControlButton(
-                        icon = Icons.Rounded.Brush,
-                        contentDescription = "AR Doodle Studio",
-                        color = if (callState.showLiveDrawingOverlay) PurpleChest else Color(0xFF7C3AED).copy(alpha = 0.72f),
-                        testTag = "call_drawing_overlay_button",
-                        onClick = onToggleDrawingOverlay
-                    )
-                }
-                CallClayControlButton(
-                    icon = Icons.Rounded.CallEnd,
-                    contentDescription = "End family call",
-                    color = CrimsonDecline,
-                    testTag = "call_end_button",
-                    onClick = onEndCall
-                )
             }
         }
 
@@ -778,18 +893,13 @@ fun ActiveVideoCallScreen(
 }
 
 @Composable
-private fun StudioCallTopHud(
+private fun LagoonLiveStatusPill(
     isVoiceStage: Boolean,
+    isArGameActive: Boolean,
     formattedDuration: String,
     phase: CallPhase,
     isLiveStreamActive: Boolean,
-    networkQualityLabel: String,
-    audioRouteDesc: String,
-    activeFilter: ArFilterType,
-    missingThirdMember: FamilyMemberId?,
-    familyUnit: FamilyUnit = FamilyUnit.legacyDefault(),
-    reducedMotion: Boolean,
-    onInviteMember: (FamilyMemberId) -> Unit
+    reducedMotion: Boolean
 ) {
     val infinite = rememberInfiniteTransition(label = "live_dot")
     val dotAlpha by infinite.animateFloat(
@@ -799,104 +909,550 @@ private fun StudioCallTopHud(
         label = "live_dot_alpha"
     )
 
+    val label = when {
+        phase is CallPhase.Reconnecting -> phase.reason
+        isArGameActive -> "AR Game • $formattedDuration"
+        !isLiveStreamActive -> "Ringing • $formattedDuration"
+        isVoiceStage -> "Voice • $formattedDuration"
+        else -> "Family • $formattedDuration"
+    }
+
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlass(
-                shape = RoundedCornerShape(24.dp),
-                surfaceAlpha = 0.22f,
-                tintColor = Color.White,
-                reducedMotion = reducedMotion
+            .height(38.dp)
+            .magicalGlass(
+                cornerRadius = 20.dp,
+                darkMode = true,
+                tintColor = LagoonGlassSurface,
+                surfaceAlpha = 0.68f,
+                elevation = 8.dp
             )
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(9.dp)
                 .clip(CircleShape)
                 .background(
-                    (if (phase is CallPhase.Reconnecting) WalkieAmber else EmeraldAccept)
+                    (if (phase is CallPhase.Reconnecting || !isLiveStreamActive) ButtercupGold else MintGlowCta)
                         .copy(alpha = if (reducedMotion) 1f else dotAlpha)
                 )
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            color = DarkOnSurface,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun FrostedTopIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .magicalGlass(
+                cornerRadius = 19.dp,
+                darkMode = true,
+                tintColor = LagoonGlassSurface,
+                surfaceAlpha = 0.66f,
+                elevation = 6.dp
+            )
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = DarkOnSurface,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+/**
+ * Floating Warm Pearl-Ivory 3D Clay "Judge Moly" Companion Card (bottom-left above the 4-button dock).
+ * Preserves exclusive 1-camera Vision lock so only one caller streams video to Holy Moly at a time.
+ */
+@Composable
+private fun JudgeMolyFloatingCard(
+    selfMember: FamilyMemberId,
+    visionState: HolyMolyInCallVisionState,
+    familyUnit: FamilyUnit,
+    reducedMotion: Boolean,
+    onToggleJudgeMoly: () -> Unit
+) {
+    val owner = visionState.ownerMember
+    val isOwnedByMe = owner == selfMember
+    val isLockedByOther = owner != null && owner != selfMember
+    val ownerShortName = owner?.let { familyUnit.shortNameFor(it) }.orEmpty()
+
+    val infinite = rememberInfiniteTransition(label = "judge_moly_pulse")
+    val speakScale by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = if (reducedMotion || !visionState.isSpeaking) 1f else 1.09f,
+        animationSpec = infiniteRepeatable(tween(460, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "judge_moly_speak_scale"
+    )
+
+    val statusLine = when {
+        visionState.liveCaption.isNotBlank() -> visionState.liveCaption
+        isOwnedByMe && visionState.isConnecting -> "Opening my eyes on your cam…"
+        isOwnedByMe -> "Watching your cam! Tap to stop"
+        isLockedByOther -> "Watching $ownerShortName's cam right now"
+        else -> "Tap to let Judge Moly watch & cheer!"
+    }
+
+    Row(
+        modifier = Modifier
+            .widthIn(max = 278.dp)
+            .clayPressScale(reducedMotion = reducedMotion)
+            .pearlClay3D(
+                cornerRadius = 24.dp,
+                darkMode = false,
+                surfaceColor = PearlClayLight,
+                elevation = 12.dp,
+                ledgeDepth = 3.5.dp
+            )
+            .clickable(onClick = onToggleJudgeMoly)
+            .padding(horizontal = 11.dp, vertical = 9.dp)
+            .testTag("holy_moly_incall_cam_toggle"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(48.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                contentDescription = "Judge Holy Moly",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(46.dp)
+                    .graphicsLayer {
+                        scaleX = speakScale
+                        scaleY = speakScale
+                    }
+                    .clip(CircleShape)
+                    .border(
+                        width = if (visionState.isSpeaking || isOwnedByMe) 2.5.dp else 1.6.dp,
+                        color = when {
+                            visionState.isSpeaking -> ButtercupGold
+                            isOwnedByMe -> MintGlowCta
+                            isLockedByOther -> WalkieAmber
+                            else -> LagoonTeal
+                        },
+                        shape = CircleShape
+                    )
+            )
+            when {
+                isOwnedByMe && visionState.isConnecting -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(16.dp),
+                        color = LagoonTeal,
+                        strokeWidth = 2.dp
+                    )
+                }
+                visionState.isSpeaking -> {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(ButtercupGold),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = LagoonTealInk,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+                isLockedByOther -> {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(WalkieAmber),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Locked",
+                            tint = Color.White,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = when {
-                        phase is CallPhase.Reconnecting -> phase.reason
-                        isVoiceStage -> "Starlight Voice • $formattedDuration"
-                        else -> "Magic Video • $formattedDuration"
-                    },
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.White
+                    text = "Judge Moly",
+                    color = LagoonTealDeep,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 13.sp,
+                    maxLines = 1
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isLiveStreamActive) EmeraldAccept else WalkieAmber
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            when {
+                                isOwnedByMe -> MintGlowCta
+                                isLockedByOther -> ButtercupGold.copy(alpha = 0.45f)
+                                else -> SeafoamShadowTint.copy(alpha = 0.25f)
+                            }
+                        )
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
                 ) {
                     Text(
-                        text = if (isLiveStreamActive) "ON AIR" else "RINGING",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        text = when {
+                            isOwnedByMe -> "ON"
+                            isLockedByOther -> "BUSY"
+                            else -> "CAM"
+                        },
+                        color = LagoonTealInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.5.sp,
+                        maxLines = 1
                     )
                 }
             }
+
             Text(
-                text = buildString {
-                    append("$networkQualityLabel • $audioRouteDesc")
-                    if (!isVoiceStage && activeFilter != ArFilterType.NONE) {
-                        append(" • ${activeFilter.emoji} ${activeFilter.label}")
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.78f),
-                maxLines = 1
+                text = statusLine,
+                color = LagoonTealInk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        if (missingThirdMember != null) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ElectricRocket,
-                modifier = Modifier
-                    .clickable { onInviteMember(missingThirdMember) }
-                    .testTag("invite_third_member_button")
-            ) {
+    }
+}
+
+/**
+ * Clean Frosted Lagoon-Glass "Magic Play" Sheet opened from the Buttercup Gold Gamepad button.
+ * Houses AR Games, Live AR Doodles, Tap Pulse, Funny AR Filters, and Emoji Reactions cleanly off the video stage.
+ */
+@Composable
+private fun MagicPlayFrostedSheet(
+    isVoiceStage: Boolean,
+    activeFilter: ArFilterType,
+    isArGameActive: Boolean,
+    missingFamilyMember: FamilyMemberId?,
+    familyUnit: FamilyUnit,
+    reducedMotion: Boolean,
+    onToggleArGame: () -> Unit,
+    onToggleDoodle: () -> Unit,
+    onTriggerScreenTap: () -> Unit,
+    onSelectFilter: (ArFilterType) -> Unit,
+    onTriggerEmoji: (String) -> Unit,
+    onInviteMember: (FamilyMemberId) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 460.dp)
+            .fillMaxWidth()
+            .magicalGlass(
+                cornerRadius = 26.dp,
+                darkMode = true,
+                tintColor = LagoonNightMid,
+                surfaceAlpha = 0.88f,
+                elevation = 16.dp
+            )
+            .padding(14.dp)
+            .testTag("call_magic_play_sheet"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Magic Play",
+                color = DarkOnSurface,
+                fontWeight = FontWeight.Black,
+                fontSize = 15.5.sp,
+                maxLines = 1
+            )
+            if (missingFamilyMember != null) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MintGlowCta)
+                        .clickable { onInviteMember(missingFamilyMember) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PersonAdd,
-                        contentDescription = "Invite ${familyUnit.displayNameFor(missingThirdMember)}",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        contentDescription = null,
+                        tint = MintGlowInk,
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "+ ${familyUnit.shortNameFor(missingThirdMember)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White
+                        text = "+ ${familyUnit.shortNameFor(missingFamilyMember)}",
+                        color = MintGlowInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 11.5.sp,
+                        maxLines = 1
                     )
+                }
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close Magic Play",
+                    tint = DarkOnSurfaceMuted,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable(onClick = onDismiss)
+                )
+            }
+        }
+
+        // Quick Action Tiles: AR Games, AR Doodle, Tap Pulse
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (!isVoiceStage) {
+                MagicPlayActionTile(
+                    label = if (isArGameActive) "Stop Game" else "AR Games",
+                    icon = Icons.Rounded.SportsEsports,
+                    surfaceColor = ButtercupGold,
+                    contentColor = LagoonTealInk,
+                    shadowTint = ButtercupGoldDeep,
+                    reducedMotion = reducedMotion,
+                    testTag = "call_ar_video_game_button",
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleArGame
+                )
+                MagicPlayActionTile(
+                    label = "Doodle",
+                    icon = Icons.Rounded.Brush,
+                    surfaceColor = MintGlowCta,
+                    contentColor = MintGlowInk,
+                    shadowTint = MintGlowCtaDeep,
+                    reducedMotion = reducedMotion,
+                    testTag = "call_drawing_overlay_button",
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleDoodle
+                )
+            }
+            MagicPlayActionTile(
+                label = "Tap Pulse",
+                icon = Icons.Rounded.TouchApp,
+                surfaceColor = LagoonTeal,
+                contentColor = Color.White,
+                shadowTint = LagoonTealDeep,
+                reducedMotion = reducedMotion,
+                testTag = "call_tap_pulse_button",
+                modifier = Modifier.weight(1f),
+                onClick = onTriggerScreenTap
+            )
+        }
+
+        // Funny AR Filters Row (Video Call Only)
+        if (!isVoiceStage) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ArFilterType.entries.forEach { filter ->
+                    val selected = activeFilter == filter
+                    Row(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (selected) MintGlowCta else Color.White.copy(alpha = 0.12f)
+                            )
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) ButtercupGold else LagoonGlassRim.copy(alpha = 0.35f),
+                                shape = RoundedCornerShape(18.dp)
+                            )
+                            .clickable { onSelectFilter(filter) }
+                            .padding(horizontal = 11.dp)
+                            .testTag("ar_filter_${filter.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(text = filter.emoji, fontSize = 16.sp)
+                        Text(
+                            text = filter.label,
+                            color = if (selected) MintGlowInk else DarkOnSurface,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1-Tap Emoji Reactions Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("😂", "💖", "🚀", "🦕", "👋", "🎉").forEach { emoji ->
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clayPressScale(reducedMotion = reducedMotion)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(1.dp, LagoonGlassRim.copy(alpha = 0.32f), CircleShape)
+                        .clickable { onTriggerEmoji(emoji) }
+                        .testTag("emoji_burst_$emoji"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = emoji, fontSize = 20.sp)
                 }
             }
         }
     }
 }
 
+@Composable
+private fun MagicPlayActionTile(
+    label: String,
+    icon: ImageVector,
+    surfaceColor: Color,
+    contentColor: Color,
+    shadowTint: Color,
+    reducedMotion: Boolean,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .clayPressScale(reducedMotion = reducedMotion)
+            .claymorphic(
+                cornerRadius = 18.dp,
+                surfaceColor = surfaceColor,
+                elevation = 6.dp,
+                shadowTint = shadowTint,
+                ledgeDepth = 2.6.dp
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = contentColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = contentColor,
+            fontWeight = FontWeight.Black,
+            fontSize = 12.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LagoonCallDockButton(
+    icon: ImageVector,
+    contentDescription: String,
+    surfaceColor: Color,
+    iconTint: Color,
+    shadowTint: Color,
+    reducedMotion: Boolean,
+    testTag: String,
+    showActiveDot: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clayPressScale(reducedMotion = reducedMotion)
+            .claymorphic(
+                cornerRadius = 28.dp,
+                surfaceColor = surfaceColor,
+                elevation = 8.dp,
+                shadowTint = shadowTint,
+                ledgeDepth = 2.8.dp
+            )
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = iconTint,
+            modifier = Modifier.size(25.dp)
+        )
+        if (showActiveDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(9.dp)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(MintGlowCta)
+                    .border(1.4.dp, LagoonTealInk, CircleShape)
+            )
+        }
+    }
+}
+
 /**
- * Unique "Orbital Starlight Campfire" voice stage with animated constellations,
- * multi-ring circular audio visualizers, and reactive aurora glow.
+ * Calm Cosmic Lagoon Voice Campfire stage when cameras are off.
  */
 @Composable
-private fun OrbitalStarlightVoiceStage(
+private fun OrbitalLagoonVoiceStage(
     selfMember: FamilyMemberId,
     participants: List<CallParticipantState>,
     profiles: List<UserProfileEntity>,
+    familyUnit: FamilyUnit,
     isLiveStreamActive: Boolean,
     connectedLiveMembers: Set<FamilyMemberId>,
     tapPulseMember: FamilyMemberId?,
@@ -913,13 +1469,13 @@ private fun OrbitalStarlightVoiceStage(
     )
     val pulseScale by infinite.animateFloat(
         initialValue = 1.0f,
-        targetValue = if (reducedMotion) 1.0f else 1.15f,
+        targetValue = if (reducedMotion) 1.0f else 1.12f,
         animationSpec = infiniteRepeatable(tween(820, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "voice_ring_scale"
     )
 
     val activeSpeakerHalo = participants.firstOrNull { it.isSpeaking }?.memberId?.haloColor()
-        ?: Color(0xFF38BDF8)
+        ?: MintGlowCta
 
     Box(
         modifier = modifier
@@ -927,48 +1483,29 @@ private fun OrbitalStarlightVoiceStage(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        activeSpeakerHalo.copy(alpha = 0.24f),
-                        Color(0xFF171E38),
-                        Color(0xFF0C1222)
+                        activeSpeakerHalo.copy(alpha = 0.22f),
+                        LagoonNightMid,
+                        LagoonNightTop
                     )
                 )
             )
-            .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(30.dp))
+            .border(1.4.dp, LagoonGlassRim.copy(alpha = 0.28f), RoundedCornerShape(30.dp))
             .testTag("voice_call_stage")
     ) {
-        // Animated Starfield + Orbital Resonance Rings behind the speakers
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width * 0.5f
             val cy = size.height * 0.48f
             val baseR = minOf(size.width, size.height) * 0.24f
 
-            // Subtle rotating constellation orbits
             listOf(1f, 1.48f, 1.92f).forEachIndexed { idx, mult ->
                 drawCircle(
-                    color = activeSpeakerHalo.copy(alpha = 0.12f - idx * 0.03f),
+                    color = MintGlowCta.copy(alpha = 0.12f - idx * 0.03f),
                     radius = baseR * mult,
                     center = Offset(cx, cy),
                     style = Stroke(
                         width = 1.4.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 16f), orbitPhase * 120f)
                     )
-                )
-            }
-
-            // Drifting golden & starlight twinkles
-            val starCoords = listOf(
-                0.12f to 0.16f, 0.85f to 0.14f, 0.22f to 0.78f,
-                0.78f to 0.74f, 0.50f to 0.10f, 0.10f to 0.48f,
-                0.90f to 0.46f, 0.36f to 0.86f, 0.68f to 0.88f
-            )
-            starCoords.forEachIndexed { i, (sx, sy) ->
-                val twinkle = if (reducedMotion) 0.75f else {
-                    0.35f + 0.65f * sin(orbitPhase * 2f * PI.toFloat() * 2f + i * 1.1f).coerceAtLeast(0f)
-                }
-                drawCircle(
-                    color = if (i % 2 == 0) Color(0xFFFFF59D).copy(alpha = twinkle) else Color.White.copy(alpha = twinkle * 0.8f),
-                    radius = (2.5f + (i % 3) * 1.4f).dp.toPx(),
-                    center = Offset(size.width * sx, size.height * sy)
                 )
             }
         }
@@ -980,32 +1517,28 @@ private fun OrbitalStarlightVoiceStage(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Cozy Radio Room Badge
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color.White.copy(alpha = 0.10f),
-                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+            Row(
+                modifier = Modifier
+                    .magicalGlass(cornerRadius = 18.dp, darkMode = true, surfaceAlpha = 0.65f)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhoneInTalk,
-                        contentDescription = null,
-                        tint = EmeraldAccept,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Starlight Family Radio",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color.White
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.PhoneInTalk,
+                    contentDescription = null,
+                    tint = MintGlowCta,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    text = "Family Voice Radio",
+                    color = DarkOnSurface,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.5.sp,
+                    maxLines = 1
+                )
             }
 
-            // Participants Row with Circular Radial Audio Visualizers
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1020,6 +1553,7 @@ private fun OrbitalStarlightVoiceStage(
                     val isSelf = p.memberId == selfMember
                     val isJoined = isSelf || (p.memberId in connectedLiveMembers) || p.isConnected
                     val isPulsing = p.isSpeaking || tapPulseMember == p.memberId
+                    val shortName = familyUnit.shortNameFor(p.memberId)
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1027,36 +1561,23 @@ private fun OrbitalStarlightVoiceStage(
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(
-                            modifier = Modifier.size(126.dp),
+                            modifier = Modifier.size(120.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            // Radial Circular Audio Visualizer Bars around speaking avatar
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val bars = 24
-                                val innerR = 46.dp.toPx()
+                                val innerR = 44.dp.toPx()
                                 val center = Offset(size.width / 2f, size.height / 2f)
-                                val energy = if (p.isMuted || !isJoined) 0.08f else (p.audioLevel.coerceIn(0.12f, 1f))
+                                val energy = if (p.isMuted || !isJoined) 0.08f else p.audioLevel.coerceIn(0.12f, 1f)
                                 for (i in 0 until bars) {
                                     val angle = (i.toFloat() / bars) * 2f * PI.toFloat() + orbitPhase * 2f * PI.toFloat()
                                     val wave = 0.5f + 0.5f * sin(angle * 3f + orbitPhase * 12f)
-                                    val barLen = if (isPulsing) {
-                                        (5.dp.toPx() + energy * wave * 14.dp.toPx())
-                                    } else {
-                                        3.dp.toPx()
-                                    }
-                                    val start = Offset(
-                                        center.x + cos(angle) * innerR,
-                                        center.y + sin(angle) * innerR
-                                    )
-                                    val end = Offset(
-                                        center.x + cos(angle) * (innerR + barLen),
-                                        center.y + sin(angle) * (innerR + barLen)
-                                    )
+                                    val barLen = if (isPulsing) 5.dp.toPx() + energy * wave * 13.dp.toPx() else 3.dp.toPx()
                                     drawLine(
-                                        color = halo.copy(alpha = if (isPulsing) 0.85f else 0.25f),
-                                        start = start,
-                                        end = end,
-                                        strokeWidth = 2.6.dp.toPx(),
+                                        color = MintGlowCta.copy(alpha = if (isPulsing) 0.85f else 0.24f),
+                                        start = Offset(center.x + cos(angle) * innerR, center.y + sin(angle) * innerR),
+                                        end = Offset(center.x + cos(angle) * (innerR + barLen), center.y + sin(angle) * (innerR + barLen)),
+                                        strokeWidth = 2.4.dp.toPx(),
                                         cap = StrokeCap.Round
                                     )
                                 }
@@ -1065,39 +1586,39 @@ private fun OrbitalStarlightVoiceStage(
                             if (isPulsing) {
                                 Box(
                                     modifier = Modifier
-                                        .size(102.dp)
+                                        .size(98.dp)
                                         .graphicsLayer {
                                             scaleX = pulseScale
                                             scaleY = pulseScale
                                         }
                                         .clip(CircleShape)
                                         .background(halo.copy(alpha = 0.22f))
-                                        .border(2.5.dp, halo.copy(alpha = 0.82f), CircleShape)
+                                        .border(2.2.dp, MintGlowCta, CircleShape)
                                 )
                             }
                             FamilyMemberAvatar(
                                 member = p.memberId,
                                 customPhotoUri = prof?.customPhotoUri,
                                 badge = badge,
-                                size = 86.dp,
+                                size = 82.dp,
                                 showBadge = true
                             )
                             if (p.isMuted) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = CrimsonDecline,
+                                    color = ClayCoral,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(10.dp)
-                                        .size(26.dp)
-                                        .border(2.dp, Color(0xFF0C1222), CircleShape)
+                                        .size(24.dp)
+                                        .border(2.dp, LagoonNightTop, CircleShape)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.MicOff,
                                             contentDescription = "Muted",
                                             tint = Color.White,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     }
                                 }
@@ -1105,261 +1626,67 @@ private fun OrbitalStarlightVoiceStage(
                         }
 
                         Text(
-                            text = if (isSelf) "${p.memberId.displayName.substringBefore(" ")} (You)" else p.memberId.displayName.substringBefore(" "),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = Color.White
+                            text = if (isSelf) "$shortName (Me)" else shortName,
+                            color = DarkOnSurface,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             AudioWaveformBars(
                                 level = if (p.isMuted || !isJoined) 0f else p.audioLevel,
-                                barColor = halo
+                                barColor = MintGlowCta
                             )
                             Text(
                                 text = when {
                                     p.isMuted -> "Muted"
                                     !isSelf && isLiveStreamActive && !isJoined -> "Ringing…"
                                     p.isSpeaking -> "Speaking"
-                                    else -> "On Air"
+                                    else -> "Live"
                                 },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.78f)
+                                color = DarkOnSurfaceMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1
                             )
                         }
                     }
                 }
             }
 
-            // 1-tap Upgrade to Magic Video + AR Masks
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = Color(0xFF7C3AED).copy(alpha = 0.85f),
+            // 1-tap Upgrade to Video
+            Row(
                 modifier = Modifier
-                    .border(1.2.dp, Color(0xFFFFD60A).copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                    .clayPressScale(reducedMotion = reducedMotion)
+                    .claymorphic(
+                        cornerRadius = 22.dp,
+                        surfaceColor = MintGlowCta,
+                        elevation = 8.dp,
+                        shadowTint = MintGlowCtaDeep,
+                        ledgeDepth = 3.dp
+                    )
                     .clickable(onClick = onUpgradeToVideo)
-                    .testTag("upgrade_voice_to_video_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Videocam,
-                        contentDescription = "Switch to video with funny AR filters",
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Text(
-                        text = "Turn On Camera & Funny AR Masks ✨",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color.White
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Compact, unmistakable Exclusive 1-Camera Holy Moly Vision Dock inside 2- or 3-person video calls.
- * - Unlocked: any caller can tap "Cam ON" first to let Holy Moly see through their camera.
- * - Owned by YOU: shows live vision status & captions + a clear "Switch OFF" button to unlock for others.
- * - Owned by ANOTHER caller: clearly shows who owns Holy Moly's camera + a "Locked" pill until they switch it OFF.
- */
-@Composable
-private fun HolyMolyExclusiveCamBar(
-    selfMember: FamilyMemberId,
-    visionState: HolyMolyInCallVisionState,
-    reducedMotion: Boolean,
-    onToggleHolyMolyCam: () -> Unit
-) {
-    val owner = visionState.ownerMember
-    val isOwnedByMe = owner == selfMember
-    val isLockedByOther = owner != null && owner != selfMember
-    val ownerFirstName = owner?.displayName?.substringBefore(" ").orEmpty()
-
-    val infinite = rememberInfiniteTransition(label = "hm_incall_pulse")
-    val speakScale by infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = if (reducedMotion || !visionState.isSpeaking) 1f else 1.12f,
-        animationSpec = infiniteRepeatable(tween(460, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "hm_speak_scale"
-    )
-
-    val borderBrush = when {
-        isOwnedByMe -> Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFFFFD60A)))
-        isLockedByOther -> Brush.horizontalGradient(listOf(Color(0xFFF59E0B).copy(alpha = 0.7f), Color(0xFF8B5CF6).copy(alpha = 0.65f)))
-        else -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.24f), Color(0xFF38BDF8).copy(alpha = 0.42f)))
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                when {
-                    isOwnedByMe -> Color(0xE60B2A38)
-                    isLockedByOther -> Color(0xDF1E1938)
-                    else -> Color(0xCC121B2E)
-                }
-            )
-            .border(1.5.dp, borderBrush, RoundedCornerShape(22.dp))
-            .padding(horizontal = 10.dp, vertical = 7.dp)
-            .testTag("holy_moly_incall_vision_bar"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        // Holy Moly live avatar with speaking pulse ring
-        Box(
-            modifier = Modifier.size(40.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
-                contentDescription = "Holy Moly 4th family member",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(38.dp)
-                    .graphicsLayer {
-                        scaleX = speakScale
-                        scaleY = speakScale
-                    }
-                    .clip(CircleShape)
-                    .border(
-                        width = if (visionState.isSpeaking) 2.4.dp else 1.5.dp,
-                        color = when {
-                            visionState.isSpeaking -> Color(0xFFFFD60A)
-                            visionState.isActive -> Color(0xFF00E5FF)
-                            else -> Color.White.copy(alpha = 0.55f)
-                        },
-                        shape = CircleShape
-                    )
-            )
-            if (visionState.isSpeaking) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFFD60A))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = Color(0xFF0B1120),
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
-            }
-        }
-
-        // Status + real-time synced caption
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
+                    .padding(horizontal = 18.dp, vertical = 11.dp)
+                    .testTag("upgrade_voice_to_video_button"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = when {
-                        isOwnedByMe && visionState.isConnecting -> "Holy Moly • Connecting…"
-                        isOwnedByMe -> "Holy Moly • Seeing YOUR Cam"
-                        isLockedByOther -> "Holy Moly • $ownerFirstName's Cam"
-                        else -> "Holy Moly Video Cam"
-                    },
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.5.sp
-                    ),
-                    color = when {
-                        isOwnedByMe -> Color(0xFF7DD3FC)
-                        isLockedByOther -> Color(0xFFFDE68A)
-                        else -> Color.White
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = "Turn on camera",
+                    tint = MintGlowInk,
+                    modifier = Modifier.size(19.dp)
                 )
-            }
-            Text(
-                text = when {
-                    visionState.liveCaption.isNotBlank() -> "“${visionState.liveCaption}”"
-                    isOwnedByMe && visionState.framesSentCount > 0 -> "👀 Live camera active • Switch OFF to pass turn"
-                    isOwnedByMe -> "Opening Holy Moly's eyes on your camera…"
-                    isLockedByOther -> "🔒 Wait until $ownerFirstName switches off to use yours"
-                    else -> "Only 1 caller at a time — switch ON first!"
-                },
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = Color.White.copy(alpha = 0.80f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        // Exclusive 1-Camera ON / OFF / LOCKED Toggle Pill (48dp touch height)
-        val buttonBg = when {
-            isOwnedByMe -> CrimsonDecline
-            isLockedByOther -> Color(0xFF334155).copy(alpha = 0.85f)
-            else -> EmeraldAccept
-        }
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = buttonBg,
-            modifier = Modifier
-                .height(48.dp)
-                .border(
-                    width = 1.2.dp,
-                    color = when {
-                        isOwnedByMe -> Color(0xFFFFD1DC)
-                        isLockedByOther -> Color.White.copy(alpha = 0.22f)
-                        else -> Color(0xFFA7F3D0)
-                    },
-                    shape = RoundedCornerShape(18.dp)
-                )
-                .clickable(onClick = onToggleHolyMolyCam)
-                .testTag("holy_moly_incall_cam_toggle")
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                if (isOwnedByMe && visionState.isConnecting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        color = Color.White,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        imageVector = when {
-                            isOwnedByMe -> Icons.Rounded.VideocamOff
-                            isLockedByOther -> Icons.Rounded.Lock
-                            else -> Icons.Rounded.Videocam
-                        },
-                        contentDescription = when {
-                            isOwnedByMe -> "Switch off Holy Moly camera"
-                            isLockedByOther -> "Holy Moly camera locked by $ownerFirstName"
-                            else -> "Switch on your camera for Holy Moly"
-                        },
-                        tint = if (isLockedByOther) Color(0xFFCBD5E1) else Color.White,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
                 Text(
-                    text = when {
-                        isOwnedByMe -> "Cam OFF"
-                        isLockedByOther -> "Locked"
-                        else -> "Cam ON"
-                    },
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        fontSize = 12.sp
-                    ),
-                    color = if (isLockedByOther) Color(0xFFCBD5E1) else Color.White
+                    text = "Turn On Camera",
+                    color = MintGlowInk,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 13.5.sp,
+                    maxLines = 1
                 )
             }
         }
@@ -1370,8 +1697,10 @@ private fun HolyMolyExclusiveCamBar(
 private fun CinemaVideoParticipantTile(
     participant: CallParticipantState,
     profile: UserProfileEntity?,
+    familyUnit: FamilyUnit,
     isLocalSelf: Boolean,
     isSpotlight: Boolean,
+    isCompactPip: Boolean,
     isSharingToHolyMoly: Boolean = false,
     eglBaseContext: EglBase.Context?,
     liveVideoTrack: VideoTrack?,
@@ -1381,6 +1710,7 @@ private fun CinemaVideoParticipantTile(
     isFrontCamera: Boolean,
     tapPulseActive: Boolean,
     reducedMotion: Boolean,
+    cornerRadius: Dp,
     onTapTile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1388,29 +1718,38 @@ private fun CinemaVideoParticipantTile(
     val badge = runCatching {
         BadgeElement.valueOf(profile?.badgeElement ?: BadgeElement.STARLIGHT.name)
     }.getOrDefault(BadgeElement.STARLIGHT)
+    val shortName = familyUnit.shortNameFor(participant.memberId)
 
+    val tileShape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF161D2F))
-            .border(
-                width = when {
-                    tapPulseActive -> 4.5.dp
-                    isSharingToHolyMoly -> 3.4.dp
-                    participant.isSpeaking -> 3.dp
-                    else -> 1.4.dp
-                },
-                color = when {
-                    tapPulseActive -> WalkieAmber
-                    isSharingToHolyMoly -> Color(0xFF00E5FF)
-                    participant.isSpeaking -> halo
-                    else -> Color.White.copy(alpha = 0.20f)
-                },
-                shape = RoundedCornerShape(26.dp)
+            .clip(tileShape)
+            .background(LagoonNightTop)
+            .then(
+                if (cornerRadius > 0.dp) {
+                    Modifier.border(
+                        width = when {
+                            tapPulseActive -> 3.5.dp
+                            isSharingToHolyMoly -> 2.8.dp
+                            participant.isSpeaking -> 2.6.dp
+                            else -> 2.dp
+                        },
+                        color = when {
+                            tapPulseActive -> ButtercupGold
+                            isSharingToHolyMoly -> MintGlowCta
+                            participant.isSpeaking -> MintGlowCta
+                            else -> PearlClayLight.copy(alpha = 0.88f)
+                        },
+                        shape = tileShape
+                    )
+                } else if (tapPulseActive) {
+                    Modifier.border(4.dp, ButtercupGold)
+                } else {
+                    Modifier
+                }
             )
             .clickable(onClick = onTapTile)
     ) {
-        // Native WebRTC TextureView video surface for both local & remote 3-way mesh tracks
         if (eglBaseContext != null && liveVideoTrack != null && (if (isLocalSelf) isCameraOn else true)) {
             NativeWebRtcVideoView(
                 eglBaseContext = eglBaseContext,
@@ -1424,43 +1763,37 @@ private fun CinemaVideoParticipantTile(
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
-                            listOf(halo.copy(alpha = 0.25f), Color(0xFF141B2D))
+                            listOf(halo.copy(alpha = 0.24f), LagoonNightMid, LagoonNightTop)
                         )
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactPip) 4.dp else 10.dp)
                 ) {
                     FamilyMemberAvatar(
                         member = participant.memberId,
                         customPhotoUri = profile?.customPhotoUri,
                         badge = badge,
-                        size = if (isSpotlight) 94.dp else 72.dp
+                        size = if (isCompactPip) 52.dp else if (isSpotlight) 104.dp else 72.dp
                     )
-                    if (isLiveStreamActive && !isLocalSelf && !isMemberJoinedLive) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.Black.copy(alpha = 0.55f)
-                        ) {
-                            Text(
-                                text = "Ringing • Waiting to join…",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                    if (!isCompactPip) {
+                        val subLabel = when {
+                            isLiveStreamActive && !isLocalSelf && !isMemberJoinedLive -> "Ringing…"
+                            !isCameraOn -> "Camera off"
+                            else -> null
                         }
-                    } else if (!isCameraOn) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.Black.copy(alpha = 0.45f)
-                        ) {
+                        if (subLabel != null) {
                             Text(
-                                text = "Camera off • Voice active",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                text = subLabel,
+                                color = DarkOnSurface,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -1468,7 +1801,7 @@ private fun CinemaVideoParticipantTile(
             }
         }
 
-        // Rich, Audio-Reactive Animated Funny AR Filter Mask over the video!
+        // Audio-Reactive Funny AR Filter Mask over the video
         CallArFilterOverlay(
             filter = participant.activeFilter,
             audioLevel = if (participant.isMuted) 0f else participant.audioLevel,
@@ -1476,86 +1809,102 @@ private fun CinemaVideoParticipantTile(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Holy Moly live camera eyes badge top-left when this caller holds the exclusive camera lock
-        if (isSharingToHolyMoly) {
+        // Subtle Holy Moly Eye badge when this caller owns Judge Moly's camera
+        if (isSharingToHolyMoly && !isCompactPip) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(10.dp)
+                    .safeDrawingPadding()
+                    .padding(top = 58.dp, start = 14.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xDD0B2A38))
-                    .border(1.2.dp, Color(0xFF00E5FF), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .background(LagoonGlassSurface.copy(alpha = 0.85f))
+                    .border(1.2.dp, MintGlowCta, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
                     .testTag("holy_moly_owner_tile_badge")
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Visibility,
-                    contentDescription = "Holy Moly is seeing this camera",
-                    tint = Color(0xFFFFD60A),
+                    contentDescription = "Judge Moly sees this camera",
+                    tint = ButtercupGold,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "Holy Moly Sees Cam",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Black,
-                        fontSize = 10.5.sp
-                    ),
-                    color = Color.White
+                    text = "Judge Moly Live",
+                    color = DarkOnSurface,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp,
+                    maxLines = 1
                 )
             }
         }
 
-        // Muted indicator pill in top-right corner
+        // Muted dot top-right on PiP or bottom-right
         if (participant.isMuted) {
-            Surface(
-                shape = CircleShape,
-                color = CrimsonDecline,
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .size(28.dp)
+                    .padding(if (isCompactPip) 6.dp else 14.dp)
+                    .size(if (isCompactPip) 22.dp else 28.dp)
+                    .clip(CircleShape)
+                    .background(ClayCoral),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.MicOff,
-                        contentDescription = "${participant.memberId.displayName} is muted",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.MicOff,
+                    contentDescription = "$shortName is muted",
+                    tint = Color.White,
+                    modifier = Modifier.size(if (isCompactPip) 13.dp else 16.dp)
+                )
             }
         }
 
-        // Cinema Nameplate + Live Equalizer + Active Mask Chip
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black.copy(alpha = 0.58f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (participant.activeFilter != ArFilterType.NONE) {
+        // Crisp Nameplate (compact "Me" pill on PiP; subtle nameplate on primary)
+        if (isCompactPip) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(7.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(11.dp)
+                )
                 Text(
-                    text = participant.activeFilter.emoji,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(end = 5.dp)
+                    text = if (isLocalSelf) "Me" else shortName,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = if (isLocalSelf) "${participant.memberId.displayName.substringBefore(" ")} (You)" else participant.memberId.displayName,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            AudioWaveformBars(
-                level = if (participant.isMuted) 0f else participant.audioLevel,
-                barColor = halo
-            )
+        } else if (!isSpotlight) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.52f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isLocalSelf) "$shortName (Me)" else shortName,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -1567,41 +1916,16 @@ private fun AudioWaveformBars(level: Float, barColor: Color) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         listOf(0.45f, 0.95f, 0.65f, 0.85f, 0.5f).forEach { factor ->
-            val h = (5 + (level * factor * 15)).dp
+            val h = (5 + (level * factor * 14)).dp
             Box(
                 modifier = Modifier
-                    .width(3.5.dp)
+                    .width(3.dp)
                     .height(h)
                     .clip(CircleShape)
-                    .background(if (level > 0.05f) barColor else Color.White.copy(alpha = 0.32f))
+                    .background(if (level > 0.05f) barColor else Color.White.copy(alpha = 0.30f))
             )
         }
     }
-}
-
-@Composable
-private fun CallClayControlButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    color: Color,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val resolvedPlush = if (color.alpha < 0.45f) {
-        com.example.ui.theme.PlushCobalt
-    } else {
-        color
-    }
-    com.example.ui.components.PlushCircleButton(
-        icon = icon,
-        contentDescription = contentDescription,
-        plushColor = resolvedPlush,
-        iconTint = Color.White,
-        size = 48.dp,
-        furLength = 4.dp,
-        testTag = testTag,
-        onClick = onClick
-    )
 }
 
 @Composable
