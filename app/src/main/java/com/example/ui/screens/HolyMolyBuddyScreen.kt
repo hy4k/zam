@@ -405,14 +405,15 @@ fun HolyMolyBuddyScreen(
                     .weight(1f)
                     .padding(horizontal = 8.dp)
             ) {
-                ClayTextOnLight(
+                Text(
                     text = "Holy Moly",
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Black,
                         fontSize = 21.sp
                     ),
-                    textColor = ClayDeepTealInk,
-                    depthDp = 1.dp
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -426,8 +427,8 @@ fun HolyMolyBuddyScreen(
                             .border(1.2.dp, Color.White, CircleShape)
                     )
                     Text(
-                        text = "4th Family Member • Talking with ${selfMember.displayName.substringBefore(" ")}",
-                        color = ClayMutedInk,
+                        text = "Family Companion • Talking with ${familyUnit.displayNameFor(selfMember).substringBefore(" ")}",
+                        color = Color(0xFFCBD5E1),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1087,18 +1088,22 @@ fun HolyMolyBuddyScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Hi ${selfMember.displayName.substringBefore(" ")}! I’m Holy Moly ✨",
+                                text = "Hi ${familyUnit.displayNameFor(selfMember).substringBefore(" ")}! I’m Holy Moly ✨",
                                 color = ClayDeepTealInk,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 15.sp,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Tap “Talk to Holy Moly!” to chat out loud with me! I know Vapi (Mithun), Ummi (Mafitha), and Sky Captain Zayn Adam — and I remember our family stories across all your phones.",
+                                text = "Tap Voice Talk or Video Call to chat with Holy Moly!",
                                 color = ClayMutedInk,
                                 fontSize = 12.5.sp,
                                 lineHeight = 18.sp,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

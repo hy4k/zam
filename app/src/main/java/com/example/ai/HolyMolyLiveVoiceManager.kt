@@ -463,14 +463,19 @@ class HolyMolyLiveVoiceManager(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start Gemini Live voice conversation", e)
                 cleanupSessionResources()
-                val rawMsg = e.localizedMessage.orEmpty()
+                val rawMsg = "${e.localizedMessage.orEmpty()} ${e.cause?.localizedMessage.orEmpty()}".trim()
                 val friendlyError = when {
+                    rawMsg.contains("app check", ignoreCase = true) ||
+                        rawMsg.contains("attestation", ignoreCase = true) ||
+                        rawMsg.contains("403", ignoreCase = true) ||
+                        rawMsg.contains("permission_denied", ignoreCase = true) ->
+                        "App Check verification failed. Install from Google Play or allow non-Play distribution in Cloud Console."
                     rawMsg.contains("spending cap", ignoreCase = true) ||
                         rawMsg.contains("spend cap", ignoreCase = true) ->
                         "Your AI Studio project reached its monthly spending cap. Update it at ai.studio/spend and try again."
                     rawMsg.contains("Channel was closed by the server", ignoreCase = true) ->
-                        "Gemini Live closed the connection. Check your project's AI Studio spend cap at ai.studio/spend or your connection, then tap again."
-                    else -> rawMsg.ifBlank { "Couldn't connect to Holy Moly Live." }
+                        "Gemini Live closed the connection. Check Firebase App Check (Play Store install) or ai.studio/spend, then tap again."
+                    else -> e.localizedMessage.orEmpty().ifBlank { "Couldn't connect to Holy Moly Live." }
                 }
                 _uiState.update {
                     it.copy(
