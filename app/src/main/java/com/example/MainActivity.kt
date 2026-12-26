@@ -55,6 +55,7 @@ import coil.Coil
 import coil.ImageLoader
 import com.example.data.model.CallPhase
 import com.example.data.model.FamilyMemberId
+import com.example.data.model.HolyMolyVoiceStatus
 import com.example.data.model.PlayTabGame
 import com.example.data.model.SkyCatchLivePhase
 import com.example.data.model.VideoArGameMode
@@ -462,8 +463,10 @@ private fun KinNestAppRoot(
                                         )
 
                                         val showCompanionRibbon = !isImmersiveGameActive && (
-                                            selectedTab == WorkspaceTab.JAR ||
-                                                (selectedTab == WorkspaceTab.PLAY && playSubView == 2)
+                                            selectedTab == WorkspaceTab.JAR &&
+                                                (holyMolyLiveUiState.status == HolyMolyVoiceStatus.LISTENING ||
+                                                    holyMolyLiveUiState.status == HolyMolyVoiceStatus.SPEAKING ||
+                                                    holyMolyLiveUiState.status == HolyMolyVoiceStatus.CONNECTING)
                                             )
                                         AnimatedVisibility(
                                             visible = showCompanionRibbon,
@@ -694,11 +697,9 @@ private fun KinNestAppRoot(
                                                                     isImmersiveMode = isImmersiveGameActive,
                                                                     showSnapRopeRulebook = showSnapRopeRulebook,
                                                                     onExitImmersiveMode = {
-                                                                        if (isImmersiveGameActive) {
-                                                                            userExitedImmersivePlay = true
-                                                                        } else {
-                                                                            playSubView = 0
-                                                                        }
+                                                                        userExitedImmersivePlay = false
+                                                                        showSnapRopeRulebook = false
+                                                                        playSubView = 0
                                                                     },
                                                                     onToggleSnapRopeRulebook = { showSnapRopeRulebook = !showSnapRopeRulebook },
                                                                     onSelectPlayGame = { game ->

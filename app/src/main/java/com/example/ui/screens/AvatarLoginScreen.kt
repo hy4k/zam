@@ -2,31 +2,21 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,17 +41,15 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,19 +60,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import coil.compose.AsyncImage
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,33 +88,39 @@ import com.example.data.model.FamilyUnit
 import com.example.ui.FamilyOnboardingUiState
 import com.example.ui.LoginUiState
 import com.example.ui.components.CreateFamilyUnitDialog
-import com.example.ui.components.JoinFamilyByCodeDialog
 import com.example.ui.components.FamilyMemberAvatar
-import com.example.ui.components.InteractiveGoldenAirplaneSky
-import com.example.ui.components.LiquidOceanWaveOverlay
-import com.example.ui.components.MagicGoldDeep
-import com.example.ui.components.MagicGoldLight
-import com.example.ui.components.MagicGoldPrimary
-import com.example.ui.components.MagicLagoonAbyss
-import com.example.ui.components.MagicLagoonBright
-import com.example.ui.components.MagicLagoonDeep
-import com.example.ui.components.MagicLagoonMid
-import com.example.ui.components.MagicObsidian
-import com.example.ui.components.MagicPaperCream
-import com.example.ui.components.MagicSunsetAmber
-import com.example.ui.components.ObsidianPeeledDayHeader
-import com.example.ui.components.SculptedRecessedAnalogClock
+import com.example.ui.components.JoinFamilyByCodeDialog
 import com.example.ui.game.ArcadeAudioEngine
+import com.example.ui.theme.ButtercupGold
+import com.example.ui.theme.ButtercupGoldDeep
+import com.example.ui.theme.ClayCoral
+import com.example.ui.theme.ClayCoralDeep
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceMuted
+import com.example.ui.theme.LagoonGlassRim
+import com.example.ui.theme.LagoonGlassSurface
+import com.example.ui.theme.LagoonMutedInk
+import com.example.ui.theme.LagoonNightBottom
+import com.example.ui.theme.LagoonNightMid
+import com.example.ui.theme.LagoonNightTop
+import com.example.ui.theme.LagoonTeal
+import com.example.ui.theme.LagoonTealDeep
+import com.example.ui.theme.LagoonTealInk
+import com.example.ui.theme.LagoonTealLight
 import com.example.ui.theme.LocalKinNestAccessibility
-import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.PlayfairDisplayFontFamily
-import com.example.ui.theme.PlusJakartaSansFontFamily
+import com.example.ui.theme.MeadowLeafBright
+import com.example.ui.theme.MintGlowCta
+import com.example.ui.theme.MintGlowInk
+import com.example.ui.theme.PearlClayBevel
+import com.example.ui.theme.PearlClayLight
+import com.example.ui.theme.PearlClaySurface
+import com.example.ui.theme.SeafoamBackdropBottom
+import com.example.ui.theme.SeafoamBackdropMid
+import com.example.ui.theme.SeafoamBackdropTop
+import com.example.ui.theme.clayPressScale
+import com.example.ui.theme.pearlClay3D
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private val MagicEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-private val MagicErrorBg = Color(0xFF4D1A28)
-private val MagicErrorText = Color(0xFFFFC4D2)
 
 private data class FamilyLoginAccount(
     val member: FamilyMemberId,
@@ -137,14 +131,8 @@ private data class FamilyLoginAccount(
 )
 
 /**
- * Magical Adventure Front Page & Family Boarding Portal for Holy Moly!
- *
- * Deeply fuses all 3 visual worlds to amaze 6-year-old Zayn Adam:
- * 1. Living translucent turquoise ocean waves with tap splash ripples & rising bubbles
- * 2. Matte obsidian day header with an interactive 3D curled page peel + carved-in sunset-amber live analog clock
- * 3. Dreamy 3D Pixar-clay island diorama + interactive golden toy airliner (tap for a sky barrel-roll & starburst!)
- *
- * Preserves 100% of existing family identities, 4-digit PIN verification flow, testTags, and navigation.
+ * Clean, welcoming 3D Seafoam-Pearl & Lagoon-Glass Family Welcome Portal for Holy Moly !
+ * Preserves 100% of family accounts, 4-digit PIN verification, onboarding dialogs, and testTags.
  */
 @Composable
 fun AvatarLoginScreen(
@@ -163,33 +151,23 @@ fun AvatarLoginScreen(
     val haptic = LocalHapticFeedback.current
     val a11y = LocalKinNestAccessibility.current
     val scope = rememberCoroutineScope()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
 
     var selectedAccountName by rememberSaveable { mutableStateOf<String?>(null) }
     var transitioningMemberName by remember { mutableStateOf<String?>(null) }
     var showCreateFamilyDialog by remember { mutableStateOf(false) }
     var showJoinCodeDialog by remember { mutableStateOf(false) }
-    var appeared by remember { mutableStateOf(a11y.reducedMotion) }
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    // Live 1-second clock heartbeat for the carved analog clock & peeled header
-    LaunchedEffect(Unit) {
-        appeared = true
-        while (true) {
-            nowMillis = System.currentTimeMillis()
-            delay(1000L)
-        }
-    }
 
     val accounts = remember(familyUnit) {
         familyUnit.members
             .sortedBy { if (it.role.isParent) 1 else 0 }
             .map { member ->
                 val accent = when (member.slot) {
-                    FamilyMemberId.ZAYN -> MagicGoldPrimary
-                    FamilyMemberId.MAFITHA -> MagicSunsetAmber
-                    FamilyMemberId.MITHUN -> MagicLagoonBright
-                    FamilyMemberId.KID_2 -> Color(0xFF4FB286)
-                    FamilyMemberId.KID_3 -> Color(0xFFB39DDB)
+                    FamilyMemberId.ZAYN -> ButtercupGold
+                    FamilyMemberId.MAFITHA -> ClayCoral
+                    FamilyMemberId.MITHUN -> LagoonTeal
+                    FamilyMemberId.KID_2 -> MeadowLeafBright
+                    FamilyMemberId.KID_3 -> Color(0xFF7B6EF6)
                 }
                 FamilyLoginAccount(
                     member = member.slot,
@@ -203,417 +181,284 @@ fun AvatarLoginScreen(
 
     val selectedAccount = accounts.firstOrNull { it.member.name == selectedAccountName }
 
-    // Subtle dreamy breathing parallax on the 3D clay island diorama
-    val bgInfinite = rememberInfiniteTransition(label = "magic_diorama_breath")
-    val bgScale by bgInfinite.animateFloat(
-        initialValue = 1.01f,
-        targetValue = if (a11y.reducedMotion) 1.01f else 1.055f,
+    val infinite = rememberInfiniteTransition(label = "login_moly_float")
+    val floatOffset by infinite.animateFloat(
+        initialValue = -3f,
+        targetValue = if (a11y.reducedMotion) 0f else 4f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "bg_breath_scale"
+        label = "moly_bob"
     )
-
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (a11y.reducedMotion) 0 else 480,
-            easing = MagicEase
-        ),
-        label = "entry_fade"
-    )
-    val contentRise by animateDpAsState(
-        targetValue = if (appeared || a11y.reducedMotion) 0.dp else 14.dp,
-        animationSpec = tween(
-            durationMillis = if (a11y.reducedMotion) 0 else 520,
-            easing = MagicEase
-        ),
-        label = "entry_rise"
-    )
-
-    // Ocean tide swells upward gently whenever someone taps their boarding card!
-    val targetTide = if (transitioningMemberName != null || selectedAccount != null) 0.50f else 0.56f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MagicLagoonAbyss)
-    ) {
-        // 1. Bespoke 3D Clay Diorama Island World Backdrop (decoded asynchronously off the Main Thread)
-        AsyncImage(
-            model = R.drawable.img_login_magic_world_1796595746111,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = bgScale
-                    scaleY = bgScale
-                }
-        )
-
-        // Soft vertical scrim in bottom abyss so ocean glass cards pop with high contrast
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.00f to Color(0x220B1324),
-                            0.46f to Color.Transparent,
-                            0.62f to Color(0x38033844),
-                            1.00f to Color(0xC4031F2A)
-                        )
-                    )
+            .background(
+                Brush.verticalGradient(
+                    colors = if (isDark) {
+                        listOf(LagoonNightTop, LagoonNightMid, LagoonNightBottom)
+                    } else {
+                        listOf(SeafoamBackdropTop, SeafoamBackdropMid, SeafoamBackdropBottom)
+                    }
                 )
-        )
+            )
+    ) {
+        // Gentle luminous ambient seafoam bokeh circles
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                color = (if (isDark) MintGlowCta else PearlClayLight).copy(alpha = if (isDark) 0.08f else 0.45f),
+                radius = size.minDimension * 0.42f,
+                center = Offset(size.width * 0.5f, size.height * 0.16f)
+            )
+            drawCircle(
+                color = ButtercupGold.copy(alpha = if (isDark) 0.07f else 0.16f),
+                radius = size.minDimension * 0.28f,
+                center = Offset(size.width * 0.85f, size.height * 0.08f)
+            )
+        }
 
-        // 2. Reference 1 Video: Living Translucent Turquoise Ocean Waves + Tap Splash Ripples!
-        LiquidOceanWaveOverlay(
-            tideFraction = targetTide,
-            reducedMotion = a11y.reducedMotion,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // 3. Foreground Interactive Adventure Stage & Ocean-Glass Family Boarding Dock
-        BoxWithConstraints(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding(),
-            contentAlignment = Alignment.TopCenter
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            val isWide = maxWidth >= 600.dp
-            val horizontalPad = if (isWide) 32.dp else 16.dp
+            Spacer(modifier = Modifier.height(6.dp))
 
+            // 1. Sculpted 3D Holy Moly Welcome Hero Header
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset(y = floatOffset.dp)
+                        .size(104.dp)
+                        .shadow(14.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(PearlClayLight)
+                        .border(
+                            width = 3.5.dp,
+                            brush = Brush.linearGradient(
+                                listOf(MintGlowCta, ButtercupGold, LagoonTealLight)
+                            ),
+                            shape = CircleShape
+                        )
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                        contentDescription = "Holy Moly",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                Text(
+                    text = "Holy Moly !",
+                    color = if (isDark) DarkOnSurface else LagoonTealInk,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 28.sp,
+                    maxLines = 1
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .pearlClay3D(
+                            cornerRadius = 18.dp,
+                            darkMode = isDark,
+                            surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                            elevation = 5.dp,
+                            ledgeDepth = 2.2.dp
+                        )
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (isDark) MintGlowCta else LagoonTeal,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "${familyUnit.familyName} • Tap your name",
+                        color = if (isDark) DarkOnSurface else LagoonTealDeep,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // 2. Sculpted 3D Pearl-Clay Family Boarding Card Container
             Column(
                 modifier = Modifier
                     .widthIn(max = 460.dp)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight)
-                    .padding(horizontal = horizontalPad, vertical = 12.dp)
-                    .alpha(contentAlpha)
-                    .offset(y = contentRise),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
+                    .pearlClay3D(
+                        cornerRadius = 28.dp,
+                        darkMode = isDark,
+                        surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                        elevation = 12.dp,
+                        ledgeDepth = 4.dp
+                    )
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // -----------------------------------------------------------------
-                // TOP: Reference 2 — Obsidian Matte Header with Interactive Curled Peel!
-                // -----------------------------------------------------------------
-                ObsidianPeeledDayHeader(
-                    nowMillis = nowMillis,
-                    reducedMotion = a11y.reducedMotion
-                )
-
-                // -----------------------------------------------------------------
-                // MIDDLE: Reference 3 Golden Airplane Sky + Reference 2 Carved Clock!
-                // -----------------------------------------------------------------
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Tap-to-barrel-roll 3D Golden Airliner soaring above the clay island!
-                    InteractiveGoldenAirplaneSky(
-                        reducedMotion = a11y.reducedMotion
+                    Text(
+                        text = "Who is playing?",
+                        color = if (isDark) DarkOnSurface else LagoonTealInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp,
+                        maxLines = 1
                     )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Carved-in Sunset-Amber Live Analog Clock + Floating Sea-Glass Island Status
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        // Reference 2: Recessed Debossed 3D Sunset-Orange Analog Clock Bowl
-                        SculptedRecessedAnalogClock(
-                            nowMillis = nowMillis,
-                            reducedMotion = a11y.reducedMotion,
-                            size = if (isWide) 128.dp else 112.dp
-                        )
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // Reference 1: Floating Translucent Sea-Glass Island Telemetry Card
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .shadow(
-                                    elevation = 10.dp,
-                                    shape = RoundedCornerShape(22.dp),
-                                    ambientColor = Color(0x66022C36),
-                                    spotColor = Color(0x88022C36)
-                                )
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(0xD80A4B56),
-                                            Color(0xC4073642)
-                                        )
-                                    )
-                                )
-                                .border(
-                                    width = 1.2.dp,
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.55f),
-                                            MagicLagoonBright.copy(alpha = 0.35f),
-                                            Color.Transparent
-                                        )
-                                    ),
-                                    shape = RoundedCornerShape(22.dp)
-                                )
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FlightTakeoff,
-                                        contentDescription = null,
-                                        tint = MagicGoldLight,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = "MAGIC PORTAL",
-                                        style = TextStyle(
-                                            fontFamily = OutfitFontFamily,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 10.5.sp,
-                                            letterSpacing = 1.2.sp
-                                        ),
-                                        color = MagicGoldLight
-                                    )
-                                }
-                                Text(
-                                    text = "Ready to fly home!",
-                                    style = TextStyle(
-                                        fontFamily = PlayfairDisplayFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        lineHeight = 20.sp
-                                    ),
-                                    color = Color.White
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Waves,
-                                        contentDescription = null,
-                                        tint = MagicLagoonBright,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "Tap waves or plane ✨",
-                                        style = TextStyle(
-                                            fontFamily = PlusJakartaSansFontFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 11.sp
-                                        ),
-                                        color = Color(0xFFCFFAF5),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        text = "${familyUnit.members.size} members + Moly",
+                        color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        maxLines = 1
+                    )
                 }
 
-                // -----------------------------------------------------------------
-                // BOTTOM: Floating Turquoise Sea-Glass "Who's Boarding?" Family Portal
-                // -----------------------------------------------------------------
-                Box(
+                accounts.forEach { account ->
+                    val isTransitioning = transitioningMemberName == account.member.name
+                    val isAnyTransitioning = transitioningMemberName != null
+                    val profile = profiles.firstOrNull { it.memberId == account.member.name }
+
+                    PearlFamilyBoardingCard(
+                        account = account,
+                        customPhotoUri = profile?.customPhotoUri,
+                        isSelected = isTransitioning || selectedAccountName == account.member.name,
+                        dimmed = isAnyTransitioning && !isTransitioning,
+                        isDark = isDark,
+                        reducedMotion = a11y.reducedMotion,
+                        testTag = "quick_pick_${account.member.name.lowercase()}",
+                        onClick = {
+                            if (isAnyTransitioning) return@PearlFamilyBoardingCard
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            ArcadeAudioEngine.playBoardTap(isPlayerX = account.member == FamilyMemberId.ZAYN)
+                            onClearError()
+                            if (a11y.reducedMotion) {
+                                selectedAccountName = account.member.name
+                            } else {
+                                transitioningMemberName = account.member.name
+                                scope.launch {
+                                    delay(140L)
+                                    selectedAccountName = account.member.name
+                                    transitioningMemberName = null
+                                }
+                            }
+                        }
+                    )
+                }
+
+                // New Family / Join Code Row
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 4.dp)
-                        .shadow(
-                            elevation = 18.dp,
-                            shape = RoundedCornerShape(28.dp),
-                            ambientColor = Color(0x88011820),
-                            spotColor = Color(0xAA011820)
-                        )
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xD80A4B57),
-                                    Color(0xE806313E)
-                                )
-                            )
-                        )
-                        .border(
-                            width = 1.3.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.55f),
-                                    MagicLagoonBright.copy(alpha = 0.45f),
-                                    MagicGoldLight.copy(alpha = 0.28f)
-                                )
-                            ),
-                            shape = RoundedCornerShape(28.dp)
-                        )
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clayPressScale(reducedMotion = a11y.reducedMotion)
+                            .pearlClay3D(
+                                cornerRadius = 18.dp,
+                                darkMode = isDark,
+                                surfaceColor = if (isDark) LagoonNightTop else PearlClaySurface,
+                                elevation = 5.dp,
+                                ledgeDepth = 2.2.dp
+                            )
+                            .clickable {
+                                onClearOnboardingState()
+                                showCreateFamilyDialog = true
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                            .testTag("create_family_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MagicGoldLight,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = familyUnit.familyName,
-                                    style = TextStyle(
-                                        fontFamily = OutfitFontFamily,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 15.sp,
-                                        letterSpacing = 0.2.sp
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                text = "${familyUnit.members.size}/5 + Moly",
-                                style = TextStyle(
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp
-                                ),
-                                color = Color(0xFFA7EAE4),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Icon(
+                            Icons.Rounded.GroupAdd,
+                            contentDescription = null,
+                            tint = if (isDark) MintGlowCta else LagoonTealDeep,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "+ New Family",
+                            color = if (isDark) DarkOnSurface else LagoonTealInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clayPressScale(reducedMotion = a11y.reducedMotion)
+                            .pearlClay3D(
+                                cornerRadius = 18.dp,
+                                darkMode = isDark,
+                                surfaceColor = if (isDark) LagoonNightTop else PearlClaySurface,
+                                elevation = 5.dp,
+                                ledgeDepth = 2.2.dp
                             )
-                        }
-
-                        accounts.forEach { account ->
-                            val isTransitioning = transitioningMemberName == account.member.name
-                            val isAnyTransitioning = transitioningMemberName != null
-                            val profile = profiles.firstOrNull { it.memberId == account.member.name }
-
-                            MagicalFamilyBoardingCard(
-                                account = account,
-                                customPhotoUri = profile?.customPhotoUri,
-                                isSelected = isTransitioning || selectedAccountName == account.member.name,
-                                dimmed = isAnyTransitioning && !isTransitioning,
-                                reducedMotion = a11y.reducedMotion,
-                                testTag = "quick_pick_${account.member.name.lowercase()}",
-                                onClick = {
-                                    if (isAnyTransitioning) return@MagicalFamilyBoardingCard
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    ArcadeAudioEngine.playBoardTap(isPlayerX = account.member == FamilyMemberId.ZAYN)
-                                    onClearError()
-                                    if (a11y.reducedMotion) {
-                                        selectedAccountName = account.member.name
-                                    } else {
-                                        transitioningMemberName = account.member.name
-                                        scope.launch {
-                                            delay(170L)
-                                            selectedAccountName = account.member.name
-                                            transitioningMemberName = null
-                                        }
-                                    }
-                                }
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0x660B5662))
-                                    .border(1.dp, MagicGoldLight.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        onClearOnboardingState()
-                                        showCreateFamilyDialog = true
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 9.dp)
-                                    .testTag("create_family_button"),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.GroupAdd, contentDescription = null, tint = MagicGoldLight, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "+ New Family",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            .clickable {
+                                onClearOnboardingState()
+                                showJoinCodeDialog = true
                             }
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0x660B5662))
-                                    .border(1.dp, MagicLagoonBright.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        onClearOnboardingState()
-                                        showJoinCodeDialog = true
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 9.dp)
-                                    .testTag("join_family_code_button"),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Key, contentDescription = null, tint = MagicLagoonBright, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Join Code",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                            .testTag("join_family_code_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.Key,
+                            contentDescription = null,
+                            tint = ButtercupGoldDeep,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Join Code",
+                            color = if (isDark) DarkOnSurface else LagoonTealInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
         }
     }
 
-    // Preserved 4-Digit PIN Verification Dialog (styled in matching Ocean-Glass & Golden-Star aesthetic!)
     if (selectedAccount != null) {
         val selectedProfile = profiles.firstOrNull { it.memberId == selectedAccount.member.name }
-        MagicalPinVerificationDialog(
+        PearlPinVerificationDialog(
             account = selectedAccount,
             customPhotoUri = selectedProfile?.customPhotoUri,
             isLoading = loginUiState.isLoading,
             errorMessage = loginUiState.errorMessage,
+            isDark = isDark,
             reducedMotion = a11y.reducedMotion,
             onDismiss = {
                 if (!loginUiState.isLoading) {
@@ -657,110 +502,59 @@ fun AvatarLoginScreen(
 }
 
 @Composable
-private fun MagicalFamilyBoardingCard(
+private fun PearlFamilyBoardingCard(
     account: FamilyLoginAccount,
     customPhotoUri: String?,
     isSelected: Boolean,
     dimmed: Boolean,
+    isDark: Boolean,
     reducedMotion: Boolean,
     testTag: String,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    val isActive = isSelected || isPressed || isHovered || isFocused
-    val animMs = if (reducedMotion) 0 else 180
-
-    val cardScale by animateFloatAsState(
-        targetValue = when {
-            isPressed && !reducedMotion -> 0.975f
-            isSelected && !reducedMotion -> 1.02f
-            else -> 1f
-        },
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "card_scale_${account.member.name}"
-    )
-
-    val cardBg by animateColorAsState(
-        targetValue = when {
-            isSelected -> Color(0xFF126873)
-            isPressed -> Color(0xFF0E5A66)
-            isHovered || isFocused -> Color(0xCC0F5D68)
-            else -> Color(0x9E0B4A57)
-        },
-        animationSpec = tween(animMs, easing = MagicEase),
-        label = "card_bg_${account.member.name}"
-    )
-
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            isSelected || isFocused -> account.accentColor
-            isHovered || isPressed -> account.accentColor.copy(alpha = 0.72f)
-            else -> Color.White.copy(alpha = 0.24f)
-        },
-        animationSpec = tween(animMs, easing = MagicEase),
-        label = "card_border_${account.member.name}"
-    )
-
-    val arrowShift by animateDpAsState(
-        targetValue = if ((isSelected || isHovered || isFocused) && !reducedMotion) 4.dp else 0.dp,
-        animationSpec = tween(animMs, easing = MagicEase),
-        label = "arrow_shift_${account.member.name}"
-    )
-
-    val rowAlpha by animateFloatAsState(
-        targetValue = if (dimmed) 0.42f else 1f,
-        animationSpec = tween(animMs, easing = MagicEase),
-        label = "row_alpha_${account.member.name}"
-    )
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(rowAlpha)
-            .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
-            }
-            .clip(RoundedCornerShape(20.dp))
-            .background(cardBg)
+            .alpha(if (dimmed) 0.45f else 1f)
+            .clayPressScale(reducedMotion = reducedMotion)
+            .pearlClay3D(
+                cornerRadius = 22.dp,
+                darkMode = isDark,
+                surfaceColor = if (isSelected) {
+                    if (isDark) Color(0xFF195863) else Color(0xFFE0F7F4)
+                } else {
+                    if (isDark) LagoonNightTop else PearlClaySurface
+                },
+                elevation = if (isSelected) 9.dp else 5.dp,
+                ledgeDepth = 2.6.dp
+            )
             .border(
-                width = if (isActive) 1.6.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(20.dp)
+                width = if (isSelected) 2.dp else 1.2.dp,
+                color = if (isSelected) MintGlowCta else account.accentColor.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(22.dp)
             )
-            .hoverable(interactionSource = interactionSource)
-            .focusable(interactionSource = interactionSource)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
+            .clickable(onClick = onClick)
             .semantics {
                 role = Role.Button
-                contentDescription = "Board Holy Moly as ${account.displayLabel}"
+                contentDescription = "Enter Holy Moly as ${account.displayLabel}"
             }
-            .heightIn(min = 62.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Real circular family portrait inside a luminous halo ring
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .border(2.dp, account.accentColor.copy(alpha = 0.85f), CircleShape)
+                .border(2.2.dp, account.accentColor, CircleShape)
                 .padding(2.dp),
             contentAlignment = Alignment.Center
         ) {
             FamilyMemberAvatar(
                 member = account.member,
                 customPhotoUri = customPhotoUri,
-                size = 42.dp,
+                size = 44.dp,
                 showBadge = false
             )
         }
@@ -770,66 +564,46 @@ private fun MagicalFamilyBoardingCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = account.displayLabel,
-                style = TextStyle(
-                    fontFamily = OutfitFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.5.sp,
-                    lineHeight = 20.sp
-                ),
-                color = Color.White,
+                color = if (isDark) DarkOnSurface else LagoonTealInk,
+                fontWeight = FontWeight.Black,
+                fontSize = 16.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = account.magicalTitle,
-                style = TextStyle(
-                    fontFamily = PlusJakartaSansFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp
-                ),
-                color = account.accentColor.copy(alpha = 0.95f),
+                color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Tactile warm golden boarding arrow pill (echoing Reference 3's golden CTA button!)
         Box(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(
-                    brush = if (isActive) {
-                        Brush.linearGradient(listOf(MagicGoldLight, MagicGoldPrimary, MagicSunsetAmber))
-                    } else {
-                        Brush.linearGradient(listOf(Color(0x45FFFFFF), Color(0x28FFFFFF)))
-                    }
-                ),
+                .background(if (isSelected) MintGlowCta else account.accentColor.copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                 contentDescription = null,
-                tint = if (isActive) MagicObsidian else Color.White,
-                modifier = Modifier
-                    .offset(x = arrowShift)
-                    .size(18.dp)
+                tint = if (isSelected) MintGlowInk else if (isDark) DarkOnSurface else LagoonTealInk,
+                modifier = Modifier.size(18.dp)
             )
         }
     }
 }
 
-/**
- * Magical Ocean-Glass & Golden-Star 4-Digit PIN Dialog.
- * Preserves the exact existing PIN authentication contract, usernames, and Compose testTags.
- */
 @Composable
-private fun MagicalPinVerificationDialog(
+private fun PearlPinVerificationDialog(
     account: FamilyLoginAccount,
     customPhotoUri: String?,
     isLoading: Boolean,
     errorMessage: String?,
+    isDark: Boolean,
     reducedMotion: Boolean,
     onDismiss: () -> Unit,
     onClearError: () -> Unit,
@@ -873,33 +647,17 @@ private fun MagicalPinVerificationDialog(
     ) {
         Box(
             modifier = Modifier
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 20.dp)
                 .widthIn(max = 368.dp)
                 .fillMaxWidth()
-                .shadow(
-                    elevation = 24.dp,
-                    shape = RoundedCornerShape(28.dp),
-                    ambientColor = Color(0xAA02101A),
-                    spotColor = Color(0xCC02101A)
+                .pearlClay3D(
+                    cornerRadius = 28.dp,
+                    darkMode = isDark,
+                    surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                    elevation = 20.dp,
+                    ledgeDepth = 4.5.dp
                 )
-                .clip(RoundedCornerShape(28.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0xF50E2433), MagicObsidian)
-                    )
-                )
-                .border(
-                    width = 1.4.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            MagicLagoonBright.copy(alpha = 0.65f),
-                            MagicGoldLight.copy(alpha = 0.55f),
-                            MagicSunsetAmber.copy(alpha = 0.45f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(28.dp)
-                )
-                .padding(horizontal = 22.dp, vertical = 20.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp)
                 .testTag("login_pin_dialog")
         ) {
             IconButton(
@@ -907,13 +665,13 @@ private fun MagicalPinVerificationDialog(
                 enabled = !isLoading,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(48.dp)
+                    .size(42.dp)
                     .testTag("login_pin_close_button")
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Close",
-                    tint = Color(0xFFB5D6DD),
+                    tint = if (isDark) DarkOnSurface else LagoonTealInk,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -921,9 +679,9 @@ private fun MagicalPinVerificationDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(top = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -943,62 +701,57 @@ private fun MagicalPinVerificationDialog(
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = account.displayLabel,
-                        style = TextStyle(
-                            fontFamily = PlayfairDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 24.sp
-                        ),
-                        color = MagicPaperCream
+                        color = if (isDark) DarkOnSurface else LagoonTealInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 22.sp,
+                        maxLines = 1
                     )
                     Text(
-                        text = "Enter your 4-digit secret code",
-                        style = TextStyle(
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp
-                        ),
-                        color = Color(0xFFA7D8DE)
+                        text = "Enter your 4-digit PIN",
+                        color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        maxLines = 1
                     )
                 }
 
-                // 4 Glowing Star PIN Slots
+                // 4 Star PIN Boxes
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 2.dp)
                         .testTag("login_password_input")
                 ) {
                     for (index in 0 until 4) {
                         val isFilled = index < pin.length
                         val isCurrent = index == pin.length && !isLoading
                         val slotFill by animateColorAsState(
-                            targetValue = if (isFilled) MagicSunsetAmber else Color(0xFF152A3A),
-                            animationSpec = tween(if (reducedMotion) 0 else 140),
+                            targetValue = when {
+                                isFilled -> ButtercupGold
+                                isDark -> LagoonNightTop
+                                else -> PearlClaySurface
+                            },
+                            animationSpec = tween(if (reducedMotion) 0 else 130),
                             label = "pin_slot_$index"
                         )
-                        val slotBorder by animateColorAsState(
-                            targetValue = when {
-                                isFilled -> MagicGoldLight
-                                isCurrent -> MagicLagoonBright
-                                else -> Color.White.copy(alpha = 0.22f)
-                            },
-                            animationSpec = tween(if (reducedMotion) 0 else 140),
-                            label = "pin_border_$index"
-                        )
-
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(slotFill)
                                 .border(
-                                    width = if (isCurrent || isFilled) 1.8.dp else 1.dp,
-                                    color = slotBorder,
+                                    width = if (isCurrent || isFilled) 2.dp else 1.2.dp,
+                                    color = when {
+                                        isFilled -> ButtercupGoldDeep
+                                        isCurrent -> MintGlowCta
+                                        isDark -> LagoonGlassRim.copy(alpha = 0.25f)
+                                        else -> PearlClayBevel
+                                    },
                                     shape = RoundedCornerShape(14.dp)
                                 ),
                             contentAlignment = Alignment.Center
@@ -1007,7 +760,7 @@ private fun MagicalPinVerificationDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.Star,
                                     contentDescription = null,
-                                    tint = MagicObsidian,
+                                    tint = LagoonTealInk,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1018,46 +771,40 @@ private fun MagicalPinVerificationDialog(
                 if (isLoading) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(vertical = 2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = MagicGoldLight,
+                            color = if (isDark) MintGlowCta else LagoonTeal,
                             strokeWidth = 2.2.dp
                         )
                         Text(
-                            text = "Opening the portal…",
-                            style = TextStyle(
-                                fontFamily = OutfitFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.5.sp
-                            ),
-                            color = MagicGoldLight
+                            text = "Entering home…",
+                            color = if (isDark) MintGlowCta else LagoonTealDeep,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp
                         )
                     }
                 } else {
                     AnimatedVisibility(
                         visible = !errorMessage.isNullOrBlank(),
-                        enter = fadeIn(tween(if (reducedMotion) 0 else 160)),
-                        exit = fadeOut(tween(if (reducedMotion) 0 else 120))
+                        enter = fadeIn(tween(140)),
+                        exit = fadeOut(tween(100))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MagicErrorBg)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .background(ClayCoral.copy(alpha = if (isDark) 0.28f else 0.16f))
+                                .border(1.dp, ClayCoral, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = errorMessage.orEmpty(),
-                                style = TextStyle(
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp
-                                ),
-                                color = MagicErrorText,
+                                color = if (isDark) Color(0xFFFFD6D6) else ClayCoralDeep,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.testTag("login_error_text")
                             )
@@ -1085,33 +832,82 @@ private fun MagicalPinVerificationDialog(
                         ) {
                             row.forEach { key ->
                                 when (key) {
-                                    "CLR" -> MagicKeypadAction(
-                                        label = "Clear",
-                                        enabled = !isLoading && pin.isNotEmpty(),
-                                        reducedMotion = reducedMotion,
-                                        testTag = "pin_key_clear",
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            pin = ""
-                                            onClearError()
-                                        }
-                                    )
-                                    "DEL" -> MagicKeypadBackspace(
-                                        enabled = !isLoading && pin.isNotEmpty(),
-                                        reducedMotion = reducedMotion,
-                                        testTag = "pin_key_backspace",
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { deleteDigit() }
-                                    )
-                                    else -> MagicKeypadDigit(
-                                        digit = key,
-                                        enabled = !isLoading && pin.length < 4,
-                                        reducedMotion = reducedMotion,
-                                        testTag = "pin_key_$key",
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { appendDigit(key) }
-                                    )
+                                    "CLR" -> Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(50.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable(enabled = !isLoading && pin.isNotEmpty()) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                pin = ""
+                                                onClearError()
+                                            }
+                                            .testTag("pin_key_clear"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Clear",
+                                            color = if (!isLoading && pin.isNotEmpty()) {
+                                                if (isDark) MintGlowCta else LagoonTealDeep
+                                            } else {
+                                                (if (isDark) DarkOnSurfaceMuted else LagoonMutedInk).copy(alpha = 0.4f)
+                                            },
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+
+                                    "DEL" -> Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(50.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable(enabled = !isLoading && pin.isNotEmpty()) {
+                                                deleteDigit()
+                                            }
+                                            .testTag("pin_key_backspace"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                                            contentDescription = "Delete digit",
+                                            tint = if (!isLoading && pin.isNotEmpty()) {
+                                                if (isDark) MintGlowCta else LagoonTealDeep
+                                            } else {
+                                                (if (isDark) DarkOnSurfaceMuted else LagoonMutedInk).copy(alpha = 0.4f)
+                                            },
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    else -> Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(50.dp)
+                                            .clayPressScale(
+                                                enabled = !isLoading && pin.length < 4,
+                                                reducedMotion = reducedMotion
+                                            )
+                                            .pearlClay3D(
+                                                cornerRadius = 14.dp,
+                                                darkMode = isDark,
+                                                surfaceColor = if (isDark) LagoonNightTop else PearlClaySurface,
+                                                elevation = 4.dp,
+                                                ledgeDepth = 2.dp
+                                            )
+                                            .clickable(enabled = !isLoading && pin.length < 4) {
+                                                appendDigit(key)
+                                            }
+                                            .testTag("pin_key_$key"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = key,
+                                            color = if (isDark) DarkOnSurface else LagoonTealInk,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 20.sp
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1119,187 +915,5 @@ private fun MagicalPinVerificationDialog(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MagicKeypadDigit(
-    digit: String,
-    enabled: Boolean,
-    reducedMotion: Boolean,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val focused by interactionSource.collectIsFocusedAsState()
-
-    val bg by animateColorAsState(
-        targetValue = when {
-            pressed -> MagicLagoonMid.copy(alpha = 0.65f)
-            hovered || focused -> Color(0xFF1A3A4E)
-            else -> Color(0xFF142A3B)
-        },
-        animationSpec = tween(if (reducedMotion) 0 else 120),
-        label = "key_bg_$digit"
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !reducedMotion) 0.94f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 100),
-        label = "key_scale_$digit"
-    )
-
-    Box(
-        modifier = modifier
-            .height(52.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .border(
-                width = if (focused || pressed) 1.5.dp else 1.dp,
-                color = if (focused || pressed) MagicLagoonBright else Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(14.dp)
-            )
-            .hoverable(interactionSource = interactionSource)
-            .focusable(interactionSource = interactionSource)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = digit,
-            style = TextStyle(
-                fontFamily = OutfitFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 21.sp
-            ),
-            color = Color.White
-        )
-    }
-}
-
-@Composable
-private fun MagicKeypadAction(
-    label: String,
-    enabled: Boolean,
-    reducedMotion: Boolean,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val focused by interactionSource.collectIsFocusedAsState()
-
-    val bg by animateColorAsState(
-        targetValue = when {
-            !enabled -> Color.Transparent
-            pressed -> Color(0xFF1E3E52)
-            hovered || focused -> Color(0xFF163042)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(if (reducedMotion) 0 else 120),
-        label = "action_bg_$label"
-    )
-
-    Box(
-        modifier = modifier
-            .height(52.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .then(
-                if (focused) {
-                    Modifier.border(1.5.dp, MagicLagoonBright, RoundedCornerShape(14.dp))
-                } else {
-                    Modifier
-                }
-            )
-            .hoverable(interactionSource = interactionSource)
-            .focusable(interactionSource = interactionSource)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = TextStyle(
-                fontFamily = PlusJakartaSansFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.5.sp
-            ),
-            color = if (enabled) MagicGoldLight else Color.White.copy(alpha = 0.28f)
-        )
-    }
-}
-
-@Composable
-private fun MagicKeypadBackspace(
-    enabled: Boolean,
-    reducedMotion: Boolean,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val focused by interactionSource.collectIsFocusedAsState()
-
-    val bg by animateColorAsState(
-        targetValue = when {
-            !enabled -> Color.Transparent
-            pressed -> Color(0xFF1E3E52)
-            hovered || focused -> Color(0xFF163042)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(if (reducedMotion) 0 else 120),
-        label = "backspace_bg"
-    )
-
-    Box(
-        modifier = modifier
-            .height(52.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .then(
-                if (focused) {
-                    Modifier.border(1.5.dp, MagicLagoonBright, RoundedCornerShape(14.dp))
-                } else {
-                    Modifier
-                }
-            )
-            .hoverable(interactionSource = interactionSource)
-            .focusable(interactionSource = interactionSource)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.Backspace,
-            contentDescription = "Delete digit",
-            tint = if (enabled) MagicGoldLight else Color.White.copy(alpha = 0.28f),
-            modifier = Modifier.size(20.dp)
-        )
     }
 }

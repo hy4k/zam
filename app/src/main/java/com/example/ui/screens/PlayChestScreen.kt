@@ -59,7 +59,7 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,11 +73,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -86,7 +86,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,42 +106,43 @@ import com.example.data.model.SnapRopeAimUpdate
 import com.example.data.model.XoxoGameState
 import com.example.data.model.XoxoMark
 import com.example.data.model.XoxoPlayMode
-import com.example.ui.components.ClayActionButton
-import com.example.ui.components.ClayCircleButton
-import com.example.ui.components.ClayTextOnLight
 import com.example.ui.components.FamilyMemberAvatar
-import com.example.ui.components.Text3D
 import com.example.ui.game.ArcadeAudioEngine
 import com.example.ui.game.MagnetStoneType
 import com.example.ui.game.SkyHopArcadeGame
 import com.example.ui.game.SnapRopeGame
 import com.example.ui.game.SnapRopeGameState
-import com.example.ui.theme.ClayAqua
-import com.example.ui.theme.ClayAquaDeep
+import com.example.ui.theme.ButtercupGold
+import com.example.ui.theme.ButtercupGoldDeep
+import com.example.ui.theme.ButtercupGoldLight
 import com.example.ui.theme.ClayCoral
 import com.example.ui.theme.ClayCoralDeep
-import com.example.ui.theme.ClayDeepTealInk
-import com.example.ui.theme.ClayHoney
-import com.example.ui.theme.ClayHoneyLight
-import com.example.ui.theme.ClayMutedInk
-import com.example.ui.theme.ClayPeach
-import com.example.ui.theme.ClaySage
-import com.example.ui.theme.ClayTealShadow
-import com.example.ui.theme.ClayTextCream
-import com.example.ui.theme.ClayVanilla
-import com.example.ui.theme.ClayVanillaLight
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceMuted
 import com.example.ui.theme.EmeraldAccept
+import com.example.ui.theme.LagoonGlassRim
+import com.example.ui.theme.LagoonGlassSurface
+import com.example.ui.theme.LagoonMutedInk
+import com.example.ui.theme.LagoonNightTop
+import com.example.ui.theme.LagoonTeal
+import com.example.ui.theme.LagoonTealDeep
+import com.example.ui.theme.LagoonTealInk
+import com.example.ui.theme.LagoonTealLight
 import com.example.ui.theme.LocalKinNestAccessibility
-import com.example.ui.theme.VibrantViolet
+import com.example.ui.theme.MintGlowCta
+import com.example.ui.theme.MintGlowCtaDeep
+import com.example.ui.theme.MintGlowInk
+import com.example.ui.theme.PearlClayBevel
+import com.example.ui.theme.PearlClayLight
+import com.example.ui.theme.PearlClaySurface
+import com.example.ui.theme.SeafoamShadowTint
+import com.example.ui.theme.clayPressScale
 import com.example.ui.theme.claymorphic
-import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.pearlClay3D
 
 /**
- * Page 4 — Unified Live Family Play Hub (NO top page title!).
- * Shows ONE common live synchronized game across every family phone:
- * - Sky Catch (Live Shared-Sky Family Arcade)
- * - XOXO (Live 2-of-3 Family Board)
- * - Snap Rope! (Live 2–3 Player Magnetic Tabletop Ring + Kid-Friendly Rulebook)
+ * Smart Duels & Word Match Arena — unified 3D Seafoam-Pearl & Lagoon-Glass aesthetic.
+ * Synchronizes Sky Catch, XOXO, Snap Rope, and Word Match across family phones.
  */
 @Composable
 fun PlayChestScreen(
@@ -206,6 +206,7 @@ fun PlayChestScreen(
     val context = LocalContext.current
     val a11y = LocalKinNestAccessibility.current
     val haptic = LocalHapticFeedback.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     val activeGame = playHubState.activeGame
     var pickingSlot by remember { mutableStateOf<XoxoMark?>(null) }
 
@@ -224,7 +225,6 @@ fun PlayChestScreen(
         }
     }
 
-    // Stop Play Area live voice cleanly if user navigates away from the Play tab
     DisposableEffect(Unit) {
         onDispose {
             if (currentVoiceLive) {
@@ -233,7 +233,6 @@ fun PlayChestScreen(
         }
     }
 
-    // Pull the latest live game state from Supabase & online family phones whenever Play opens
     LaunchedEffect(Unit) {
         onRequestLiveSync()
     }
@@ -254,24 +253,25 @@ fun PlayChestScreen(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Ultra-Clean Top Header: Optional Exit Full-Screen + 3-Game Switcher Tabs + Single Rules (?) Button
+        // 1. Unified 3D Top Bar: Pearl Back Squircle + 4-Game Segmented Switcher + Rules / Video Call
         Row(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 540.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             if (!showSnapRopeRulebook) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .claymorphic(
-                            cornerRadius = 20.dp,
-                            surfaceColor = ClayVanillaLight,
+                        .clayPressScale(reducedMotion = a11y.reducedMotion)
+                        .pearlClay3D(
+                            cornerRadius = 14.dp,
+                            darkMode = isDark,
+                            surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
                             elevation = 6.dp,
-                            shadowTint = ClayTealShadow,
                             ledgeDepth = 2.5.dp
                         )
                         .clickable {
@@ -284,7 +284,7 @@ fun PlayChestScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back to Family Play",
-                        tint = ClayDeepTealInk,
+                        tint = if (isDark) DarkOnSurface else LagoonTealInk,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -293,32 +293,21 @@ fun PlayChestScreen(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(22.dp),
-                        surfaceAlpha = 0.88f,
-                        tintColor = ClayVanillaLight,
-                        cornerRadius = 22.dp
+                    .pearlClay3D(
+                        cornerRadius = 20.dp,
+                        darkMode = isDark,
+                        surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                        elevation = 6.dp,
+                        ledgeDepth = 2.4.dp
                     )
                     .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                PlayGameSwitcherPill(
-                    label = "Sky",
-                    icon = Icons.Rounded.SportsEsports,
-                    selected = activeGame == PlayTabGame.SKY_CATCH,
-                    activeColor = ClayCoral,
-                    testTag = "play_switch_sky_catch",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectPlayGame(PlayTabGame.SKY_CATCH)
-                    }
-                )
                 PlayGameSwitcherPill(
                     label = "XOXO",
                     icon = Icons.Rounded.GridView,
                     selected = activeGame == PlayTabGame.XOXO,
-                    activeColor = ClayAqua,
+                    isDark = isDark,
                     testTag = "play_switch_xoxo",
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -330,7 +319,7 @@ fun PlayChestScreen(
                     label = "Rope",
                     icon = Icons.Rounded.AutoAwesome,
                     selected = activeGame == PlayTabGame.SNAP_ROPE,
-                    activeColor = VibrantViolet,
+                    isDark = isDark,
                     testTag = "play_switch_snap_rope",
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -339,10 +328,22 @@ fun PlayChestScreen(
                     }
                 )
                 PlayGameSwitcherPill(
+                    label = "Sky",
+                    icon = Icons.Rounded.SportsEsports,
+                    selected = activeGame == PlayTabGame.SKY_CATCH,
+                    isDark = isDark,
+                    testTag = "play_switch_sky_catch",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectPlayGame(PlayTabGame.SKY_CATCH)
+                    }
+                )
+                PlayGameSwitcherPill(
                     label = "Words",
                     icon = Icons.Rounded.Spellcheck,
                     selected = activeGame == PlayTabGame.WORD_MATCH,
-                    activeColor = ClayHoney,
+                    isDark = isDark,
                     testTag = "play_switch_word_match",
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -352,17 +353,17 @@ fun PlayChestScreen(
                 )
             }
 
-            // Single Clean Rules (?) Button for Snap Rope!
             if (activeGame == PlayTabGame.SNAP_ROPE) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .claymorphic(
-                            cornerRadius = 20.dp,
-                            surfaceColor = if (showSnapRopeRulebook) ClaySage else ClayHoney,
-                            elevation = 7.dp,
-                            shadowTint = ClayTealShadow,
-                            ledgeDepth = 3.dp
+                        .clayPressScale(reducedMotion = a11y.reducedMotion)
+                        .pearlClay3D(
+                            cornerRadius = 14.dp,
+                            darkMode = isDark,
+                            surfaceColor = if (showSnapRopeRulebook) MintGlowCta else ButtercupGold,
+                            elevation = 6.dp,
+                            ledgeDepth = 2.5.dp
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -377,23 +378,23 @@ fun PlayChestScreen(
                         } else {
                             Icons.AutoMirrored.Rounded.HelpOutline
                         },
-                        contentDescription = if (showSnapRopeRulebook) "Back to Snap Rope arena" else "Snap Rope rules",
-                        tint = ClayTextCream,
+                        contentDescription = "Snap Rope rules",
+                        tint = LagoonTealInk,
                         modifier = Modifier.size(20.dp)
                     )
                 }
             }
 
-            // 1-Tap Family Video Call Button right from Play Arena
             Box(
                 modifier = Modifier
                     .size(40.dp)
+                    .clayPressScale(reducedMotion = a11y.reducedMotion)
                     .claymorphic(
-                        cornerRadius = 20.dp,
-                        surfaceColor = ClayCoral,
-                        elevation = 7.dp,
-                        shadowTint = ClayTealShadow,
-                        ledgeDepth = 3.dp
+                        cornerRadius = 14.dp,
+                        surfaceColor = LagoonTeal,
+                        elevation = 6.dp,
+                        shadowTint = LagoonTealDeep,
+                        ledgeDepth = 2.5.dp
                     )
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -405,18 +406,19 @@ fun PlayChestScreen(
                 Icon(
                     imageVector = Icons.Rounded.Videocam,
                     contentDescription = "Start family video call",
-                    tint = ClayTextCream,
-                    modifier = Modifier.size(20.dp)
+                    tint = PearlClayLight,
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
 
-        // Persistent Kid-Friendly Holy Moly Play Buddy & Live Voice Bar (hidden in Word Match to keep screen calm)
+        // 2. Compact Holy Moly Buddy Strip (hidden in Word Match)
         if (activeGame != PlayTabGame.WORD_MATCH) {
             HolyMolyPlayBuddyBar(
                 liveUiState = holyMolyLiveUiState,
                 isHolyMolyPlaying = isHolyMolyInPlayGames,
                 activeGame = activeGame,
+                isDark = isDark,
                 reducedMotion = a11y.reducedMotion,
                 onToggleHolyMolyPlaying = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -443,9 +445,9 @@ fun PlayChestScreen(
                     onToggleHolyMolyMicMute()
                 },
                 modifier = Modifier
-                    .widthIn(max = 520.dp)
+                    .widthIn(max = 540.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
             )
         }
 
@@ -519,132 +521,150 @@ fun PlayChestScreen(
             return@Column
         }
 
+        // 3. XOXO Smart Duel Arena (Unified Pearl-Clay & Lagoon-Teal)
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-        // 1. Decluttered Single Pearl-Clay Scoreboard & Compact Mode Strip (keeps 3x3 board fully visible!)
-        item {
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .claymorphic(
-                        cornerRadius = 24.dp,
-                        surfaceColor = ClayVanilla,
-                        elevation = 10.dp,
-                        shadowTint = ClayTealShadow,
-                        ledgeDepth = 4.dp
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Compact Top Controls Row: Round + Live/1 Phone + vs HM toggle
+            item {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth()
+                        .pearlClay3D(
+                            cornerRadius = 24.dp,
+                            darkMode = isDark,
+                            surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                            elevation = 8.dp,
+                            ledgeDepth = 3.dp
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        ClayTextOnLight(
-                            text = "R${xoxoState.roundNumber} • TIE ${xoxoState.drawScore}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                            textColor = ClayDeepTealInk,
-                            depthDp = 0.6.dp
+                        Text(
+                            text = "Round ${xoxoState.roundNumber} • Ties ${xoxoState.drawScore}",
+                            color = if (isDark) DarkOnSurface else LagoonTealInk,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.5.sp,
+                            maxLines = 1
                         )
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ClayModePill(
+                            DuelModeChip(
                                 label = "Live",
                                 icon = Icons.Rounded.Wifi,
                                 selected = isLiveMode,
-                                activeColor = ClayAqua,
+                                isDark = isDark,
                                 testTag = "xoxo_mode_live",
                                 onClick = { onChangePlayMode(XoxoPlayMode.LIVE_TWO_PHONES) }
                             )
-                            ClayModePill(
+                            DuelModeChip(
                                 label = "1 Phone",
                                 icon = Icons.Rounded.PhoneAndroid,
                                 selected = !isLiveMode,
-                                activeColor = ClayCoral,
+                                isDark = isDark,
                                 testTag = "xoxo_mode_local",
                                 onClick = { onChangePlayMode(XoxoPlayMode.PASS_AND_PLAY) }
                             )
-                            // Compact 1-tap "vs HM" Toggle Pill
                             Box(
                                 modifier = Modifier
                                     .height(30.dp)
-                                    .claymorphic(
-                                        cornerRadius = 14.dp,
-                                        surfaceColor = if (xoxoState.isHolyMolyPlaying) Color(0xFF16A085) else ClayVanillaLight,
-                                        elevation = if (xoxoState.isHolyMolyPlaying) 5.dp else 3.dp,
-                                        ledgeDepth = 2.dp
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (xoxoState.isHolyMolyPlaying) MintGlowCta
+                                        else if (isDark) LagoonNightTop else PearlClaySurface
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (xoxoState.isHolyMolyPlaying) MintGlowCtaDeep else PearlClayBevel,
+                                        shape = RoundedCornerShape(14.dp)
                                     )
                                     .clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         pickingSlot = null
                                         onToggleXoxoVsHolyMoly(!xoxoState.isHolyMolyPlaying)
                                     }
-                                    .padding(horizontal = 8.dp)
+                                    .padding(horizontal = 9.dp)
                                     .testTag("xoxo_pick_holy_moly"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text3D(
-                                    text = if (xoxoState.isHolyMolyPlaying) "HM O" else "vs HM",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    textColor = if (xoxoState.isHolyMolyPlaying) Color.White else ClayDeepTealInk,
-                                    extrudeColor = if (xoxoState.isHolyMolyPlaying) Color(0x45000000) else Color.Transparent,
-                                    depthDp = 0.5.dp,
+                                Text(
+                                    text = if (xoxoState.isHolyMolyPlaying) "vs Moly ✓" else "vs Moly",
+                                    color = if (xoxoState.isHolyMolyPlaying) MintGlowInk else if (isDark) DarkOnSurface else LagoonTealInk,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.sp,
                                     maxLines = 1
                                 )
                             }
                         }
                     }
 
-                    // Score Tiles Row: X vs O + Swap button (tap either tile to pick a family member!)
+                    // Player X vs Player O Score Cards
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        StudioClayXoxoPlayerTile(
+                        XoxoPlayerCard(
                             mark = XoxoMark.X,
                             member = xoxoState.playerX,
+                            displayName = familyUnit.shortNameFor(xoxoState.playerX),
                             profile = profiles.firstOrNull { it.memberId == xoxoState.playerX.name },
                             score = xoxoState.xScore,
                             isOnline = memberPresence[xoxoState.playerX]?.isOnline == true,
                             isActiveTurn = !xoxoState.isGameOver && xoxoState.currentTurn == XoxoMark.X,
                             isWinner = xoxoState.winnerMark == XoxoMark.X,
                             isSelecting = pickingSlot == XoxoMark.X,
-                            clayColor = ClayCoral,
+                            accentColor = ClayCoral,
+                            isDark = isDark,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 pickingSlot = if (pickingSlot == XoxoMark.X) null else XoxoMark.X
                             }
                         )
 
-                        ClayCircleButton(
-                            icon = Icons.Rounded.SwapHoriz,
-                            contentDescription = "Swap X and O players",
-                            clayColor = ClayHoney,
-                            iconTint = ClayTextCream,
-                            size = 38.dp,
-                            testTag = "xoxo_swap_sides_button",
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSwapSides()
-                            }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clayPressScale(reducedMotion = a11y.reducedMotion)
+                                .pearlClay3D(
+                                    cornerRadius = 18.dp,
+                                    darkMode = isDark,
+                                    surfaceColor = ButtercupGold,
+                                    elevation = 5.dp,
+                                    ledgeDepth = 2.2.dp
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSwapSides()
+                                }
+                                .testTag("xoxo_swap_sides_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = "Swap X and O",
+                                tint = LagoonTealInk,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
 
-                        StudioClayXoxoPlayerTile(
+                        XoxoPlayerCard(
                             mark = XoxoMark.O,
                             member = xoxoState.playerO,
+                            displayName = if (xoxoState.isHolyMolyPlaying) "Holy Moly" else familyUnit.shortNameFor(xoxoState.playerO),
                             profile = if (xoxoState.isHolyMolyPlaying) null else profiles.firstOrNull { it.memberId == xoxoState.playerO.name },
                             score = xoxoState.oScore,
                             isOnline = if (xoxoState.isHolyMolyPlaying) true else memberPresence[xoxoState.playerO]?.isOnline == true,
@@ -652,7 +672,8 @@ fun PlayChestScreen(
                             isWinner = xoxoState.winnerMark == XoxoMark.O,
                             isSelecting = !xoxoState.isHolyMolyPlaying && pickingSlot == XoxoMark.O,
                             isHolyMoly = xoxoState.isHolyMolyPlaying,
-                            clayColor = if (xoxoState.isHolyMolyPlaying) Color(0xFF16A085) else ClayAqua,
+                            accentColor = LagoonTeal,
+                            isDark = isDark,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 if (xoxoState.isHolyMolyPlaying) {
@@ -664,7 +685,7 @@ fun PlayChestScreen(
                         )
                     }
 
-                    // Expandable Family Picker (only shown when user taps a player tile to switch players)
+                    // Expandable Family Slot Picker
                     if (pickingSlot != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -672,26 +693,17 @@ fun PlayChestScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             familyUnit.activeSlots.forEach { member ->
-                                val assignedMark = when {
-                                    member == xoxoState.playerX -> XoxoMark.X
-                                    !xoxoState.isHolyMolyPlaying && member == xoxoState.playerO -> XoxoMark.O
-                                    else -> null
-                                }
                                 val online = memberPresence[member]?.isOnline == true
-                                val pillColor = when (assignedMark) {
-                                    XoxoMark.X -> ClayPeach
-                                    XoxoMark.O -> Color(0xFFE7DDD0)
-                                    null -> ClayVanillaLight
-                                }
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(34.dp)
-                                        .claymorphic(
-                                            cornerRadius = 15.dp,
-                                            surfaceColor = pillColor,
-                                            elevation = 4.dp,
-                                            ledgeDepth = 2.dp
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (isDark) LagoonNightTop else PearlClaySurface)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isDark) LagoonGlassRim.copy(alpha = 0.3f) else PearlClayBevel,
+                                            shape = RoundedCornerShape(14.dp)
                                         )
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -720,13 +732,13 @@ fun PlayChestScreen(
                                             modifier = Modifier
                                                 .size(6.dp)
                                                 .clip(CircleShape)
-                                                .background(if (online) EmeraldAccept else Color(0xFFA89989))
+                                                .background(if (online) EmeraldAccept else LagoonMutedInk)
                                         )
-                                        ClayTextOnLight(
+                                        Text(
                                             text = familyUnit.shortNameFor(member),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            textColor = ClayDeepTealInk,
-                                            depthDp = 0.5.dp,
+                                            color = if (isDark) DarkOnSurface else LagoonTealInk,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 11.5.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -737,120 +749,168 @@ fun PlayChestScreen(
                     }
                 }
             }
-        }
 
-        // 2. Slim Turn / Victory Banner
-        item {
-            val statusText = when {
-                xoxoState.winnerIsHolyMoly -> "Holy Moly Wins Round ${xoxoState.roundNumber}!"
-                xoxoState.winnerMember != null -> "${familyUnit.shortNameFor(xoxoState.winnerMember!!)} Wins Round ${xoxoState.roundNumber}!"
-                xoxoState.isDraw -> "Friendly Draw! Play Again!"
-                xoxoState.isHolyMolyTurn -> "Holy Moly is thinking… (O)"
-                xoxoState.isHolyMolyPlaying -> "Your Turn vs Holy Moly (X)"
-                isSpectator -> "Watching Live • ${familyUnit.shortNameFor(xoxoState.currentTurnMember)}'s Turn"
-                isLiveMode && isMyTurnNow -> "Your Turn! Place ${xoxoState.currentTurn.name}"
-                isLiveMode -> "Waiting for ${familyUnit.shortNameFor(xoxoState.currentTurnMember)} (${xoxoState.currentTurn.name})"
-                else -> "${familyUnit.shortNameFor(xoxoState.currentTurnMember)}'s Turn (${xoxoState.currentTurn.name})"
-            }
-            val bannerClay = when {
-                xoxoState.isGameOver -> ClayHoney
-                xoxoState.isHolyMolyTurn -> Color(0xFF16A085)
-                xoxoState.currentTurn == XoxoMark.X -> ClayCoral
-                else -> ClayAqua
-            }
-
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .claymorphic(
-                        cornerRadius = 20.dp,
-                        surfaceColor = bannerClay,
-                        elevation = 7.dp,
-                        shadowTint = ClayTealShadow,
-                        ledgeDepth = 3.dp
-                    )
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .testTag("xoxo_status_banner"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                if (xoxoState.winnerMark != null) {
-                    Icon(
-                        imageVector = Icons.Rounded.EmojiEvents,
-                        contentDescription = "Winner",
-                        tint = ClayTextCream,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+            // Turn / Winner Banner
+            item {
+                val winnerMember = xoxoState.winnerMember
+                val statusText = when {
+                    xoxoState.winnerIsHolyMoly -> "Holy Moly Wins Round ${xoxoState.roundNumber}!"
+                    winnerMember != null -> "${familyUnit.shortNameFor(winnerMember)} Wins Round ${xoxoState.roundNumber}!"
+                    xoxoState.isDraw -> "Friendly Draw! Play Again!"
+                    xoxoState.isHolyMolyTurn -> "Holy Moly is thinking… (O)"
+                    xoxoState.isHolyMolyPlaying -> "Your Turn vs Holy Moly (X)"
+                    isSpectator -> "Watching Live • ${familyUnit.shortNameFor(xoxoState.currentTurnMember)}'s Turn"
+                    isLiveMode && isMyTurnNow -> "Your Turn! Place ${xoxoState.currentTurn.name}"
+                    isLiveMode -> "Waiting for ${familyUnit.shortNameFor(xoxoState.currentTurnMember)} (${xoxoState.currentTurn.name})"
+                    else -> "${familyUnit.shortNameFor(xoxoState.currentTurnMember)}'s Turn (${xoxoState.currentTurn.name})"
                 }
-                Text3D(
-                    text = statusText,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    extrudeColor = Color(0x552A170C),
-                    depthDp = 1.2.dp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                val bannerColor = when {
+                    xoxoState.isGameOver -> ButtercupGold
+                    xoxoState.isHolyMolyTurn -> MintGlowCta
+                    xoxoState.currentTurn == XoxoMark.X -> ClayCoral
+                    else -> LagoonTeal
+                }
+                val bannerInk = when {
+                    xoxoState.isGameOver || xoxoState.isHolyMolyTurn -> LagoonTealInk
+                    else -> Color.White
+                }
+
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth()
+                        .claymorphic(
+                            cornerRadius = 18.dp,
+                            surfaceColor = bannerColor,
+                            elevation = 6.dp,
+                            shadowTint = SeafoamShadowTint,
+                            ledgeDepth = 2.6.dp
+                        )
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                        .testTag("xoxo_status_banner"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (xoxoState.winnerMark != null) {
+                        Icon(
+                            imageVector = Icons.Rounded.EmojiEvents,
+                            contentDescription = "Winner",
+                            tint = bannerInk,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = statusText,
+                        color = bannerInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Sculpted 3D Pearl-Clay 3x3 Board
+            item {
+                StudioClayXoxoBoard(
+                    state = xoxoState,
+                    isDark = isDark,
+                    reducedMotion = a11y.reducedMotion,
+                    onTapCell = { idx ->
+                        if (!xoxoState.isGameOver && xoxoState.board[idx].isEmpty()) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            ArcadeAudioEngine.playBoardTap(isPlayerX = xoxoState.currentTurn == XoxoMark.X)
+                        }
+                        onMakeMove(idx)
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 350.dp)
+                        .fillMaxWidth()
                 )
             }
-        }
 
-        // 4. Sculpted Warm Peach-Cream 3D Clay XOXO Board!
-        item {
-            StudioClayXoxoBoard(
-                state = xoxoState,
-                reducedMotion = a11y.reducedMotion,
-                onTapCell = { idx ->
-                    if (!xoxoState.isGameOver && xoxoState.board[idx].isEmpty()) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        ArcadeAudioEngine.playBoardTap(isPlayerX = xoxoState.currentTurn == XoxoMark.X)
+            // Bottom Action Row
+            item {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(50.dp)
+                            .clayPressScale(reducedMotion = a11y.reducedMotion)
+                            .claymorphic(
+                                cornerRadius = 22.dp,
+                                surfaceColor = if (xoxoState.isGameOver) MintGlowCta else LagoonTeal,
+                                elevation = 8.dp,
+                                shadowTint = SeafoamShadowTint,
+                                ledgeDepth = 3.dp
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onNextRound()
+                            }
+                            .testTag("xoxo_next_round_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = if (xoxoState.isGameOver) MintGlowInk else PearlClayLight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (xoxoState.isGameOver) "Next Round" else "New Board",
+                            color = if (xoxoState.isGameOver) MintGlowInk else PearlClayLight,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 13.5.sp,
+                            maxLines = 1
+                        )
                     }
-                    onMakeMove(idx)
-                },
-                modifier = Modifier
-                    .widthIn(max = 356.dp)
-                    .fillMaxWidth()
-            )
-        }
 
-        // 5. Game Controls Row (Sage/Coral Next Round + Aqua Reset)
-        item {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ClayActionButton(
-                    text = if (xoxoState.isGameOver) "Play Next Round" else "Restart Round",
-                    containerColor = if (xoxoState.isGameOver) ClaySage else ClayCoral,
-                    icon = Icons.Rounded.Refresh,
-                    testTag = "xoxo_next_round_button",
-                    minHeight = 52.dp,
-                    modifier = Modifier.weight(1.4f),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onNextRound()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(50.dp)
+                            .clayPressScale(reducedMotion = a11y.reducedMotion)
+                            .pearlClay3D(
+                                cornerRadius = 22.dp,
+                                darkMode = isDark,
+                                surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                                elevation = 6.dp,
+                                ledgeDepth = 2.6.dp
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onResetScores()
+                            }
+                            .testTag("xoxo_reset_scores_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = null,
+                            tint = if (isDark) DarkOnSurface else LagoonTealInk,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Reset",
+                            color = if (isDark) DarkOnSurface else LagoonTealInk,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
                     }
-                )
-                ClayActionButton(
-                    text = "Reset",
-                    containerColor = ClayAqua,
-                    icon = Icons.Rounded.RestartAlt,
-                    testTag = "xoxo_reset_scores_button",
-                    minHeight = 52.dp,
-                    modifier = Modifier.weight(0.85f),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onResetScores()
-                    }
-                )
+                }
             }
-        }
-
-        item { Spacer(modifier = Modifier.height(10.dp)) }
         }
     }
 }
@@ -860,29 +920,20 @@ private fun PlayGameSwitcherPill(
     label: String,
     icon: ImageVector,
     selected: Boolean,
-    activeColor: Color,
+    isDark: Boolean,
     testTag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
         modifier = modifier
-            .height(38.dp)
-            .then(
-                if (selected) {
-                    Modifier.claymorphic(
-                        cornerRadius = 19.dp,
-                        surfaceColor = activeColor,
-                        elevation = 8.dp,
-                        shadowTint = ClayTealShadow,
-                        ledgeDepth = 3.dp
-                    )
-                } else {
-                    Modifier.clip(CircleShape)
-                }
+            .height(36.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(
+                if (selected) MintGlowCta else Color.Transparent
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 5.dp)
+            .padding(horizontal = 4.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
@@ -893,83 +944,57 @@ private fun PlayGameSwitcherPill(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (selected) ClayTextCream else ClayDeepTealInk,
-                modifier = Modifier.size(14.dp)
+                tint = if (selected) MintGlowInk else if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+                modifier = Modifier.size(13.5.dp)
             )
-            if (selected) {
-                Text3D(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.sp
-                    ),
-                    extrudeColor = Color(0x502A170C),
-                    depthDp = 1.dp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else {
-                ClayTextOnLight(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
-                    ),
-                    textColor = ClayDeepTealInk,
-                    depthDp = 0.6.dp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = label,
+                color = if (selected) MintGlowInk else if (isDark) DarkOnSurface else LagoonTealInk,
+                fontWeight = if (selected) FontWeight.Black else FontWeight.Bold,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
-private fun ClayModePill(
+private fun DuelModeChip(
     label: String,
     icon: ImageVector,
     selected: Boolean,
-    activeColor: Color,
+    isDark: Boolean,
     testTag: String,
     onClick: () -> Unit
 ) {
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
-            .height(34.dp)
-            .clip(CircleShape)
-            .background(if (selected) activeColor else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) ClayTextCream else ClayMutedInk,
-                modifier = Modifier.size(15.dp)
+            .height(30.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) LagoonTeal
+                else if (isDark) LagoonNightTop else PearlClaySurface
             )
-            if (selected) {
-                Text3D(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    extrudeColor = Color(0x452A170C),
-                    depthDp = 0.8.dp
-                )
-            } else {
-                ClayTextOnLight(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    textColor = ClayMutedInk,
-                    depthDp = 0.5.dp
-                )
-            }
-        }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) PearlClayLight else if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = label,
+            color = if (selected) PearlClayLight else if (isDark) DarkOnSurface else LagoonTealInk,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 11.sp,
+            maxLines = 1
+        )
     }
 }
 
@@ -978,6 +1003,7 @@ private fun HolyMolyPlayBuddyBar(
     liveUiState: HolyMolyLiveUiState,
     isHolyMolyPlaying: Boolean,
     activeGame: PlayTabGame,
+    isDark: Boolean,
     reducedMotion: Boolean,
     onToggleHolyMolyPlaying: () -> Unit,
     onStartVoice: () -> Unit,
@@ -996,9 +1022,9 @@ private fun HolyMolyPlayBuddyBar(
         initialValue = 1f,
         targetValue = when {
             reducedMotion -> 1f
-            isSpeaking -> 1.10f
-            isListening -> 1.05f
-            else -> 1.02f
+            isSpeaking -> 1.08f
+            isListening -> 1.04f
+            else -> 1f
         },
         animationSpec = infiniteRepeatable(
             animation = tween(if (isSpeaking) 420 else 950, easing = LinearEasing),
@@ -1010,220 +1036,134 @@ private fun HolyMolyPlayBuddyBar(
     val subtitleText = when {
         !liveUiState.errorMessage.isNullOrBlank() -> liveUiState.errorMessage
         isSpeaking && liveUiState.liveModelTranscript.isNotBlank() -> liveUiState.liveModelTranscript
-        isConnecting -> "Waking Holy Moly…"
+        isConnecting -> "Connecting…"
         isListening && liveUiState.isMicMuted -> "Mic muted"
         isListening -> "Listening…"
-        isThinking -> "Answering…"
-        activeGame == PlayTabGame.WORD_MATCH -> "Tap Mic to talk!"
-        isHolyMolyPlaying -> "Playing ${activeGame.displayName}"
-        else -> "Tap Mic to talk!"
+        isThinking -> "Thinking…"
+        isHolyMolyPlaying -> "Playing ${activeGame.displayName} with you"
+        else -> "Judge & player • Tap Talk to chat"
     }
 
     Row(
         modifier = modifier
-            .claymorphic(
-                cornerRadius = 22.dp,
-                surfaceColor = if (isLive) Color(0xFF145C56) else ClayVanillaLight,
-                elevation = 8.dp,
-                shadowTint = ClayTealShadow,
-                ledgeDepth = 3.5.dp
+            .pearlClay3D(
+                cornerRadius = 20.dp,
+                darkMode = isDark,
+                surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
+                elevation = 6.dp,
+                ledgeDepth = 2.5.dp
             )
             .border(
-                width = 1.5.dp,
-                color = when {
-                    isSpeaking -> ClayHoneyLight
-                    isLive -> EmeraldAccept
-                    isHolyMolyPlaying -> Color(0xFF16A085).copy(alpha = 0.55f)
-                    else -> Color.Transparent
-                },
-                shape = RoundedCornerShape(22.dp)
+                width = if (isLive) 1.6.dp else 0.dp,
+                color = if (isLive) MintGlowCta else Color.Transparent,
+                shape = RoundedCornerShape(20.dp)
             )
-            .padding(horizontal = 9.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("play_holy_moly_buddy_bar"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Animated Holy Moly Arcade Costume Portrait
-        val costumeMoodTag = when (activeGame) {
-            PlayTabGame.SKY_CATCH -> "🚀 Racer"
-            PlayTabGame.XOXO -> "⚡ Champ"
-            PlayTabGame.SNAP_ROPE -> "🧲 Magnet"
-            PlayTabGame.WORD_MATCH -> "✨ Words"
-        }
-        Box(
+        Image(
+            painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+            contentDescription = "Holy Moly",
+            contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(42.dp)
+                .size(36.dp)
                 .graphicsLayer {
                     scaleX = avatarScale
                     scaleY = avatarScale
                 }
                 .clip(CircleShape)
-                .border(
-                    width = 2.dp,
-                    color = when {
-                        isSpeaking -> ClayHoneyLight
-                        isLive -> EmeraldAccept
-                        else -> Color(0xFF16A085)
-                    },
-                    shape = CircleShape
-                )
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_holy_moly_play_costume_1797011666136),
-                contentDescription = "Holy Moly in Play Arcade Costume",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+                .border(1.8.dp, if (isLive) MintGlowCta else ButtercupGold, CircleShape)
+        )
 
-        // Title + Game Costume Badge + Live Speech / Status Line
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
-        ) {
+        Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
+                Text(
+                    text = "Holy Moly",
+                    color = if (isDark) DarkOnSurface else LagoonTealInk,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
                 if (isLive) {
-                    Text3D(
-                        text = "Holy Moly",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            fontSize = 12.sp
-                        ),
-                        textColor = Color.White,
-                        depthDp = 0.6.dp,
-                        maxLines = 1
-                    )
                     Icon(
                         imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = "Live voice active",
-                        tint = if (isSpeaking) ClayHoneyLight else EmeraldAccept,
+                        contentDescription = null,
+                        tint = MintGlowCta,
                         modifier = Modifier.size(14.dp)
                     )
-                } else {
-                    ClayTextOnLight(
-                        text = "Holy Moly",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            fontSize = 12.sp
-                        ),
-                        textColor = ClayDeepTealInk,
-                        depthDp = 0.5.dp,
-                        maxLines = 1
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (isLive) ClayHoney.copy(alpha = 0.35f) else ClayHoneyLight.copy(alpha = 0.35f))
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) {
-                    androidx.compose.material3.Text(
-                        text = costumeMoodTag,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = if (isLive) ClayVanillaLight else ClayDeepTealInk,
-                        maxLines = 1
-                    )
                 }
             }
-            if (isLive) {
-                Text3D(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp
-                    ),
-                    textColor = ClayVanillaLight,
-                    depthDp = 0.dp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else {
-                ClayTextOnLight(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp
-                    ),
-                    textColor = ClayMutedInk,
-                    depthDp = 0.dp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = subtitleText,
+                color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
-        // 1-Tap Join / Playing Toggle Pill (hidden for Word Match, which uses live voice cheering)
-        if (activeGame != PlayTabGame.WORD_MATCH) {
-            Box(
-                modifier = Modifier
-                    .height(38.dp)
-                    .clip(CircleShape)
-                    .background(
-                        brush = if (isHolyMolyPlaying) {
-                            Brush.horizontalGradient(listOf(Color(0xFF16A085), EmeraldAccept))
-                        } else {
-                            Brush.horizontalGradient(listOf(ClayHoney, ClayCoral))
-                        }
-                    )
-                    .border(1.2.dp, Color.White.copy(alpha = 0.65f), CircleShape)
-                    .clickable(onClick = onToggleHolyMolyPlaying)
-                    .padding(horizontal = 10.dp)
-                    .testTag("play_holy_moly_join_toggle"),
-                contentAlignment = Alignment.Center
+        // Join / Playing toggle
+        Box(
+            modifier = Modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (isHolyMolyPlaying) MintGlowCta
+                    else if (isDark) LagoonNightTop else PearlClaySurface
+                )
+                .clickable(onClick = onToggleHolyMolyPlaying)
+                .padding(horizontal = 10.dp)
+                .testTag("play_holy_moly_join_toggle"),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    if (isHolyMolyPlaying) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Holy Moly joined game",
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    Text3D(
-                        text = if (isHolyMolyPlaying) "Playing" else "Join",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Black,
-                            fontSize = 11.sp
-                        ),
-                        textColor = Color.White,
-                        depthDp = 0.5.dp
+                if (isHolyMolyPlaying) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MintGlowInk,
+                        modifier = Modifier.size(13.dp)
                     )
                 }
+                Text(
+                    text = if (isHolyMolyPlaying) "Playing" else "Join",
+                    color = if (isHolyMolyPlaying) MintGlowInk else if (isDark) DarkOnSurface else LagoonTealInk,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
             }
         }
 
-        // Live Voice Controls (Talk / Mute / Stop) — 48dp accessible touch targets
         if (isLive) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
-                    .background(if (liveUiState.isMicMuted) ClayHoney else Color.White.copy(alpha = 0.18f))
+                    .background(if (liveUiState.isMicMuted) ButtercupGold else LagoonTeal)
                     .clickable(onClick = onToggleMute)
                     .testTag("play_holy_moly_mute_button"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (liveUiState.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                    contentDescription = if (liveUiState.isMicMuted) "Unmute mic" else "Mute mic",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
+                    contentDescription = "Mute",
+                    tint = if (liveUiState.isMicMuted) LagoonTealInk else Color.White,
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(ClayCoral)
                     .clickable(onClick = onStopVoice)
@@ -1232,141 +1172,123 @@ private fun HolyMolyPlayBuddyBar(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.CallEnd,
-                    contentDescription = "End Holy Moly voice chat",
+                    contentDescription = "Stop voice",
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         } else {
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .height(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        brush = Brush.horizontalGradient(listOf(VibrantViolet, ClayAqua))
-                    )
-                    .border(1.3.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(LagoonTeal)
                     .clickable(onClick = onStartVoice)
-                    .padding(horizontal = 12.dp)
-                    .testTag("play_holy_moly_voice_button"),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 10.dp)
+                    .testTag("play_holy_moly_voice_button")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Mic,
-                        contentDescription = "Talk to Holy Moly while playing",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text3D(
-                        text = "Talk",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            fontSize = 11.5.sp
-                        ),
-                        textColor = Color.White,
-                        depthDp = 0.5.dp
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = "Talk",
+                    tint = PearlClayLight,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "Talk",
+                    color = PearlClayLight,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
             }
         }
     }
 }
 
 @Composable
-private fun StudioClayXoxoPlayerTile(
+private fun XoxoPlayerCard(
     mark: XoxoMark,
     member: FamilyMemberId,
+    displayName: String,
     profile: UserProfileEntity?,
     score: Int,
     isOnline: Boolean,
     isActiveTurn: Boolean,
     isWinner: Boolean,
     isSelecting: Boolean,
-    clayColor: Color,
+    accentColor: Color,
+    isDark: Boolean,
     isHolyMoly: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val cardScale by animateFloatAsState(
-        targetValue = if (isActiveTurn || isWinner) 1.03f else 0.98f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 380f),
+        targetValue = if (isActiveTurn || isWinner) 1.02f else 0.99f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
         label = "player_tile_scale_${mark.name}"
     )
 
-    Box(
+    Row(
         modifier = modifier
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
             }
-            .claymorphic(
-                cornerRadius = 22.dp,
-                surfaceColor = clayColor,
-                elevation = if (isActiveTurn || isWinner) 11.dp else 6.dp,
-                shadowTint = ClayTealShadow,
-                ledgeDepth = 4.dp
+            .pearlClay3D(
+                cornerRadius = 20.dp,
+                darkMode = isDark,
+                surfaceColor = if (isDark) LagoonNightTop else PearlClaySurface,
+                elevation = if (isActiveTurn || isWinner) 8.dp else 4.dp,
+                ledgeDepth = 2.4.dp
             )
-            .then(
-                if (isSelecting || isActiveTurn || isWinner) {
-                    Modifier.border(2.2.dp, ClayHoneyLight, RoundedCornerShape(22.dp))
-                } else {
-                    Modifier
-                }
+            .border(
+                width = if (isSelecting || isActiveTurn || isWinner) 2.dp else 1.dp,
+                color = if (isWinner) ButtercupGold else if (isActiveTurn || isSelecting) accentColor else Color.Transparent,
+                shape = RoundedCornerShape(20.dp)
             )
             .clickable(onClick = onClick)
-            .padding(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 12.dp)
-            .testTag("xoxo_slot_${mark.name.lowercase()}")
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag("xoxo_slot_${mark.name.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (isHolyMoly) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_holy_moly_play_costume_1797011666136),
-                    contentDescription = "Holy Moly in Play Costume",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .border(2.dp, ClayHoneyLight, CircleShape)
-                )
-            } else {
-                FamilyMemberAvatar(
-                    member = member,
-                    customPhotoUri = profile?.customPhotoUri,
-                    size = 38.dp,
-                    showBadge = false,
-                    isOnline = isOnline
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text3D(
-                    text = if (isHolyMoly) "${mark.name} • Holy Moly" else "${mark.name} • ${member.title}",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.5.sp
-                    ),
-                    extrudeColor = Color(0x552A170C),
-                    depthDp = 1.dp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text3D(
-                    text = "$score ${if (score == 1) "win" else "wins"}",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.5.sp
-                    ),
-                    textColor = ClayVanillaLight,
-                    extrudeColor = Color(0x552A170C),
-                    depthDp = 1.1.dp
-                )
-            }
+        if (isHolyMoly) {
+            Image(
+                painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
+                contentDescription = "Holy Moly",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, MintGlowCta, CircleShape)
+            )
+        } else {
+            FamilyMemberAvatar(
+                member = member,
+                customPhotoUri = profile?.customPhotoUri,
+                size = 36.dp,
+                showBadge = false,
+                isOnline = isOnline
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "${mark.name} • $displayName",
+                color = accentColor,
+                fontWeight = FontWeight.Black,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "$score ${if (score == 1) "win" else "wins"}",
+                color = if (isDark) DarkOnSurface else LagoonTealInk,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 13.sp,
+                maxLines = 1
+            )
         }
     }
 }
@@ -1374,6 +1296,7 @@ private fun StudioClayXoxoPlayerTile(
 @Composable
 private fun StudioClayXoxoBoard(
     state: XoxoGameState,
+    isDark: Boolean,
     reducedMotion: Boolean,
     onTapCell: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -1387,26 +1310,26 @@ private fun StudioClayXoxoBoard(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .claymorphic(
-                cornerRadius = 34.dp,
-                surfaceColor = ClayPeach,
-                elevation = 18.dp,
-                shadowTint = ClayTealShadow,
-                ledgeDepth = 8.dp
+            .pearlClay3D(
+                cornerRadius = 30.dp,
+                darkMode = isDark,
+                surfaceColor = if (isDark) LagoonGlassSurface else PearlClaySurface,
+                elevation = 14.dp,
+                ledgeDepth = 5.dp
             )
-            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 20.dp)
+            .padding(14.dp)
             .testTag("xoxo_game_board")
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             for (row in 0..2) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     for (col in 0..2) {
                         val idx = row * 3 + col
@@ -1419,6 +1342,7 @@ private fun StudioClayXoxoBoard(
                             mark = markStr,
                             isWinningCell = isWinningCell,
                             isDimmed = dimCell,
+                            isDark = isDark,
                             reducedMotion = reducedMotion,
                             modifier = Modifier
                                 .weight(1f)
@@ -1430,7 +1354,6 @@ private fun StudioClayXoxoBoard(
             }
         }
 
-        // Glowing Warm Honey-Cream Winning Beam
         if (state.winningLine.size == 3 && winLineProgress > 0.01f) {
             val startIdx = state.winningLine.first()
             val endIdx = state.winningLine.last()
@@ -1452,17 +1375,17 @@ private fun StudioClayXoxoBoard(
                 )
 
                 drawLine(
-                    color = ClayHoney.copy(alpha = 0.62f),
+                    color = ButtercupGold.copy(alpha = 0.7f),
                     start = p1,
                     end = currentEnd,
-                    strokeWidth = 18.dp.toPx(),
+                    strokeWidth = 16.dp.toPx(),
                     cap = StrokeCap.Round
                 )
                 drawLine(
-                    color = ClayTextCream,
+                    color = Color.White,
                     start = p1,
                     end = currentEnd,
-                    strokeWidth = 6.dp.toPx(),
+                    strokeWidth = 5.5.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
@@ -1476,6 +1399,7 @@ private fun StudioClayXoxoCell(
     mark: String,
     isWinningCell: Boolean,
     isDimmed: Boolean,
+    isDark: Boolean,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -1487,20 +1411,21 @@ private fun StudioClayXoxoCell(
 
     val drawProgress by animateFloatAsState(
         targetValue = if (revealed) 1f else 0f,
-        animationSpec = if (reducedMotion) tween(50) else tween(260, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) tween(50) else tween(240, easing = FastOutSlowInEasing),
         label = "xoxo_cell_draw_$index"
     )
     val tileScale by animateFloatAsState(
-        targetValue = if (isWinningCell && !reducedMotion) 1.05f else 1f,
-        animationSpec = spring(dampingRatio = 0.56f, stiffness = 380f),
+        targetValue = if (isWinningCell && !reducedMotion) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 380f),
         label = "xoxo_cell_scale_$index"
     )
 
-    val tileClayColor = when {
-        isWinningCell -> ClayHoney
+    val tileColor = when {
+        isWinningCell -> ButtercupGold
         mark == "X" -> ClayCoral
-        mark == "O" -> ClayAqua
-        else -> ClayVanillaLight
+        mark == "O" -> LagoonTeal
+        isDark -> LagoonNightTop
+        else -> PearlClayLight
     }
 
     Box(
@@ -1508,14 +1433,14 @@ private fun StudioClayXoxoCell(
             .graphicsLayer {
                 scaleX = tileScale
                 scaleY = tileScale
-                alpha = if (isDimmed) 0.56f else 1f
+                alpha = if (isDimmed) 0.55f else 1f
             }
             .claymorphic(
-                cornerRadius = 22.dp,
-                surfaceColor = tileClayColor,
-                elevation = if (isWinningCell) 12.dp else 7.dp,
-                shadowTint = ClayTealShadow,
-                ledgeDepth = 4.5.dp
+                cornerRadius = 20.dp,
+                surfaceColor = tileColor,
+                elevation = if (isWinningCell) 10.dp else 6.dp,
+                shadowTint = SeafoamShadowTint,
+                ledgeDepth = 3.5.dp
             )
             .clickable(enabled = mark.isEmpty(), onClick = onClick)
             .testTag("xoxo_cell_$index"),
@@ -1523,54 +1448,47 @@ private fun StudioClayXoxoCell(
     ) {
         AnimatedVisibility(
             visible = mark.isNotEmpty(),
-            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.74f, animationSpec = spring(dampingRatio = 0.56f))
+            enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.76f, animationSpec = spring(dampingRatio = 0.58f))
         ) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(18.dp)
             ) {
-                val strokeMain = 11.dp.toPx()
-                val strokeShadow = 13.dp.toPx()
-                val shadowOffset = 2.6.dp.toPx()
+                val strokeMain = 10.5.dp.toPx()
+                val strokeColor = if (isWinningCell) LagoonTealInk else Color.White
 
                 if (mark == "X") {
                     val p1 = (drawProgress * 2f).coerceIn(0f, 1f)
                     val p2 = ((drawProgress - 0.45f) / 0.55f).coerceIn(0f, 1f)
-
                     if (p1 > 0f) {
-                        val s1 = Offset(0f, 0f)
-                        val e1 = Offset(size.width * p1, size.height * p1)
-                        drawLine(Color(0x452B190E), s1 + Offset(0f, shadowOffset), e1 + Offset(0f, shadowOffset), strokeWidth = strokeShadow, cap = StrokeCap.Round)
-                        drawLine(ClayTextCream, s1, e1, strokeWidth = strokeMain, cap = StrokeCap.Round)
+                        drawLine(
+                            color = strokeColor,
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width * p1, size.height * p1),
+                            strokeWidth = strokeMain,
+                            cap = StrokeCap.Round
+                        )
                     }
                     if (p2 > 0f) {
-                        val s2 = Offset(size.width, 0f)
-                        val e2 = Offset(size.width * (1f - p2), size.height * p2)
-                        drawLine(Color(0x452B190E), s2 + Offset(0f, shadowOffset), e2 + Offset(0f, shadowOffset), strokeWidth = strokeShadow, cap = StrokeCap.Round)
-                        drawLine(ClayTextCream, s2, e2, strokeWidth = strokeMain, cap = StrokeCap.Round)
+                        drawLine(
+                            color = strokeColor,
+                            start = Offset(size.width, 0f),
+                            end = Offset(size.width * (1f - p2), size.height * p2),
+                            strokeWidth = strokeMain,
+                            cap = StrokeCap.Round
+                        )
                     }
                 } else if (mark == "O") {
                     val sweep = 360f * drawProgress
                     val inset = strokeMain / 2f
-                    val arcSize = Size(size.width - strokeMain, size.height - strokeMain)
-                    val topLeft = Offset(inset, inset)
                     drawArc(
-                        color = Color(0x452B190E),
+                        color = strokeColor,
                         startAngle = -90f,
                         sweepAngle = sweep,
                         useCenter = false,
-                        topLeft = topLeft + Offset(0f, shadowOffset),
-                        size = arcSize,
-                        style = Stroke(width = strokeShadow, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        color = ClayTextCream,
-                        startAngle = -90f,
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - strokeMain, size.height - strokeMain),
                         style = Stroke(width = strokeMain, cap = StrokeCap.Round)
                     )
                 }

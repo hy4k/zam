@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -72,28 +73,33 @@ import com.example.ai.AdamMagicUiState
 import com.example.ai.MagicGiftReward
 import com.example.ai.VocabLevel
 import com.example.ai.VocabWordPair
-import com.example.ui.components.ClayTextOnLight
-import com.example.ui.components.Text3D
-import com.example.ui.theme.ClayAqua
-import com.example.ui.theme.ClayAquaDeep
+import com.example.ui.theme.ButtercupGold
+import com.example.ui.theme.ButtercupGoldDeep
+import com.example.ui.theme.ButtercupGoldLight
 import com.example.ui.theme.ClayCoral
 import com.example.ui.theme.ClayCoralDeep
-import com.example.ui.theme.ClayDeepTealInk
-import com.example.ui.theme.ClayHoney
-import com.example.ui.theme.ClayHoneyDeep
-import com.example.ui.theme.ClayMutedInk
-import com.example.ui.theme.ClayPeach
-import com.example.ui.theme.ClaySage
-import com.example.ui.theme.ClaySageDeep
-import com.example.ui.theme.ClayTealShadow
-import com.example.ui.theme.ClayTextCream
-import com.example.ui.theme.ClayVanillaLight
-import com.example.ui.theme.VibrantViolet
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceMuted
+import com.example.ui.theme.LagoonGlassRim
+import com.example.ui.theme.LagoonGlassSurface
+import com.example.ui.theme.LagoonMutedInk
+import com.example.ui.theme.LagoonNightTop
+import com.example.ui.theme.LagoonTeal
+import com.example.ui.theme.LagoonTealDeep
+import com.example.ui.theme.LagoonTealInk
+import com.example.ui.theme.MintGlowCta
+import com.example.ui.theme.MintGlowCtaDeep
+import com.example.ui.theme.MintGlowInk
+import com.example.ui.theme.PearlClayBevel
+import com.example.ui.theme.PearlClayLight
+import com.example.ui.theme.PearlClaySurface
+import com.example.ui.theme.SeafoamShadowTint
+import com.example.ui.theme.clayPressScale
 import com.example.ui.theme.claymorphic
+import com.example.ui.theme.pearlClay3D
 
 /**
- * Redesigned Word Match Arena matching the claymorphic family arcade style.
- * Strict 1-line text rule throughout — zero multi-line paragraphs or storybook clutter.
+ * Word Match Arena restyled in unified 3D Seafoam-Pearl & Lagoon-Glass aesthetic.
  */
 @Composable
 fun WordMatchArena(
@@ -114,6 +120,7 @@ fun WordMatchArena(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     val activeLevel = state.activeLevel
     val round = state.wordMatch
     val pairById = remember(activeLevel) { activeLevel.pairs.associateBy { it.id } }
@@ -127,13 +134,13 @@ fun WordMatchArena(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 540.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Compact Level Strip + AI Generator + Gift Shelf + Sound Toggle
+            // 1. Level Strip + +AI Level + Gift Counter + Sound Toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -153,6 +160,7 @@ fun WordMatchArena(
                             level = level,
                             selected = selected,
                             completed = completed,
+                            isDark = isDark,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelectLevel(level.id)
@@ -160,16 +168,18 @@ fun WordMatchArena(
                         )
                     }
 
-                    // AI "+AI" Bonus Level Pill
+                    // "+AI" Bonus Level Pill
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .height(38.dp)
+                            .clayPressScale(reducedMotion = reducedMotion)
                             .claymorphic(
                                 cornerRadius = 15.dp,
-                                surfaceColor = VibrantViolet,
+                                surfaceColor = LagoonTeal,
                                 elevation = 5.dp,
+                                shadowTint = LagoonTealDeep,
                                 ledgeDepth = 2.5.dp
                             )
                             .clickable(enabled = !state.isGeneratingLevel) {
@@ -181,7 +191,7 @@ fun WordMatchArena(
                     ) {
                         if (state.isGeneratingLevel) {
                             CircularProgressIndicator(
-                                color = ClayTextCream,
+                                color = PearlClayLight,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -189,13 +199,13 @@ fun WordMatchArena(
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = "Generate bonus AI level",
-                                tint = ClayTextCream,
+                                tint = PearlClayLight,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
                         Text(
                             text = "+AI",
-                            color = ClayTextCream,
+                            color = PearlClayLight,
                             fontWeight = FontWeight.Black,
                             fontSize = 11.5.sp,
                             maxLines = 1
@@ -203,17 +213,19 @@ fun WordMatchArena(
                     }
                 }
 
-                // Gift Shelf Counter Pill
+                // Gift Shelf Pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier
                         .height(38.dp)
-                        .claymorphic(
+                        .clayPressScale(reducedMotion = reducedMotion)
+                        .pearlClay3D(
                             cornerRadius = 15.dp,
-                            surfaceColor = ClayHoney,
+                            darkMode = isDark,
+                            surfaceColor = ButtercupGold,
                             elevation = 5.dp,
-                            ledgeDepth = 2.5.dp
+                            ledgeDepth = 2.4.dp
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -225,23 +237,25 @@ fun WordMatchArena(
                     Text(text = "🎁", fontSize = 13.sp)
                     Text(
                         text = "${state.progress.unlockedGifts.size}",
-                        color = ClayTextCream,
+                        color = LagoonTealInk,
                         fontWeight = FontWeight.Black,
                         fontSize = 12.sp,
                         maxLines = 1
                     )
                 }
 
-                // Sound Toggle Circle
+                // Sound Toggle
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(38.dp)
-                        .claymorphic(
+                        .clayPressScale(reducedMotion = reducedMotion)
+                        .pearlClay3D(
                             cornerRadius = 19.dp,
-                            surfaceColor = if (state.soundEnabled) ClayAqua else ClayPeach,
+                            darkMode = isDark,
+                            surfaceColor = if (state.soundEnabled) MintGlowCta else if (isDark) LagoonGlassSurface else PearlClayLight,
                             elevation = 5.dp,
-                            ledgeDepth = 2.5.dp
+                            ledgeDepth = 2.4.dp
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -255,31 +269,27 @@ fun WordMatchArena(
                         } else {
                             Icons.AutoMirrored.Rounded.VolumeOff
                         },
-                        contentDescription = if (state.soundEnabled) "Mute word sounds" else "Unmute word sounds",
-                        tint = if (state.soundEnabled) ClayTextCream else ClayDeepTealInk,
+                        contentDescription = "Toggle word sounds",
+                        tint = if (state.soundEnabled) MintGlowInk else if (isDark) DarkOnSurface else LagoonTealInk,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Optional 1-line Error Pill
             state.errorMessage?.let { msg ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .claymorphic(
-                            cornerRadius = 14.dp,
-                            surfaceColor = Color(0xFFFFEAE4),
-                            elevation = 4.dp,
-                            ledgeDepth = 2.dp
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ClayCoral.copy(alpha = if (isDark) 0.25f else 0.16f))
+                        .border(1.dp, ClayCoral, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = msg,
-                        color = ClayCoralDeep,
+                        color = if (isDark) Color(0xFFFFD8D8) else ClayCoralDeep,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -288,8 +298,8 @@ fun WordMatchArena(
                     )
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss error",
-                        tint = ClayCoralDeep,
+                        contentDescription = "Dismiss",
+                        tint = if (isDark) Color(0xFFFFD8D8) else ClayCoralDeep,
                         modifier = Modifier
                             .size(18.dp)
                             .clickable(onClick = onClearError)
@@ -297,16 +307,16 @@ fun WordMatchArena(
                 }
             }
 
-            // 2. Slim Stage HUD + Progress + Hint & Shuffle
+            // 2. Pearl-Clay / Lagoon-Glass Word Board Card
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .claymorphic(
+                    .pearlClay3D(
                         cornerRadius = 26.dp,
-                        surfaceColor = ClayVanillaLight,
+                        darkMode = isDark,
+                        surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
                         elevation = 10.dp,
-                        shadowTint = ClayTealShadow,
-                        ledgeDepth = 4.dp
+                        ledgeDepth = 3.6.dp
                     )
                     .padding(12.dp)
                     .testTag("word_match_board_card"),
@@ -320,26 +330,24 @@ fun WordMatchArena(
                     Text(text = activeLevel.emoji, fontSize = 20.sp)
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            ClayTextOnLight(
+                            Text(
                                 text = activeLevel.title,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 14.sp
-                                ),
-                                textColor = ClayDeepTealInk,
+                                color = if (isDark) DarkOnSurface else LagoonTealInk,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             Text(
                                 text = "${round.matchedIds.size}/${activeLevel.pairs.size}",
-                                color = ClayMutedInk,
+                                color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 11.5.sp,
                                 maxLines = 1
@@ -349,18 +357,18 @@ fun WordMatchArena(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(ClayCoral.copy(alpha = 0.20f))
+                                        .background(ButtercupGold.copy(alpha = 0.25f))
                                         .padding(horizontal = 6.dp, vertical = 1.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.LocalFireDepartment,
                                         contentDescription = null,
-                                        tint = ClayCoralDeep,
+                                        tint = if (isDark) ButtercupGoldLight else ButtercupGoldDeep,
                                         modifier = Modifier.size(12.dp)
                                     )
                                     Text(
                                         text = "x${round.comboCount}",
-                                        color = ClayCoralDeep,
+                                        color = if (isDark) ButtercupGoldLight else ButtercupGoldDeep,
                                         fontWeight = FontWeight.Black,
                                         fontSize = 10.5.sp,
                                         maxLines = 1
@@ -377,21 +385,23 @@ fun WordMatchArena(
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(99.dp)),
-                            color = ClaySage,
-                            trackColor = ClayPeach
+                            color = MintGlowCta,
+                            trackColor = if (isDark) LagoonNightTop else PearlClaySurface
                         )
                     }
 
-                    // Hint Wand Button
+                    // Hint Wand
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(40.dp)
-                            .claymorphic(
-                                cornerRadius = 20.dp,
-                                surfaceColor = ClayHoney,
+                            .size(38.dp)
+                            .clayPressScale(reducedMotion = reducedMotion)
+                            .pearlClay3D(
+                                cornerRadius = 19.dp,
+                                darkMode = isDark,
+                                surfaceColor = ButtercupGold,
                                 elevation = 5.dp,
-                                ledgeDepth = 2.5.dp
+                                ledgeDepth = 2.2.dp
                             )
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -399,19 +409,21 @@ fun WordMatchArena(
                             }
                             .testTag("word_match_hint_button")
                     ) {
-                        Text(text = "🪄", fontSize = 16.sp)
+                        Text(text = "🪄", fontSize = 15.sp)
                     }
 
-                    // Shuffle Button
+                    // Shuffle
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(40.dp)
-                            .claymorphic(
-                                cornerRadius = 20.dp,
-                                surfaceColor = ClayPeach,
+                            .size(38.dp)
+                            .clayPressScale(reducedMotion = reducedMotion)
+                            .pearlClay3D(
+                                cornerRadius = 19.dp,
+                                darkMode = isDark,
+                                surfaceColor = if (isDark) LagoonNightTop else PearlClaySurface,
                                 elevation = 5.dp,
-                                ledgeDepth = 2.5.dp
+                                ledgeDepth = 2.2.dp
                             )
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -422,23 +434,26 @@ fun WordMatchArena(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Shuffle words",
-                            tint = ClayDeepTealInk,
-                            modifier = Modifier.size(19.dp)
+                            tint = if (isDark) DarkOnSurface else LagoonTealInk,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                // Crisp 1-line cheer pill
+                // 1-line cheer banner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(ClayPeach.copy(alpha = 0.65f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .background(
+                            if (isDark) LagoonNightTop.copy(alpha = 0.55f)
+                            else LagoonTeal.copy(alpha = 0.10f)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = round.lastCheerLine,
-                        color = ClayDeepTealInk,
+                        color = if (isDark) MintGlowCta else LagoonTealDeep,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -446,7 +461,7 @@ fun WordMatchArena(
                     )
                 }
 
-                // 3. Two-Column Tactile Matching Grid
+                // Two-Column Tactile Matching Grid
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -463,6 +478,7 @@ fun WordMatchArena(
                                 isMatched = id in round.matchedIds,
                                 isWrong = round.wrongPair?.first == id,
                                 isHinted = round.hintedPairId == id,
+                                isDark = isDark,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onTapClue(id)
@@ -483,6 +499,7 @@ fun WordMatchArena(
                                 isMatched = id in round.matchedIds,
                                 isWrong = round.wrongPair?.second == id,
                                 isHinted = round.hintedPairId == id,
+                                isDark = isDark,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onTapWord(id)
@@ -499,11 +516,11 @@ fun WordMatchArena(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        // 4. Gift Unwrap Celebration Overlay
         round.pendingGiftToUnwrap?.let { pendingGift ->
             ArenaGiftUnwrapOverlay(
                 gift = pendingGift,
                 isUnwrapped = round.giftUnwrapped,
+                isDark = isDark,
                 reducedMotion = reducedMotion,
                 onUnwrapTap = onUnwrapGift,
                 onContinueNextLevel = onDismissGiftAndAdvance
@@ -514,6 +531,7 @@ fun WordMatchArena(
     if (showGiftShelf) {
         GiftShelfDialog(
             unlockedGifts = state.progress.unlockedGifts,
+            isDark = isDark,
             onDismiss = { showGiftShelf = false },
             onTapGift = onTapUnlockedGift
         )
@@ -525,23 +543,26 @@ private fun LevelPill(
     level: VocabLevel,
     selected: Boolean,
     completed: Boolean,
+    isDark: Boolean,
     onClick: () -> Unit
 ) {
     val surface = when {
-        selected -> ClayAqua
-        completed -> Color(0xFFDFF7EB)
-        else -> ClayVanillaLight
+        selected -> MintGlowCta
+        completed -> if (isDark) Color(0xFF15544E) else Color(0xFFD9F7EE)
+        isDark -> LagoonGlassSurface
+        else -> PearlClayLight
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .height(38.dp)
-            .claymorphic(
+            .pearlClay3D(
                 cornerRadius = 15.dp,
+                darkMode = isDark,
                 surfaceColor = surface,
                 elevation = if (selected) 7.dp else 4.dp,
-                ledgeDepth = if (selected) 3.dp else 2.dp
+                ledgeDepth = 2.2.dp
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp)
@@ -550,7 +571,7 @@ private fun LevelPill(
         Text(text = level.emoji, fontSize = 14.sp)
         Text(
             text = "L${level.levelNumber}",
-            color = if (selected) ClayTextCream else ClayDeepTealInk,
+            color = if (selected) MintGlowInk else if (isDark) DarkOnSurface else LagoonTealInk,
             fontWeight = FontWeight.Black,
             fontSize = 12.sp,
             maxLines = 1
@@ -559,7 +580,7 @@ private fun LevelPill(
             Icon(
                 imageVector = Icons.Rounded.CheckCircle,
                 contentDescription = "Cleared",
-                tint = if (selected) ClayTextCream else ClaySageDeep,
+                tint = if (selected) MintGlowInk else MintGlowCtaDeep,
                 modifier = Modifier.size(13.dp)
             )
         }
@@ -573,25 +594,27 @@ private fun ArenaClueTile(
     isMatched: Boolean,
     isWrong: Boolean,
     isHinted: Boolean,
+    isDark: Boolean,
     onClick: () -> Unit
 ) {
     val bgColor by animateColorAsState(
         targetValue = when {
-            isMatched -> Color(0xFFDDF7EB)
-            isWrong -> Color(0xFFFFDDD4)
-            isSelected -> Color(0xFFFFECC2)
-            isHinted -> Color(0xFFD5F5F7)
-            else -> ClayPeach
+            isMatched -> if (isDark) Color(0xFF124D45) else Color(0xFFD8F7EC)
+            isWrong -> if (isDark) Color(0xFF5A2329) else Color(0xFFFFDCDD)
+            isSelected -> if (isDark) Color(0xFF5B4815) else Color(0xFFFFECC2)
+            isHinted -> if (isDark) Color(0xFF174F5C) else Color(0xFFD3F3F7)
+            isDark -> LagoonNightTop
+            else -> PearlClaySurface
         },
         animationSpec = tween(160),
         label = "clue_tile_bg_${pair.id}"
     )
     val borderColor = when {
-        isMatched -> ClaySage
+        isMatched -> MintGlowCta
         isWrong -> ClayCoral
-        isSelected -> ClayHoney
-        isHinted -> ClayAqua
-        else -> Color.Transparent
+        isSelected -> ButtercupGold
+        isHinted -> LagoonTeal
+        else -> if (isDark) LagoonGlassRim.copy(alpha = 0.22f) else PearlClayBevel
     }
 
     Row(
@@ -599,15 +622,16 @@ private fun ArenaClueTile(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
-            .claymorphic(
+            .height(60.dp)
+            .pearlClay3D(
                 cornerRadius = 18.dp,
+                darkMode = isDark,
                 surfaceColor = bgColor,
                 elevation = if (isSelected || isHinted) 7.dp else 4.dp,
-                ledgeDepth = if (isMatched) 1.5.dp else 2.5.dp
+                ledgeDepth = if (isMatched) 1.5.dp else 2.4.dp
             )
             .border(
-                width = if (isSelected || isHinted || isWrong || isMatched) 2.dp else 0.dp,
+                width = if (isSelected || isHinted || isWrong || isMatched) 2.dp else 1.dp,
                 color = borderColor,
                 shape = RoundedCornerShape(18.dp)
             )
@@ -615,10 +639,10 @@ private fun ArenaClueTile(
             .padding(horizontal = 10.dp)
             .testTag("clue_tile_${pair.id}")
     ) {
-        Text(text = pair.emoji, fontSize = 26.sp)
+        Text(text = pair.emoji, fontSize = 25.sp)
         Text(
             text = pair.clue,
-            color = if (isMatched) ClaySageDeep else ClayDeepTealInk,
+            color = if (isDark) DarkOnSurface else LagoonTealInk,
             fontWeight = FontWeight.Bold,
             fontSize = 11.5.sp,
             maxLines = 1,
@@ -629,7 +653,7 @@ private fun ArenaClueTile(
             Icon(
                 imageVector = Icons.Rounded.CheckCircle,
                 contentDescription = "Matched",
-                tint = ClaySage,
+                tint = MintGlowCta,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -643,26 +667,28 @@ private fun ArenaWordTile(
     isMatched: Boolean,
     isWrong: Boolean,
     isHinted: Boolean,
+    isDark: Boolean,
     onClick: () -> Unit,
     onSpeak: () -> Unit
 ) {
     val bgColor by animateColorAsState(
         targetValue = when {
-            isMatched -> Color(0xFFDDF7EB)
-            isWrong -> Color(0xFFFFDDD4)
-            isSelected -> Color(0xFFFFECC2)
-            isHinted -> Color(0xFFD5F5F7)
-            else -> ClayVanillaLight
+            isMatched -> if (isDark) Color(0xFF124D45) else Color(0xFFD8F7EC)
+            isWrong -> if (isDark) Color(0xFF5A2329) else Color(0xFFFFDCDD)
+            isSelected -> if (isDark) Color(0xFF5B4815) else Color(0xFFFFECC2)
+            isHinted -> if (isDark) Color(0xFF174F5C) else Color(0xFFD3F3F7)
+            isDark -> LagoonNightTop
+            else -> PearlClayLight
         },
         animationSpec = tween(160),
         label = "word_tile_bg_${pair.id}"
     )
     val borderColor = when {
-        isMatched -> ClaySage
+        isMatched -> MintGlowCta
         isWrong -> ClayCoral
-        isSelected -> ClayHoney
-        isHinted -> ClayAqua
-        else -> Color(0xFFE7DDD1)
+        isSelected -> ButtercupGold
+        isHinted -> LagoonTeal
+        else -> if (isDark) LagoonGlassRim.copy(alpha = 0.25f) else PearlClayBevel
     }
 
     Row(
@@ -670,12 +696,13 @@ private fun ArenaWordTile(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
-            .claymorphic(
+            .height(60.dp)
+            .pearlClay3D(
                 cornerRadius = 18.dp,
+                darkMode = isDark,
                 surfaceColor = bgColor,
                 elevation = if (isSelected || isHinted) 7.dp else 4.dp,
-                ledgeDepth = if (isMatched) 1.5.dp else 2.5.dp
+                ledgeDepth = if (isMatched) 1.5.dp else 2.4.dp
             )
             .border(
                 width = if (isSelected || isHinted || isWrong || isMatched) 2.dp else 1.dp,
@@ -688,7 +715,7 @@ private fun ArenaWordTile(
     ) {
         Text(
             text = pair.word,
-            color = if (isMatched) ClaySageDeep else ClayDeepTealInk,
+            color = if (isDark) DarkOnSurface else LagoonTealInk,
             fontWeight = FontWeight.Black,
             fontSize = 15.sp,
             maxLines = 1,
@@ -700,13 +727,16 @@ private fun ArenaWordTile(
             modifier = Modifier
                 .size(32.dp)
                 .clip(CircleShape)
-                .background(if (isMatched) ClaySage.copy(alpha = 0.2f) else ClayAqua.copy(alpha = 0.14f))
+                .background(
+                    if (isMatched) MintGlowCta.copy(alpha = 0.22f)
+                    else LagoonTeal.copy(alpha = 0.16f)
+                )
                 .clickable(onClick = onSpeak)
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                 contentDescription = "Say ${pair.word}",
-                tint = if (isMatched) ClaySageDeep else ClayAquaDeep,
+                tint = if (isDark) MintGlowCta else LagoonTealDeep,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -716,6 +746,7 @@ private fun ArenaWordTile(
 @Composable
 private fun GiftShelfDialog(
     unlockedGifts: List<MagicGiftReward>,
+    isDark: Boolean,
     onDismiss: () -> Unit,
     onTapGift: (MagicGiftReward) -> Unit
 ) {
@@ -728,11 +759,12 @@ private fun GiftShelfDialog(
                 .fillMaxWidth(0.9f)
                 .widthIn(max = 420.dp)
                 .heightIn(max = 480.dp)
-                .claymorphic(
+                .pearlClay3D(
                     cornerRadius = 26.dp,
-                    surfaceColor = ClayVanillaLight,
+                    darkMode = isDark,
+                    surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
                     elevation = 16.dp,
-                    ledgeDepth = 5.dp
+                    ledgeDepth = 4.dp
                 )
                 .padding(16.dp)
                 .testTag("word_match_gift_shelf_dialog"),
@@ -750,18 +782,23 @@ private fun GiftShelfDialog(
                     Icon(
                         imageVector = Icons.Rounded.CardGiftcard,
                         contentDescription = null,
-                        tint = ClayHoneyDeep,
+                        tint = ButtercupGold,
                         modifier = Modifier.size(22.dp)
                     )
-                    ClayTextOnLight(
+                    Text(
                         text = "Word Gifts (${unlockedGifts.size})",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                        textColor = ClayDeepTealInk,
+                        color = if (isDark) DarkOnSurface else LagoonTealInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 17.sp,
                         maxLines = 1
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close gifts", tint = ClayDeepTealInk)
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Close gifts",
+                        tint = if (isDark) DarkOnSurface else LagoonTealInk
+                    )
                 }
             }
 
@@ -774,7 +811,7 @@ private fun GiftShelfDialog(
                 ) {
                     Text(
                         text = "Clear a level to unlock gifts!",
-                        color = ClayMutedInk,
+                        color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         maxLines = 1
@@ -791,19 +828,15 @@ private fun GiftShelfDialog(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .claymorphic(
-                                    cornerRadius = 16.dp,
-                                    surfaceColor = ClayPeach,
-                                    elevation = 4.dp,
-                                    ledgeDepth = 2.dp
-                                )
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isDark) LagoonNightTop else PearlClaySurface)
                                 .clickable { onTapGift(gift) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(text = gift.emoji, fontSize = 26.sp)
                             Text(
                                 text = gift.name,
-                                color = ClayDeepTealInk,
+                                color = if (isDark) DarkOnSurface else LagoonTealInk,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 14.sp,
                                 maxLines = 1,
@@ -813,7 +846,7 @@ private fun GiftShelfDialog(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                                 contentDescription = "Play gift sound",
-                                tint = ClayAquaDeep,
+                                tint = if (isDark) MintGlowCta else LagoonTealDeep,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -828,6 +861,7 @@ private fun GiftShelfDialog(
 private fun ArenaGiftUnwrapOverlay(
     gift: MagicGiftReward,
     isUnwrapped: Boolean,
+    isDark: Boolean,
     reducedMotion: Boolean,
     onUnwrapTap: () -> Unit,
     onContinueNextLevel: () -> Unit
@@ -851,7 +885,7 @@ private fun ArenaGiftUnwrapOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x99102A2E))
+            .background(Color(0xA6062228))
             .padding(20.dp)
             .testTag("gift_unwrap_overlay"),
         contentAlignment = Alignment.Center
@@ -860,11 +894,12 @@ private fun ArenaGiftUnwrapOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 360.dp)
-                .claymorphic(
+                .pearlClay3D(
                     cornerRadius = 30.dp,
-                    surfaceColor = ClayVanillaLight,
+                    darkMode = isDark,
+                    surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
                     elevation = 18.dp,
-                    ledgeDepth = 6.dp
+                    ledgeDepth = 5.dp
                 )
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -875,18 +910,18 @@ private fun ArenaGiftUnwrapOverlay(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(99.dp))
-                    .background(ClayHoney.copy(alpha = 0.22f))
+                    .background(ButtercupGold.copy(alpha = 0.25f))
                     .padding(horizontal = 12.dp, vertical = 5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Star,
                     contentDescription = null,
-                    tint = ClayHoneyDeep,
+                    tint = ButtercupGold,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = if (isUnwrapped) "GIFT UNLOCKED!" else "+12 ★",
-                    color = ClayHoneyDeep,
+                    color = if (isDark) ButtercupGoldLight else ButtercupGoldDeep,
                     fontWeight = FontWeight.Black,
                     fontSize = 12.sp,
                     maxLines = 1
@@ -895,16 +930,17 @@ private fun ArenaGiftUnwrapOverlay(
 
             Box(
                 modifier = Modifier
-                    .size(116.dp)
+                    .size(114.dp)
                     .graphicsLayer {
                         scaleX = giftScale
                         scaleY = giftScale
                     }
-                    .claymorphic(
-                        cornerRadius = 58.dp,
-                        surfaceColor = if (isUnwrapped) Color(0xFFFFF2C2) else ClayPeach,
+                    .pearlClay3D(
+                        cornerRadius = 57.dp,
+                        darkMode = isDark,
+                        surfaceColor = if (isUnwrapped) ButtercupGoldLight else if (isDark) LagoonNightTop else PearlClaySurface,
                         elevation = 10.dp,
-                        ledgeDepth = 4.dp
+                        ledgeDepth = 3.5.dp
                     )
                     .clickable(enabled = !isUnwrapped, onClick = onUnwrapTap)
                     .testTag("gift_box_tap_target"),
@@ -912,14 +948,15 @@ private fun ArenaGiftUnwrapOverlay(
             ) {
                 Text(
                     text = if (isUnwrapped) gift.emoji else "🎁",
-                    fontSize = 56.sp
+                    fontSize = 54.sp
                 )
             }
 
-            ClayTextOnLight(
+            Text(
                 text = if (isUnwrapped) gift.name else "Tap Your Gift!",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
-                textColor = ClayDeepTealInk,
+                color = if (isDark) DarkOnSurface else LagoonTealInk,
+                fontWeight = FontWeight.Black,
+                fontSize = 20.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
@@ -932,25 +969,28 @@ private fun ArenaGiftUnwrapOverlay(
                     .fillMaxWidth()
                     .height(50.dp)
                     .claymorphic(
-                        cornerRadius = 18.dp,
-                        surfaceColor = if (isUnwrapped) ClaySage else ClayCoral,
+                        cornerRadius = 20.dp,
+                        surfaceColor = if (isUnwrapped) MintGlowCta else ButtercupGold,
                         elevation = 8.dp,
-                        ledgeDepth = 3.5.dp
+                        shadowTint = SeafoamShadowTint,
+                        ledgeDepth = 3.2.dp
                     )
                     .clickable(onClick = if (isUnwrapped) onContinueNextLevel else onUnwrapTap)
                     .testTag("gift_overlay_cta")
             ) {
-                Text3D(
+                Text(
                     text = if (isUnwrapped) "Next Level" else "Open Gift!",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                    depthDp = 1.dp
+                    color = LagoonTealInk,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 14.5.sp,
+                    maxLines = 1
                 )
                 if (isUnwrapped) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = null,
-                        tint = ClayTextCream,
+                        tint = LagoonTealInk,
                         modifier = Modifier.size(18.dp)
                     )
                 }

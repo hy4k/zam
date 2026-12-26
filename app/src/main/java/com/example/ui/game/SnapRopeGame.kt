@@ -98,14 +98,14 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-private val ArenaMatCenter = Color(0xFF141E36)
-private val ArenaMatMid = Color(0xFF0E1528)
-private val ArenaMatOuter = Color(0xFF080D1A)
-private val ArenaTraySurface = Color(0xFF121A2E)
-private val ArenaTrayTileBg = Color(0xFF1A2540)
-private val NeonCyan = Color(0xFF00F0FF)
-private val NeonMagenta = Color(0xFFFF007F)
-private val NeonAmber = Color(0xFFFFBE0B)
+private val ArenaMatCenter = Color(0xFF0F4A54)
+private val ArenaMatMid = Color(0xFF0A333B)
+private val ArenaMatOuter = Color(0xFF041D22)
+private val ArenaTraySurface = Color(0xFF123B43)
+private val ArenaTrayTileBg = Color(0xFF184C56)
+private val NeonCyan = Color(0xFF1FE3C4)
+private val NeonMagenta = Color(0xFFF06A6A)
+private val NeonAmber = Color(0xFFF4C450)
 
 /**
  * 3rd Play Menu Game: "SNAP ROPE! — Infinity Stones"
