@@ -18,27 +18,23 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
-import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
-import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.MainActivity
-import com.example.telecom.FamilyTelecomManager
 
 class KinNestGlanceWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = KinNestGlanceWidget()
 }
 
 /**
- * Android Home-Screen Widget (Jetpack Glance):
- * One-tap 3-Way Call Launcher and Heartbeat "I Miss You" trigger right from the home screen.
+ * Minimalist Android Home-Screen Widget to open Holy Moly in one tap.
  */
 class KinNestGlanceWidget : GlanceAppWidget() {
 
@@ -52,73 +48,45 @@ class KinNestGlanceWidget : GlanceAppWidget() {
 
     @Composable
     private fun WidgetContent(context: Context) {
-        val callIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(FamilyTelecomManager.EXTRA_ACTION, FamilyTelecomManager.ACTION_QUICK_CALL)
-        }
-        val heartbeatIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(FamilyTelecomManager.EXTRA_ACTION, FamilyTelecomManager.ACTION_QUICK_HEARTBEAT)
         }
 
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(Color(0xFFE6FFFA))
+                .background(Color(0xFFD5F1F3))
                 .cornerRadius(24.dp)
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(14.dp)
+                .clickable(actionStartActivity(openIntent)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Holy Moly ! • Mithun, Mafitha & Zayn",
+                text = "Holy Moly",
                 style = TextStyle(
-                    color = ColorProvider(Color(0xFF0F766E)),
-                    fontSize = 14.sp,
+                    color = ColorProvider(Color(0xFF103F4A)),
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
             )
-            Spacer(modifier = GlanceModifier.height(10.dp))
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
+            Spacer(modifier = GlanceModifier.height(8.dp))
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF1FE3C4))
+                    .cornerRadius(18.dp)
+                    .padding(vertical = 10.dp, horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .background(Color(0xFF2563EB))
-                        .cornerRadius(18.dp)
-                        .padding(vertical = 12.dp, horizontal = 8.dp)
-                        .clickable(actionStartActivity(callIntent)),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "🚀 Family Call",
-                        style = TextStyle(
-                            color = ColorProvider(Color.White),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                Text(
+                    text = "Talk to Holy Moly",
+                    style = TextStyle(
+                        color = ColorProvider(Color(0xFF042B30)),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
                     )
-                }
-                Spacer(modifier = GlanceModifier.width(10.dp))
-                Column(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .background(Color(0xFFF43F5E))
-                        .cornerRadius(18.dp)
-                        .padding(vertical = 12.dp, horizontal = 8.dp)
-                        .clickable(actionStartActivity(heartbeatIntent)),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "💖 Miss You!",
-                        style = TextStyle(
-                            color = ColorProvider(Color.White),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                }
+                )
             }
         }
     }

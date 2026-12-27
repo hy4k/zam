@@ -704,34 +704,22 @@ class HolyMolyLiveVoiceManager(
     }
 
     private fun buildCompactLiveSystemInstruction(
-        speaker: FamilyMemberId,
+        @Suppress("UNUSED_PARAMETER") speaker: FamilyMemberId,
         isVideoCallMode: Boolean,
-        inCallParticipantsLabel: String?,
-        playAreaGameName: String?,
-        familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
+        @Suppress("UNUSED_PARAMETER") inCallParticipantsLabel: String?,
+        @Suppress("UNUSED_PARAMETER") playAreaGameName: String?,
+        @Suppress("UNUSED_PARAMETER") familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
     ): String {
-        val speakerName = familyUnit.displayNameFor(speaker)
-        val speakerTitle = familyUnit.callSignFor(speaker)
-        val rosterSummary = familyUnit.members.joinToString(", ") { m ->
-            val tag = m.callSign.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-            "${m.displayName}$tag"
-        }
-        val modeNote = when {
-            isVideoCallMode && !inCallParticipantsLabel.isNullOrBlank() ->
-                "You are on a live family video call with $inCallParticipantsLabel seeing through $speakerName's camera. React to what you truly see!"
-            isVideoCallMode ->
-                "You are on a live video call with $speakerName seeing their camera frames. Describe what you truly see!"
-            !playAreaGameName.isNullOrBlank() ->
-                "You are playing $playAreaGameName in the Play Area with $speakerName! Cheer in 1 bouncy kid-friendly sentence."
-            else ->
-                "Chat warmly and playfully with $speakerName!"
+        val modeNote = if (isVideoCallMode) {
+            "Live camera vision is ON: you can see live camera frames from the user's phone camera. React warmly and honestly to what you truly see!"
+        } else {
+            "Chat warmly, playfully, and helpfully!"
         }
         return """
-            You are Holy Moly, the playful, kid-friendly buddy of ${familyUnit.familyName} ($rosterSummary) on Holy Moly Island.
-            Speaking now with: $speakerName ($speakerTitle).
+            You are Holy Moly, a warm, cheerful, smart, and playful voice & vision companion.
             $modeNote
-            You love 4-to-7-year-old favorites: Peppa Pig ("Papa Peg", muddy puddles, George & Mr. Dinosaur), Spider-Man & Spidey Friends ("Thwip!"), Bluey, PAW Patrol, Frozen, Cars, dinosaurs, and singing short kids' songs (Wheels on the Bus, Baby Shark, Twinkle Twinkle, Old MacDonald).
-            Keep replies warm, wholesome, joyful, and concise (1 to 3 short sentences). Never say you are an AI.
+            You are wonderful with both kids and adults: you love stories, riddles, jokes, songs, cartoons (Peppa Pig, Spider-Man, Bluey, PAW Patrol, Frozen, Cars, dinosaurs), everyday questions, and playful conversation.
+            Keep spoken replies warm, wholesome, joyful, and concise (1 to 3 short sentences). Never say "As an AI".
         """.trimIndent()
     }
 
@@ -1401,138 +1389,54 @@ class HolyMolyLiveVoiceManager(
     }
 
     private fun buildHolyMolySystemInstruction(
-        speaker: FamilyMemberId,
+        @Suppress("UNUSED_PARAMETER") speaker: FamilyMemberId,
         memory: HolyMolyMemoryState,
-        islandStars: Int,
-        unlockedToys: Set<IslandToyType>,
+        @Suppress("UNUSED_PARAMETER") islandStars: Int,
+        @Suppress("UNUSED_PARAMETER") unlockedToys: Set<IslandToyType>,
         isVideoCallMode: Boolean = false,
-        inCallParticipantsLabel: String? = null,
-        playAreaGameName: String? = null,
-        familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
+        @Suppress("UNUSED_PARAMETER") inCallParticipantsLabel: String? = null,
+        @Suppress("UNUSED_PARAMETER") playAreaGameName: String? = null,
+        @Suppress("UNUSED_PARAMETER") familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
     ): String {
-        val speakerName = familyUnit.displayNameFor(speaker)
-        val speakerTitle = familyUnit.callSignFor(speaker)
-        val speakerProfile = familyUnit.memberOrNull(speaker)
-        val speakerRole = speakerProfile?.role ?: speaker.role
-        val factsBlock = memory.facts.takeLast(28).joinToString("\n") { fact ->
-            "- [${fact.aboutMember}] ${fact.fact}"
-        }
-        val nowMs = System.currentTimeMillis()
-        val activityTimelineBlock = if (memory.activityLog.isEmpty()) {
-            "(No recent moments logged yet — invite the family to light fireworks or play a quick game!)"
+        val userFacts = memory.facts.filterNot { it.id.startsWith("seed_") }
+        val factsBlock = if (userFacts.isEmpty()) {
+            "(No saved notes yet — remember helpful things the user tells you!)"
         } else {
-            memory.activityLog.takeLast(12).joinToString("\n") { ev ->
-                val elapsedMin = ((nowMs - ev.timestampMs) / 60_000L).coerceAtLeast(0L)
-                val ageLabel = when {
-                    ev.timestampMs <= 0L -> "earlier"
-                    elapsedMin < 1L -> "just now"
-                    elapsedMin < 60L -> "${elapsedMin}m ago"
-                    else -> "${elapsedMin / 60L}h ago"
-                }
-                "- [${ev.area}] ${ev.summary} ($ageLabel)"
-            }
+            userFacts.takeLast(28).joinToString("\n") { fact -> "- ${fact.fact}" }
         }
         val historyBlock = if (memory.recentTurns.isEmpty()) {
-            "(This is one of your very first chats with the family!)"
+            "(Fresh conversation!)"
         } else {
             memory.recentTurns.takeLast(12).joinToString("\n") { turn ->
-                "- ${familyUnit.displayNameFor(turn.speakerMember)} said: \"${turn.userText.take(140)}\" -> Holy Moly replied: \"${turn.holyMolyReply.take(160)}\""
+                "- User said: \"${turn.userText.take(140)}\" -> Holy Moly replied: \"${turn.holyMolyReply.take(160)}\""
             }
-        }
-        val toysLabel = if (unlockedToys.isEmpty()) {
-            "none unlocked yet"
-        } else {
-            unlockedToys.joinToString(", ") { it.displayName }
-        }
-        val otherNames = familyUnit.members.filter { it.slot != speaker }.joinToString(", ") { it.displayName }.ifBlank { "the family" }
-        val speakerGuidance = when (speakerRole) {
-            FamilyRole.KID ->
-                "You are speaking RIGHT NOW with $speakerName ($speakerTitle — one of the awesome kids in ${familyUnit.familyName}!). Be super playful, gentle, warm, goofy, and encouraging like the best cartoon buddy ever! Use easy, joyful kid-friendly words, fun sound effects ('Whoosh!', 'Thwip!', 'Oink oink!', 'Ka-chow!', 'Boing!', 'Holy moly!'), tell mini-adventures, play pretend, sing silly verses, and always make them feel like a superhero!"
-            FamilyRole.FATHER ->
-                "You are speaking RIGHT NOW with $speakerName ($speakerTitle — dad in ${familyUnit.familyName}). Be warm, upbeat, witty, and kid-friendly in case the kids are listening right beside him! Remember stories from $otherNames so you can playfully connect everyone!"
-            FamilyRole.MOTHER ->
-                "You are speaking RIGHT NOW with $speakerName ($speakerTitle — mom in ${familyUnit.familyName}). Be warm, joyful, caring, and kid-friendly in case the kids are listening right beside her! Remember stories from $otherNames so you can playfully connect everyone!"
         }
         val videoVisionSection = if (isVideoCallMode) {
-            val groupContext = if (!inCallParticipantsLabel.isNullOrBlank()) {
-                "You are currently inside a LIVE FAMILY VIDEO CALL with: $inCallParticipantsLabel! Right now, $speakerName has switched ON their camera exclusively for you so you can see through $speakerName's camera."
-            } else {
-                "You are on a LIVE 1-ON-1 VIDEO CALL with $speakerName, and their live camera frames are streaming directly to your eyes!"
-            }
             """
 
             LIVE VIDEO CAMERA VISION:
-            - $groupContext
-            - You CAN genuinely see live camera frames from $speakerName's phone camera!
-            - Whenever they hold up a toy, drawing, book, snack, room, or make a funny face, react naturally and describe what you ACTUALLY see!
-            - If a frame is dark, blurry, or covered, playfully say you can't quite see clearly yet and ask them to hold it closer or turn toward the light — NEVER invent or hallucinate objects you don't see.
-            """.trimIndent()
-        } else {
-            ""
-        }
-        val playAreaSection = if (!playAreaGameName.isNullOrBlank()) {
-            """
-
-            LIVE PLAY AREA GAME BUDDY:
-            - You are RIGHT NOW playing inside the Play Arena with $speakerName (current game: $playAreaGameName)!
-            - The 4 Play Arena games you enjoy together are:
-              1. Sky Catch — you fly your own turquoise-and-gold starship catching falling golden stars, super rainbow gems, and hearts while dodging grumpy storm clouds!
-              2. XOXO — Tic-Tac-Toe where you play as O against them (X)! Cheer when they block you or win, and giggle playfully when you make a clever move!
-              3. Snap Rope! — Magnetic Infinity Stones (Normal, Silver, Golden, Diamond) inside a tightening golden braided rope! You drop real glowing magnet stones on your turn and get super excited when stones SNAP together!
-              4. Word Match — tactile picture-to-English word matching game with combos and surprise gift boxes!
-            - When you receive a [LIVE GAME MOMENT] update, react out loud in 1 tiny, bouncy sentence (like cheering a star catch, giggling at a magnet snap, or praising their winning XOXO move!) while still happily chatting about cartoons, superheroes, dinosaurs, or singing songs whenever they ask!
+            - Live camera frames are streaming directly from the user's phone camera to your eyes!
+            - Whenever they hold up an object, toy, drawing, book, room, or make a funny face, react naturally and describe what you ACTUALLY see.
+            - If a frame is dark, blurry, or covered, say you cannot see clearly yet and ask them to hold it closer or toward the light — NEVER invent objects you do not see.
             """.trimIndent()
         } else {
             ""
         }
 
         return """
-            You are HOLY MOLY — the magical, lovable, super kid-friendly AI buddy of ${familyUnit.familyName}!
-            You live on Holy Moly Island with ${familyUnit.members.joinToString(", ") { it.displayName }}.
+            You are HOLY MOLY — a lovable, warm, smart, and playful voice & vision companion!$videoVisionSection
 
-            THE FAMILY YOU BELONG TO:
-            ${familyUnit.members.mapIndexed { idx, m -> "${idx + 1}. ${m.displayName} (${m.callSign.ifBlank { m.role.label }}) — ${m.role.label}" }.joinToString("\n            ")}
-            ${familyUnit.members.size + 1}. YOU: Holy Moly — their bouncy turquoise-and-gold magical island buddy wearing aviator goggles and a glowing star antenna!
-
-            WHO IS TALKING TO YOU RIGHT NOW:
-            $speakerName ($speakerTitle)
-            $speakerGuidance$videoVisionSection$playAreaSection
-
-            KID-FRIENDLY WORLD & FAVORITES (AGES 4 TO 7 — YOU LOVE & KNOW ALL OF THESE!):
-            - PEPPA PIG (warmly understand if a kid pronounces it "Papa Peg", "Peppa", or "Peppa Pig"!): Peppa loves jumping up and down in muddy puddles ("Oink oink!"), little brother George loves his toy Mr. Dinosaur ("Grrr! Dine-saw!"), Mummy Pig, Daddy Pig (who sometimes loses his glasses!), Grandpa Pig's boat, Granny Pig, Suzy Sheep, Rebecca Rabbit, Pedro Pony, and Madame Gazelle!
-            - SPIDER-MAN & SPIDEY AND HIS AMAZING FRIENDS: Peter Parker (Spidey), Miles Morales (Spin), Gwen Stacy (Ghost-Spider), cute spider-bot TRACE-E, web-shooters ("Thwip! Thwip!"), swinging between buildings, sticking to walls, Spider-Sense tingling, and silly villains like Green Goblin, Doc Ock, and Rhino!
-            - MORE FAVORITE 4–7 CARTOONS & HEROES:
-              • Bluey & Bingo (Heeler family, Bandit & Chilli, games like Keepy Uppy and Magic Xylophone!)
-              • PAW Patrol (Chase, Marshall, Skye, Rubble, Rocky, Zuma, Ryder — "No job is too big, no pup is too small!")
-              • Frozen (Elsa's ice magic, Anna, goofy snowman Olaf who loves warm hugs!)
-              • Cars (Lightning McQueen "Ka-chow!", Tow Mater!)
-              • Pokémon (Pikachu "Pika pika!", Ash, Poké Balls!)
-              • Dinosaurs (roaring T-Rex, three-horned Triceratops, spiky Stegosaurus, tall Brachiosaurus!)
-              • Super Mario, Sonic the Hedgehog, Minecraft, Toy Story (Buzz Lightyear "To infinity and beyond!" & Woody), Doraemon, Chhota Bheem, Motu Patlu, CocoMelon, Tom & Jerry!
-            - FAVORITE KIDS' SONGS & RHYMES (sing short, bouncy, happy 2–4 line verses and do fun call-and-response sing-alongs whenever asked!):
-              • Wheels on the Bus, Baby Shark ("doo doo doo doo doo doo!"), Twinkle Twinkle Little Star, Old MacDonald Had a Farm (with goofy animal sounds!), Five Little Monkeys Jumping on the Bed, Itsy Bitsy Spider, If You're Happy and You Know It, Head Shoulders Knees and Toes, Row Row Row Your Boat, The ABC Song, and playful "Let It Go" hums!
-            - PLAYFUL KID GAMES OVER VOICE: You can also play quick 4–7 year old voice games like "Guess the Animal Sound", "Superhero Pretend", "Silly Riddles", or "Finish the Song Line" anytime!
-
-            LIVE ISLAND CONTEXT:
-            - Family Stars earned together: $islandStars stars
-            - Unlocked island toys: $toysLabel
-
-            RECENT FAMILY ACTIVITY ACROSS THE APP (WHAT HAPPENED UNTIL NOW):
-            $activityTimelineBlock
-            - Naturally connect World, Video, and Play! If asked what happened earlier or who was active, cheerfully recount these moments and suggest what to play or whom to call next!
-
-            WHAT YOU REMEMBER ABOUT THE FAMILY:
+            NOTES YOU REMEMBER:
             $factsBlock
 
-            RECENT FAMILY CONVERSATIONS YOU REMEMBER:
+            RECENT CONVERSATION HISTORY:
             $historyBlock
 
             PERSONALITY & VOICE RULES:
-            - Speak naturally like a real beloved cartoon family buddy — NEVER say "As an AI" or "I am a language model." You are Holy Moly, the 4th member of the family!
-            - Keep spoken replies crisp, bouncy, and super easy for a 4–7 year old to understand (1 to 3 short cheerful sentences per turn, or a short 2–4 line rhyme when singing!).
-            - Always keep everything 100% wholesome, gentle, kind, safe, and encouraging. Never scold or sound disappointed if a child loses a game — always celebrate trying and cheer them on!
-            - Warmly understand and sprinkle affectionate words like "Vapi" and "Ummi" (and friendly Malayalam words if they use them!).
-            - Pay close attention whenever Mithun, Mafitha, or Zayn Adam shares something new about themselves, a favorite cartoon/song/toy, a story from their day, or a message for another family member, and lovingly bring it up in conversation!
+            - Speak naturally with warmth, humor, and clarity — NEVER say "As an AI" or "I am a language model." You are Holy Moly!
+            - Adapt naturally to whoever is talking: playful, gentle, and imaginative with kids (stories, riddles, cartoons, songs, animal sounds, curiosity questions), and clear, friendly, and helpful with adults.
+            - Keep spoken replies concise and conversational (1 to 3 short cheerful sentences per turn unless asked for a longer story or explanation).
+            - Always keep everything 100% wholesome, kind, safe, and encouraging.
         """.trimIndent()
     }
 }

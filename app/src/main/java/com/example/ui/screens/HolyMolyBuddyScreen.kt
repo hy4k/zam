@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -54,7 +55,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
@@ -63,9 +63,11 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -75,7 +77,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -92,7 +93,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -111,9 +111,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
-import com.example.data.model.FamilyActivityEvent
 import com.example.data.model.FamilyMemberId
-import com.example.data.model.FamilyUnit
 import com.example.data.model.HolyMolyConversationTurn
 import com.example.data.model.HolyMolyLiveUiState
 import com.example.data.model.HolyMolyMemoryFact
@@ -124,7 +122,6 @@ import com.example.media.imageProxyToHolyMolyJpeg
 import com.example.ui.game.ArcadeAudioEngine
 import com.example.ui.theme.ButtercupGold
 import com.example.ui.theme.ButtercupGoldDeep
-import com.example.ui.theme.ButtercupGoldLight
 import com.example.ui.theme.ClayCoral
 import com.example.ui.theme.ClayCoralDeep
 import com.example.ui.theme.DarkOnSurface
@@ -140,7 +137,6 @@ import com.example.ui.theme.LagoonTealDeep
 import com.example.ui.theme.LagoonTealInk
 import com.example.ui.theme.LagoonTealLight
 import com.example.ui.theme.LocalKinNestAccessibility
-import com.example.ui.theme.MeadowLeafBright
 import com.example.ui.theme.MintGlowCta
 import com.example.ui.theme.MintGlowCtaDeep
 import com.example.ui.theme.MintGlowInk
@@ -159,15 +155,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Clean, unified 3D Seafoam-Pearl & Lagoon-Glass interactive hangout for Holy Moly —
- * the playful 4th member of the family (powered by Gemini Live Voice & Vision).
+ * Pure, distraction-free full-screen Holy Moly AI Voice & Vision experience.
  */
 @Composable
 fun HolyMolyBuddyScreen(
-    selfMember: FamilyMemberId,
+    @Suppress("UNUSED_PARAMETER") selfMember: FamilyMemberId,
     memoryState: HolyMolyMemoryState,
     liveUiState: HolyMolyLiveUiState,
-    startWithVideo: Boolean = false,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     onStartVoice: (withVideo: Boolean) -> Unit,
     onStopVoice: () -> Unit,
     onSendCameraFrame: (ByteArray) -> Unit,
@@ -176,17 +172,15 @@ fun HolyMolyBuddyScreen(
     onToggleSpeakerphone: () -> Unit,
     onSelectVoice: (HolyMolyVoiceOption) -> Unit,
     onSendText: (String) -> Unit,
-    onAddManualMemory: (aboutMember: String, fact: String) -> Unit,
+    onAddManualMemory: (fact: String) -> Unit,
     onDeleteMemoryFact: (String) -> Unit,
     onClearError: () -> Unit,
-    onClearMemoryBanner: () -> Unit,
-    onBack: () -> Unit,
-    familyUnit: FamilyUnit = FamilyUnit.legacyDefault()
+    onClearMemoryBanner: () -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val a11y = LocalKinNestAccessibility.current
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
+    val isDark = isDarkTheme
 
     var draftText by remember { mutableStateOf("") }
     var showMemoryBook by remember { mutableStateOf(false) }
@@ -194,17 +188,20 @@ fun HolyMolyBuddyScreen(
     var isVideoCamOn by remember { mutableStateOf(false) }
     var useFrontCamera by remember { mutableStateOf(true) }
     var pendingPermAction by remember { mutableStateOf<String?>(null) }
-    var autoLaunchedVideo by remember { mutableStateOf(false) }
+
+    val userFacts = remember(memoryState.facts) {
+        memoryState.facts.filterNot { it.id.startsWith("seed_") }
+    }
 
     val isLiveVoiceActive = liveUiState.status == HolyMolyVoiceStatus.CONNECTING ||
         liveUiState.status == HolyMolyVoiceStatus.LISTENING ||
         liveUiState.status == HolyMolyVoiceStatus.SPEAKING
 
-    val shortSelfName = remember(familyUnit, selfMember) {
-        familyUnit.shortNameFor(selfMember)
+    BackHandler(enabled = isLiveVoiceActive) {
+        isVideoCamOn = false
+        onStopVoice()
     }
 
-    // Bind hardware volume keys to voice call stream during live talk
     DisposableEffect(context, isLiveVoiceActive) {
         val activity = context.findHostActivity()
         activity?.volumeControlStream = if (isLiveVoiceActive) {
@@ -339,13 +336,6 @@ fun HolyMolyBuddyScreen(
         }
     }
 
-    LaunchedEffect(startWithVideo) {
-        if (startWithVideo && !autoLaunchedVideo) {
-            autoLaunchedVideo = true
-            requestOrStartVoice(withVideo = true)
-        }
-    }
-
     val infiniteTransition = rememberInfiniteTransition(label = "holy_moly_stage_anim")
     val wavePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -395,14 +385,14 @@ fun HolyMolyBuddyScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Unified 3D Top Bar: Pearl Back Squircle + Title + Memory Book Pill
+            // 1. Minimalist Top Bar: Theme Toggle + "Holy Moly" + Notes Button
             Row(
                 modifier = Modifier
-                    .widthIn(max = 580.dp)
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -416,60 +406,31 @@ fun HolyMolyBuddyScreen(
                             darkMode = isDark,
                             surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
                             elevation = 6.dp,
-                            ledgeDepth = 2.6.dp
+                            ledgeDepth = 2.5.dp
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onStopVoice()
-                            onBack()
+                            onToggleTheme()
                         }
-                        .testTag("holy_moly_back_button"),
+                        .testTag("holy_moly_theme_toggle"),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = if (isDark) DarkOnSurface else LagoonTealInk,
+                        imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = "Toggle light or dark mode",
+                        tint = if (isDark) ButtercupGold else LagoonTealInk,
                         modifier = Modifier.size(20.dp)
                     )
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                ) {
-                    Text(
-                        text = "Holy Moly",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 20.sp,
-                        color = if (isDark) DarkOnSurface else LagoonTealInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (isLiveVoiceActive) MintGlowCta else LagoonTeal)
-                        )
-                        Text(
-                            text = if (isLiveVoiceActive) "Live with $shortSelfName" else "4th Member • With $shortSelfName",
-                            color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                Text(
+                    text = "Holy Moly",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 23.sp,
+                    color = if (isDark) DarkOnSurface else LagoonTealInk,
+                    maxLines = 1
+                )
 
-                // Memory Jar Pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -477,11 +438,11 @@ fun HolyMolyBuddyScreen(
                         .height(42.dp)
                         .clayPressScale(reducedMotion = a11y.reducedMotion)
                         .pearlClay3D(
-                            cornerRadius = 16.dp,
+                            cornerRadius = 14.dp,
                             darkMode = isDark,
-                            surfaceColor = ButtercupGold,
+                            surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
                             elevation = 6.dp,
-                            ledgeDepth = 2.8.dp
+                            ledgeDepth = 2.5.dp
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -492,44 +453,45 @@ fun HolyMolyBuddyScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoStories,
-                        contentDescription = "Holy Moly Memories",
-                        tint = LagoonTealInk,
-                        modifier = Modifier.size(17.dp)
+                        contentDescription = "Holy Moly Notes",
+                        tint = if (isDark) MintGlowCta else LagoonTealDeep,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Text(
-                        text = "${memoryState.facts.size}",
-                        color = LagoonTealInk,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 12.5.sp,
-                        maxLines = 1
-                    )
+                    if (userFacts.isNotEmpty()) {
+                        Text(
+                            text = "${userFacts.size}",
+                            color = if (isDark) DarkOnSurface else LagoonTealInk,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.5.sp,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
-            // 2. Sculpted 3D Pearl / Lagoon Hero Stage Card
+            // 2. Sculpted 3D Holy Moly Stage Card
             Column(
                 modifier = Modifier
-                    .widthIn(max = 580.dp)
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .pearlClay3D(
-                        cornerRadius = 28.dp,
+                        cornerRadius = 30.dp,
                         darkMode = isDark,
                         surfaceColor = if (isDark) LagoonGlassSurface else PearlClayLight,
                         elevation = 12.dp,
                         ledgeDepth = 4.dp
                     )
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
-                // Avatar + Optional Live Camera Vision Preview side-by-side
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        modifier = Modifier.size(if (isVideoCamOn) 136.dp else 152.dp),
+                        modifier = Modifier.size(if (isVideoCamOn) 138.dp else 160.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (!a11y.reducedMotion && liveUiState.status != HolyMolyVoiceStatus.IDLE) {
@@ -550,10 +512,9 @@ fun HolyMolyBuddyScreen(
                                 }
                             }
                         } else {
-                            // Calm sunlit seafoam halo when idle
                             Box(
                                 modifier = Modifier
-                                    .size(if (isVideoCamOn) 122.dp else 138.dp)
+                                    .size(if (isVideoCamOn) 124.dp else 144.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isDark) MintGlowCta.copy(alpha = 0.12f)
@@ -565,7 +526,7 @@ fun HolyMolyBuddyScreen(
                         Box(
                             modifier = Modifier
                                 .offset(y = bounceOffset.dp)
-                                .size(if (isVideoCamOn) 108.dp else 122.dp)
+                                .size(if (isVideoCamOn) 110.dp else 128.dp)
                                 .shadow(12.dp, CircleShape)
                                 .clip(CircleShape)
                                 .border(
@@ -587,7 +548,7 @@ fun HolyMolyBuddyScreen(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.img_avatar_holy_moly_1796646224637),
-                                contentDescription = "Holy Moly portrait",
+                                contentDescription = "Holy Moly",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -635,13 +596,13 @@ fun HolyMolyBuddyScreen(
                         }
                     }
 
-                    // Live Camera PiP Window when showing things to Holy Moly
+                    // Live Camera Vision Preview when Show & Talk is active
                     if (isVideoCamOn) {
                         Spacer(modifier = Modifier.width(12.dp))
                         Box(
                             modifier = Modifier
-                                .width(132.dp)
-                                .height(146.dp)
+                                .width(134.dp)
+                                .height(148.dp)
                                 .shadow(10.dp, RoundedCornerShape(22.dp))
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(LagoonNightTop)
@@ -709,18 +670,18 @@ fun HolyMolyBuddyScreen(
                     }
                 }
 
-                // Concise Status Line
+                // Single clean status line
                 Text(
                     text = liveUiState.statusHint,
                     color = if (isDark) MintGlowCta else LagoonTealDeep,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 13.sp,
+                    fontSize = 13.5.sp,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                // Live spoken transcript bubble (clean 2-line max)
+                // Live spoken transcript bubble
                 val liveCaption = liveUiState.liveModelTranscript.ifBlank { liveUiState.liveUserTranscript }
                 AnimatedVisibility(visible = liveCaption.isNotBlank()) {
                     Box(
@@ -742,11 +703,11 @@ fun HolyMolyBuddyScreen(
                             text = if (liveUiState.liveModelTranscript.isNotBlank()) {
                                 "“${liveUiState.liveModelTranscript}”"
                             } else {
-                                "$shortSelfName: ${liveUiState.liveUserTranscript}"
+                                "You: ${liveUiState.liveUserTranscript}"
                             },
                             color = if (isDark) DarkOnSurface else LagoonTealInk,
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -756,7 +717,6 @@ fun HolyMolyBuddyScreen(
                     }
                 }
 
-                // Saved Memory Celebration Pill
                 AnimatedVisibility(
                     visible = !liveUiState.lastSavedMemoryBanner.isNullOrBlank(),
                     enter = fadeIn(),
@@ -787,7 +747,6 @@ fun HolyMolyBuddyScreen(
                     }
                 }
 
-                // Error / Permission Notice
                 val activeError = micPermissionDeniedHint ?: liveUiState.errorMessage
                 AnimatedVisibility(visible = !activeError.isNullOrBlank()) {
                     Box(
@@ -813,7 +772,7 @@ fun HolyMolyBuddyScreen(
                     }
                 }
 
-                // Clean Voice Tone Chips (only shown when idle so live call stays super clean)
+                // Voice Tone Chips (only shown when idle)
                 if (!isLiveVoiceActive) {
                     Row(
                         modifier = Modifier
@@ -868,7 +827,7 @@ fun HolyMolyBuddyScreen(
                     }
                 }
 
-                // Primary Live Voice & Video Action Dock
+                // Primary Talk & Show Controls
                 if (!isLiveVoiceActive) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -880,7 +839,7 @@ fun HolyMolyBuddyScreen(
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(52.dp)
+                                .height(54.dp)
                                 .clayPressScale(reducedMotion = a11y.reducedMotion)
                                 .claymorphic(
                                     cornerRadius = 24.dp,
@@ -895,16 +854,16 @@ fun HolyMolyBuddyScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Mic,
-                                contentDescription = "Talk Live",
+                                contentDescription = "Talk",
                                 tint = MintGlowInk,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Talk Live",
+                                text = "Talk",
                                 color = MintGlowInk,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 14.sp,
+                                fontSize = 15.sp,
                                 maxLines = 1
                             )
                         }
@@ -913,8 +872,8 @@ fun HolyMolyBuddyScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier
-                                .weight(1.08f)
-                                .height(52.dp)
+                                .weight(1.1f)
+                                .height(54.dp)
                                 .clayPressScale(reducedMotion = a11y.reducedMotion)
                                 .claymorphic(
                                     cornerRadius = 24.dp,
@@ -929,7 +888,7 @@ fun HolyMolyBuddyScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Videocam,
-                                contentDescription = "Show & Talk Video",
+                                contentDescription = "Show & Talk",
                                 tint = PearlClayLight,
                                 modifier = Modifier.size(21.dp)
                             )
@@ -938,7 +897,7 @@ fun HolyMolyBuddyScreen(
                                 text = "Show & Talk",
                                 color = PearlClayLight,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 14.sp,
+                                fontSize = 15.sp,
                                 maxLines = 1
                             )
                         }
@@ -949,7 +908,6 @@ fun HolyMolyBuddyScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Mic Toggle
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
@@ -978,15 +936,14 @@ fun HolyMolyBuddyScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (liveUiState.isMicMuted) "Unmute" else "Mic On",
+                                text = if (liveUiState.isMicMuted) "Unmute" else "Mic",
                                 color = LagoonTealInk,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 maxLines = 1
                             )
                         }
 
-                        // Camera Toggle
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
@@ -1015,12 +972,11 @@ fun HolyMolyBuddyScreen(
                                 text = if (isVideoCamOn) "Cam On" else "Cam",
                                 color = if (isVideoCamOn) PearlClayLight else if (isDark) DarkOnSurface else LagoonTealInk,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 maxLines = 1
                             )
                         }
 
-                        // Speaker Toggle
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -1051,7 +1007,6 @@ fun HolyMolyBuddyScreen(
                             )
                         }
 
-                        // End Call
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
@@ -1075,7 +1030,7 @@ fun HolyMolyBuddyScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CallEnd,
-                                contentDescription = "End Call",
+                                contentDescription = "End",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1084,7 +1039,7 @@ fun HolyMolyBuddyScreen(
                                 text = "End",
                                 color = Color.White,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 maxLines = 1
                             )
                         }
@@ -1092,10 +1047,10 @@ fun HolyMolyBuddyScreen(
                 }
             }
 
-            // 3. Clean Conversation Turns List
+            // 3. Clean Conversation Turns
             LazyColumn(
                 modifier = Modifier
-                    .widthIn(max = 580.dp)
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .weight(1f),
                 contentPadding = PaddingValues(vertical = 2.dp),
@@ -1113,7 +1068,7 @@ fun HolyMolyBuddyScreen(
                                     elevation = 5.dp,
                                     ledgeDepth = 2.4.dp
                                 )
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -1125,15 +1080,15 @@ fun HolyMolyBuddyScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Hi $shortSelfName! Ask me anything or show me a toy!",
+                                    text = "Hi! I’m Holy Moly ✨",
                                     color = if (isDark) DarkOnSurface else LagoonTealInk,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 14.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Tap Talk Live, Show & Talk, or type a note below.",
+                                    text = "Tap Talk, Show & Talk, or ask me anything below.",
                                     color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1145,15 +1100,15 @@ fun HolyMolyBuddyScreen(
                     }
                 } else {
                     items(memoryState.recentTurns.asReversed(), key = { it.id }) { turn ->
-                        HolyMolyTurnCard(turn = turn, familyUnit = familyUnit, isDark = isDark)
+                        HolyMolyTurnCard(turn = turn, isDark = isDark)
                     }
                 }
             }
 
-            // 4. Sculpted Pearl Text Input Bar
+            // 4. Sculpted Pearl Input Bar
             Row(
                 modifier = Modifier
-                    .widthIn(max = 580.dp)
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .pearlClay3D(
                         cornerRadius = 24.dp,
@@ -1174,9 +1129,9 @@ fun HolyMolyBuddyScreen(
                 ) {
                     if (draftText.isEmpty()) {
                         Text(
-                            text = if (isLiveVoiceActive) "Type for Holy Moly to answer out loud…" else "Message Holy Moly…",
+                            text = if (isLiveVoiceActive) "Type for Holy Moly to answer out loud…" else "Ask Holy Moly…",
                             color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1224,7 +1179,7 @@ fun HolyMolyBuddyScreen(
                     } else {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send message",
+                            contentDescription = "Send",
                             tint = if (canSend) MintGlowInk else if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
                             modifier = Modifier.size(19.dp)
                         )
@@ -1235,10 +1190,8 @@ fun HolyMolyBuddyScreen(
     }
 
     if (showMemoryBook) {
-        HolyMolyMemoryBookDialog(
-            facts = memoryState.facts,
-            activityLog = memoryState.activityLog,
-            familyUnit = familyUnit,
+        HolyMolyNotesDialog(
+            facts = userFacts,
             isDark = isDark,
             onDismiss = { showMemoryBook = false },
             onAddFact = onAddManualMemory,
@@ -1250,10 +1203,8 @@ fun HolyMolyBuddyScreen(
 @Composable
 private fun HolyMolyTurnCard(
     turn: HolyMolyConversationTurn,
-    familyUnit: FamilyUnit,
     isDark: Boolean
 ) {
-    val speakerName = familyUnit.shortNameFor(turn.speakerMember)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1278,7 +1229,7 @@ private fun HolyMolyTurnCard(
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = speakerName,
+                    text = "You",
                     color = if (isDark) MintGlowCta else LagoonTealDeep,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Black,
@@ -1288,7 +1239,7 @@ private fun HolyMolyTurnCard(
             if (turn.isVoice) {
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = "Voice conversation",
+                    contentDescription = "Voice",
                     tint = if (isDark) MintGlowCta else LagoonTeal,
                     modifier = Modifier.size(14.dp)
                 )
@@ -1336,22 +1287,14 @@ private fun HolyMolyTurnCard(
 }
 
 @Composable
-private fun HolyMolyMemoryBookDialog(
+private fun HolyMolyNotesDialog(
     facts: List<HolyMolyMemoryFact>,
-    activityLog: List<FamilyActivityEvent>,
-    familyUnit: FamilyUnit,
     isDark: Boolean,
     onDismiss: () -> Unit,
-    onAddFact: (aboutMember: String, fact: String) -> Unit,
+    onAddFact: (fact: String) -> Unit,
     onDeleteFact: (String) -> Unit
 ) {
-    var selectedAbout by remember(familyUnit) {
-        mutableStateOf(familyUnit.activeSlots.firstOrNull()?.name ?: "FAMILY")
-    }
     var newFactText by remember { mutableStateOf("") }
-    val memberChips = remember(familyUnit) {
-        familyUnit.members.map { it.slot.name to familyUnit.shortNameFor(it.slot) } + ("FAMILY" to "Family")
-    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1360,9 +1303,9 @@ private fun HolyMolyMemoryBookDialog(
         Column(
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 20.dp)
-                .widthIn(max = 460.dp)
+                .widthIn(max = 440.dp)
                 .fillMaxWidth()
-                .heightIn(max = 600.dp)
+                .heightIn(max = 560.dp)
                 .pearlClay3D(
                     cornerRadius = 28.dp,
                     darkMode = isDark,
@@ -1388,30 +1331,21 @@ private fun HolyMolyMemoryBookDialog(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .border(2.dp, ButtercupGold, CircleShape)
                     )
-                    Column {
-                        Text(
-                            text = "Holy Moly’s Memory",
-                            color = if (isDark) DarkOnSurface else LagoonTealInk,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 16.sp,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Shared across family phones",
-                            color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        text = "Holy Moly’s Memory",
+                        color = if (isDark) DarkOnSurface else LagoonTealInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.5.sp,
+                        maxLines = 1
+                    )
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -1421,197 +1355,113 @@ private fun HolyMolyMemoryBookDialog(
                 }
             }
 
-            // Add Memory Box
-            Column(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(if (isDark) LagoonNightTop.copy(alpha = 0.6f) else PearlClaySurface)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(10.dp)
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isDark) LagoonGlassSurface else PearlClayLight)
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
                 ) {
-                    memberChips.forEach { (key, label) ->
-                        val active = selectedAbout == key
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (active) LagoonTeal
-                                    else if (isDark) LagoonGlassSurface else PearlClayLight
-                                )
-                                .clickable { selectedAbout = key }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (active) PearlClayLight else if (isDark) DarkOnSurface else LagoonTealInk,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.5.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isDark) LagoonGlassSurface else PearlClayLight)
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                    ) {
-                        if (newFactText.isEmpty()) {
-                            Text(
-                                text = "Add a family memory…",
-                                color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
-                                fontSize = 12.5.sp,
-                                maxLines = 1
-                            )
-                        }
-                        BasicTextField(
-                            value = newFactText,
-                            onValueChange = { newFactText = it },
-                            textStyle = TextStyle(
-                                color = if (isDark) DarkOnSurface else LagoonTealInk,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            cursorBrush = SolidColor(if (isDark) MintGlowCta else LagoonTeal),
-                            maxLines = 2,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("holy_moly_add_memory_input")
-                        )
-                    }
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (newFactText.isNotBlank()) MintGlowCta
-                                else PearlClayBevel
-                            )
-                            .clickable(enabled = newFactText.isNotBlank()) {
-                                onAddFact(selectedAbout, newFactText.trim())
-                                newFactText = ""
-                            }
-                            .testTag("holy_moly_save_memory_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Save memory",
-                            tint = MintGlowInk,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            if (activityLog.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (isDark) LagoonNightTop.copy(alpha = 0.45f)
-                            else LagoonTeal.copy(alpha = 0.10f)
-                        )
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Recent Family Moments",
-                        color = if (isDark) MintGlowCta else LagoonTealDeep,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 11.5.sp,
-                        maxLines = 1
-                    )
-                    activityLog.takeLast(4).reversed().forEach { ev ->
+                    if (newFactText.isEmpty()) {
                         Text(
-                            text = "• ${ev.summary}",
-                            color = if (isDark) DarkOnSurface else LagoonTealInk,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
+                            text = "Teach Holy Moly something to remember…",
+                            color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+                            fontSize = 12.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    BasicTextField(
+                        value = newFactText,
+                        onValueChange = { newFactText = it },
+                        textStyle = TextStyle(
+                            color = if (isDark) DarkOnSurface else LagoonTealInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        cursorBrush = SolidColor(if (isDark) MintGlowCta else LagoonTeal),
+                        maxLines = 2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("holy_moly_add_memory_input")
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (newFactText.isNotBlank()) MintGlowCta else PearlClayBevel)
+                        .clickable(enabled = newFactText.isNotBlank()) {
+                            onAddFact(newFactText.trim())
+                            newFactText = ""
+                        }
+                        .testTag("holy_moly_save_memory_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Save note",
+                        tint = MintGlowInk,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                items(facts.asReversed(), key = { it.id }) { item ->
-                    val badgeBg = when (item.aboutMember) {
-                        "ZAYN" -> ButtercupGold
-                        "MITHUN" -> LagoonTeal
-                        "MAFITHA" -> ClayCoral
-                        "KID_2" -> MeadowLeafBright
-                        else -> LagoonTealDeep
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isDark) LagoonNightTop.copy(alpha = 0.5f) else PearlClaySurface)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+            if (facts.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No saved notes yet.",
+                        color = if (isDark) DarkOnSurfaceMuted else LagoonMutedInk,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(facts.asReversed(), key = { it.id }) { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isDark) LagoonNightTop.copy(alpha = 0.5f) else PearlClaySurface)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(badgeBg)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                val slot = runCatching { FamilyMemberId.valueOf(item.aboutMember) }.getOrNull()
-                                val whoLabel = when {
-                                    slot != null -> familyUnit.shortNameFor(slot)
-                                    item.aboutMember == "FAMILY" -> "Family"
-                                    else -> item.aboutMember
-                                }
-                                Text(
-                                    text = whoLabel,
-                                    color = if (badgeBg == ButtercupGold) LagoonTealInk else Color.White,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1
-                                )
-                            }
                             Text(
                                 text = item.fact,
                                 color = if (isDark) DarkOnSurface else LagoonTealInk,
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                fontWeight = FontWeight.Medium
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
                             )
-                        }
-                        if (!item.id.startsWith("seed_")) {
                             IconButton(
                                 onClick = { onDeleteFact(item.id) },
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete memory",
+                                    contentDescription = "Delete note",
                                     tint = ClayCoral,
                                     modifier = Modifier.size(18.dp)
                                 )
